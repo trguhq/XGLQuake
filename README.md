@@ -1,7 +1,7 @@
 # XGLQuake
 
 XGLQuake ports WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
-10 with a 60 MHz SM61 processor, 64 MB RAM, and Sun ZX (Leo) graphics. It
+10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics. It
 approximates textures with sampled-color polygons and draws the HUD and menus
 with native XGL text and geometry. A similar approach can be seen at
 [testglobe.dev](https://testglobe.dev/web). XGLQuake originated as a port
@@ -98,33 +98,24 @@ than leaving it out.
 
 ### Common options
 
+Most useful first. Everything else is in the
+[full settings table](docs/render.md#renderer-settings).
+
 | Command-line option | Purpose |
 | --- | --- |
-| `-winsize 640 480` | Set the window size. |
-| `+_snd_mixahead 0.3` | Buffer 0.3 seconds of audio; see [audio](#solaris-audio-and-hardware-interfaces). |
-| `+xgl_alias_subdivide 0` | Keep original model triangles without extra subdivision. |
-| `+xgl_weapon_subdivide 0` | Keep the original triangles of the weapon in hand, as `low` and `ultralow` do. By default they are divided in four, for more of its skin's detail at 162 to 570 triangles a frame by the weapon; 2 divides them again, as `ultra` does. |
-| `+xgl_flame_subdivide 1` | Let the flames of torches be divided as other models are, once every other model in view has had its share of the allowance; 2 lets them be divided twice. By default, and below `high`, flames keep their original triangles. |
-| `+xgl_alias_strips 0` | Send every model triangle separately. By default runs of four and more go out as triangle strips. |
-| `+xgl_alias_fit 0` | Color each corner of a model's triangles from the one skin texel it lands on. By default the corners have the colors that fit the skin best, worked out as a map loads; see [model colors](docs/render.md#model-colors). |
-| `+xgl_smp off` | Do everything on one thread. The default, `auto`, detects multiple CPUs and uses a helper thread to prepare models, share the loading of a map and build wall meshes; `on` requests the helper. 0, 1 and -1 mean off, on and auto, but a command line cannot carry -1: an option ends at a minus sign. |
-| `+xgl_detailtris 3072` | Set the detailed world triangle allowance; complete coarse faces remain. |
-| `+xgl_detailerror 16` | Set how much a texture or shadow must differ before it is given more triangles; larger is coarser. |
-| `+xgl_detaildensity 160` | Set how many triangles a face may have for its apparent size; 0 gives every face the same limit. |
+| `-winsize 640 480` | Set the window size. Smaller is faster. |
+| `+_snd_mixahead 0.3` | Buffer 0.3 seconds of audio, which low frame rates need; see [audio](#solaris-audio-and-hardware-interfaces). |
+| `+xgl_quality low` | Set all the detail settings together; see [quality](#quality). |
+| `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
+| `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
+| `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
-| `+xgl_shapeworth 1 +xgl_shapedensity 1 +xgl_shapereach 1` | Cut such walls only as finely and as far off as the other detail settings allow, as `low` and `ultralow` do. From `medium` up a cut is made for half the gain (`.5`), a wall has twice the pieces for its distance (`2`) and is cut a quarter beyond the detail range (`1.25`), for more wall triangles. |
-| `+xgl_shapeshade 0` | Draw each piece of a cut wall in one flat color. By default its color runs across it as that part of the texture does, at no cost in triangles. |
-| `+xgl_shapegrain 0` | Judge which textures have shapes with their grain counted in full, as before 0.1.18. From `medium` up, stone blocks, planks and plated metal are also judged with the grain left out (`.6`, and `.75` and `.85` at `high` and `ultra`) and more walls are cut along shapes, for more wall triangles: at the default mostly in `e1m6`. |
-| `+xgl_keepbar 0` | Clear and redraw the status bar every frame. By default an unchanged bar is left in place in small windows. |
-| `+xgl_profile 0` | Disable profiling for FPS measurements. Use 1 for summary timings or 2 for detail. |
+| `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
+| `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
 
-More detail draws more triangles and costs frame rate: a larger
-`xgl_detailtris`, `xgl_alias_subdivide` or `xgl_weapon_subdivide` adds detail, and so does a
-*smaller* `xgl_detailerror`, `xgl_detailedge` or `xgl_subdivide`. The detail
-allowance is not a cap on all drawn triangles. See
-[world detail](docs/render.md#world-detail) for how triangles are placed and
-the [full settings table](docs/render.md#renderer-settings) for defaults and
-other controls.
+More detail draws more triangles and costs frame rate. The detail allowance
+is not a cap on all drawn triangles; see
+[world detail](docs/render.md#world-detail) for how triangles are placed.
 
 ### Measure performance
 
@@ -148,7 +139,8 @@ change the result, however this stepped behavior is not observed directly in rea
 
 Approximate XGLQuake 0.1.8 - 0.1.18 +timedemo 1 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
-current performance on the latest build and is for rough comparison only.
+current performance on the latest build and is for rough comparison only. There have been modest improvements
+to performance in some circumstances since then.
 
 | Machine | CPU | SMP | Graphics | 320x240 | 640x480 |
 | --- | --- | --- | --- | --- | --- |
@@ -172,29 +164,44 @@ on the Sun ZX, and how the renderer uses it, is in
 
 ### Memory limits
 
-The existing Solaris main allocates a 16 MiB engine heap. World geometry
-cache storage is capped at another 8 MiB, CPU material pixels and optional
-filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias
-mesh cache, its fixed entry table, the normal tables and the reusable work
-array together are capped at another 1 MiB. The XGL audio ring is 32 KiB,
-building world meshes uses about 0.35 MiB of fixed scratch space, and a
-multiprocessor worker adds about 0.9 MiB, besides the meshes it has built
-and the main thread has not yet taken into the world cache, 32 at the most.
-Cutting walls along
-[texture shapes](docs/render.md#texture-shapes) uses another 0.25 MiB of
-fixed scratch space and keeps about 3 KiB for each texture that has shapes;
-examining a texture borrows memory while a map loads, 0.3 MiB for one of 64
-texels square and about 4 MiB for the largest examined, 256 square; with a
-worker two are examined at a time.
-Native contexts, window buffers, program data and
-library allocations are additional. These limits are not a measurement of
-total process memory.
-A full world cache releases detailed meshes that have not been drawn recently
-and otherwise falls back to complete coarse faces; exceeding the CPU material
-limit reports an error rather than silently dropping assets. While a map
-loads, the textures of the map before are still held within that limit, so
-that those both maps have need not be prepared twice; they are released
-first if the limit is reached.
+Minimum system memory has not been determined.
+
+Measured during a game on the SPARCstation 10 with the ZX (one reading,
+3 December 2026): **about 28 MiB in RAM**, and 95 MiB of address space.
+
+The game's own storage is limited to **about 40 MiB**, the sum of the table
+below, with up to 8 MiB more for a moment while a map loads. RAM in use is
+less than that until the caches fill, and Quake's heap takes RAM only as it
+is used. The address space is larger because it also counts the XGL and X
+libraries and whatever the ZX maps into the process; how that 95 MiB divides
+has not been examined. The game has not been regularly tested with less than
+the current test machine's 512 MB of memory.
+
+| What | At most |
+| --- | ---: |
+| Quake's own heap, taken whole at startup | 16 MiB |
+| World meshes | 8 MiB |
+| Texture pixels | 8 MiB |
+| Model colors and model meshes, 1 MiB each | 2 MiB |
+| Program and fixed work space (estimated from a build on another machine) | about 4 MiB |
+| Helper thread on a multiprocessor, with meshes waiting to be taken | about 1 to 2 MiB |
+| **Total** | **about 40 MiB** |
+| Examining textures for shapes, only while a map loads | up to 8 MiB |
+
+The mesh, texture and model limits fill only as far as a map needs. When the world mesh
+limit is reached, detailed meshes not drawn recently are released and faces
+fall back to their coarse meshes; when the texture limit is reached, the
+textures kept from the map before are released first, and beyond that the
+game stops with an error rather than drop textures silently. The smaller
+items are listed under
+[memory limits in detail](docs/render.md#memory-limits-in-detail).
+
+To see what the running game uses on Solaris, in kilobytes (address space,
+then RAM); the reading above was 97756 and 28972:
+
+```sh
+/usr/bin/ps -e -o vsz,rss,comm | grep xglquake
+```
 
 ### Solaris audio and hardware interfaces
 
@@ -221,7 +228,7 @@ started, however many processors there are, and it does three things:
 
 - shares the work of loading a map: finding shapes in wall textures and
   fitting model colors to skins;
-- prepares models (triangle preparation) while the main thread draws the
+- prepares models and the weapon in hand (triangle preparation) while the main thread draws the
   world;
 - builds the detailed and cut wall meshes, so that walls coming into view
   need not wait for the main thread to get to them.
@@ -232,6 +239,17 @@ Measured with XGLQuake 0.1.23 on the SS10 with two 60 MHz SM61s and the ZX,
 21.1 FPS). On one processor `on` starts the helper but it builds no wall
 meshes, and is not expected to help. Details and method are in
 [testing](docs/test.md#measured-with-two-processors-xglquake-0123).
+
+Apart from that helper, and on any number of processors, the buffer switch
+that ends each frame is made on a thread of its own since XGLQuake 0.1.26:
+the switch waits for the display's next retrace, and the main thread now
+starts on the next frame meanwhile. `+xgl_swapthread 0` puts the switch back
+on the main thread; the setting is saved in `config.cfg`. Measured with
+XGLQuake 0.1.26 on the SS10 with two SM61s and the ZX, `demo1` at 320x240:
+20.7 FPS with the switch on the main thread, 23.1 FPS with the thread, about
+12% more. See
+[testing](docs/test.md#measured-xglquake-0126). With the weapon in hand
+prepared by the helper as well (0.1.27), the same run gave 24.0 FPS.
 
 ## More documentation
 

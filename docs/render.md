@@ -87,6 +87,7 @@ what limits `ultra`.
 | `xgl_hudpieces` | 16 | Rectangles of color a status-bar picture is drawn in, besides those its outline takes; 0 draws labelled stand-ins instead. |
 | `xgl_keepbar` | -1 | Leave an unchanged status bar in place instead of clearing and redrawing it: -1 in small windows only, 0 never, 1 whenever possible. |
 | `xgl_smp` | -1 | Worker thread on a second processor, which prepares models, shares the work of loading a map and builds wall meshes: -1 or `auto` automatic, 0 or `off`, 1 or `on`. See [multiprocessor rendering](#multiprocessor-rendering). |
+| `xgl_swapthread` | 1 | Make the buffer switch on a thread of its own, so that the next frame's computing overlaps the wait for the retrace; 0 makes it on the main thread, as before 0.1.26. See [the buffer switch thread](#the-buffer-switch-thread). |
 | `xgl_profile` | 0 | 1 reports graphics timings and native call counts; 2 adds preparation and cache detail. Output goes to the terminal once per second. |
 | `_snd_mixahead` | 0.3 | Audio lookahead in seconds for XGL; an existing archived value overrides this default. |
 | `r_wateralpha` | 1 | Water opacity; values below 1 request native blending. |
@@ -769,11 +770,12 @@ is first drawn, and reported in one `XGL SMP:` line: a value saved in
 `config.cfg` that the command line overrides is neither acted on nor
 reported.
 
-Quake saves eight of the renderer's settings in `config.cfg`: `xgl_smp`,
+Quake saves nine of the renderer's settings in `config.cfg`: `xgl_smp`,
 `xgl_alias_subdivide`, `xgl_entity_triangles`, `xgl_sprite_cells`,
-`xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient` and `xgl_maxlights`. The
+`xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and
+`xgl_swapthread`. The
 command line is applied after that file and overrides it, as does
-`+xgl_quality` for the settings a tier sets. Any of the eight that is not
+`+xgl_quality` for the settings a tier sets. Any of the nine that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.
@@ -784,8 +786,12 @@ While the main thread draws the world, the worker places each model's points
 from its pose, works out their light and prepares gamma-adjusted colors. When the
 main thread reaches the models it runs any jobs the worker has not started,
 waits for the one in progress, and submits the results to XGL in drawing
-order. Models with cold caches and the view weapon use the serial path. If
-the worker fails to start, the renderer reports the failure and continues
+order. The weapon in hand is prepared the same way, after the other models,
+and drawn last (from XGLQuake 0.1.27; before that the main thread prepared
+it). Measured on the SPARCstation 10 with two 60 MHz SM61s and the ZX,
+`demo1` at 320x240, one run each: 23.1 FPS with 0.1.26, 24.0 FPS with
+0.1.27, which is 1.6 ms a frame, about 4%. Models with cold caches use the serial path, and so does the weapon if
+its cache is cold or the frame has no room left. If the worker fails to start, the renderer reports the failure and continues
 serially.
 
 Up to 32 models and 16,380 output vertices per frame are prepared this way,
@@ -853,6 +859,50 @@ main thread, nearly always while the map loads.
   builds no meshes. It would only take turns with the main thread, and hold
   up frames for meshes that no frame is waiting for. It prepares models and
   shares the loading of a map as before, and `xgl_detailbuild` applies.
+
+### The buffer switch thread
+
+A frame ends with the buffer switch, and on the Sun ZX that call does not
+return until the next vertical retrace: 6.6 ms on average, and time in which
+the main thread did nothing. Since XGLQuake 0.1.26 a second thread makes that
+one call (`xgl_swapthread`, 1 by default), and the main thread goes straight
+on to the next frame. It has nothing to do with `xgl_smp` or the number of
+processors: the switch sleeps while it waits, so one processor is enough.
+The mode is reported in one `XGL buffer switch:` line.
+
+- XGL is not asked to do two things at once. Until the main thread has
+  taken the switch back it makes no XGL call and no X call. When it next
+  needs one it waits for the switch thread to return and then for the
+  device to complete the switch, as it always did after a switch of its
+  own.
+- What overlaps the wait is whatever the next frame does before its first
+  drawing call: the game's own logic, the sound, and the world's visibility
+  and selection. To make that as much as possible, the frame's clear and the
+  scene's mapping, camera and lights are not sent to XGL when the frame and
+  the scene begin, but with the first drawing call, in the same order as
+  before. When the switch thread has already returned they are sent at once.
+- A frame that has less computing to do than the wait is long gains only
+  that much, and a frame still lasts a whole number of retrace periods. The
+  gain is in the frames that the saving carries across a period boundary.
+- X input is read just before the switch is handed over, and acted on at the
+  start of the next frame as before: reading it is an X call. The pointer is
+  put back at the center of the window at the same moment. Input that
+  arrives during the wait is read at the end of that frame.
+- The profile's `swap` time is the time the main thread spent waiting for
+  the switch thread, which is what the switch still costs a frame.
+- The waits the main thread makes within a frame, for the device to
+  complete the scene before text is drawn over it and to complete the text
+  before the switch, stay. XGLQuake 0.1.28 had a setting, `xgl_uiwait 0`,
+  that left them out; on the ZX no gain could be measured, and 0.1.29
+  removed it.
+- `xgl_swapthread 0` makes the switch on the main thread, with the frame
+  start sent at once: the sequence of XGL calls of 0.1.25 and before.
+
+The xglbench case `probe/swap/thread` is the measurement this rests on; see
+[measured on the Sun ZX](hardware.md#the-buffer-switch-from-a-second-thread).
+In the game, with XGLQuake 0.1.26 and two SM61s, `demo1` at 320x240 went
+from 20.7 to 23.1 FPS: 5.0 ms a frame
+([testing](test.md#measured-xglquake-0126)).
 
 Replayed off the machine with the default settings, on walks through three
 maps and on the three demos. How many meshes the worker of a dual SM61
@@ -1002,3 +1052,32 @@ While the opaque console slides over the view, the 3D clip boundary follows
 its lower edge without changing the camera or scaling the exposed scene.
 One device pixel overlaps beneath the panel to avoid seams. Fully covered
 views submit no 3D geometry; simulation continues normally.
+
+### Memory limits in detail
+
+The [README](../README.md#memory-limits) has the summary and an approximate
+total.
+
+The existing Solaris main allocates a 16 MiB engine heap. World geometry
+cache storage is capped at another 8 MiB, CPU material pixels and optional
+filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias
+mesh cache, its fixed entry table, the normal tables and the reusable work
+array together are capped at another 1 MiB. The XGL audio ring is 32 KiB,
+building world meshes uses about 0.35 MiB of fixed scratch space, and a
+multiprocessor worker adds about 0.9 MiB, besides the meshes it has built
+and the main thread has not yet taken into the world cache, 32 at the most.
+Cutting walls along
+[texture shapes](#texture-shapes) uses another 0.25 MiB of
+fixed scratch space and keeps about 3 KiB for each texture that has shapes;
+examining a texture borrows memory while a map loads, 0.3 MiB for one of 64
+texels square and about 4 MiB for the largest examined, 256 square; with a
+worker two are examined at a time.
+Native contexts, window buffers, program data and
+library allocations are additional. These limits are not a measurement of
+total process memory.
+A full world cache releases detailed meshes that have not been drawn recently
+and otherwise falls back to complete coarse faces; exceeding the CPU material
+limit reports an error rather than silently dropping assets. While a map
+loads, the textures of the map before are still held within that limit, so
+that those both maps have need not be prepared twice; they are released
+first if the limit is reached.
