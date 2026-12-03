@@ -60,6 +60,7 @@ void XGL_TextureInit (void)
 void XGL_TextureShutdown (void)
 {
     int i;
+    XGL_WorldBuildsStop();
     for (i = 0; i < XGL_MAX_MATERIALS; ++i) {
         free (xgl_materials[i].pixels);
         free (xgl_materials[i].filtered);
@@ -102,6 +103,8 @@ static int XGL_ReleaseStaleMaterials (const xgl_material_t *keep)
         material = &xgl_materials[i];
         if (!material->pixels || !material->map_owned || !material->map_stale || material == keep)
             continue;
+        /* The worker may be building a mesh from it. */
+        if (!released) XGL_WorldBuildsStop();
         xgl_material_bytes -= (size_t)material->width * material->height + material->filter_bytes;
         free (material->pixels);
         free (material->filtered);
@@ -122,6 +125,8 @@ static void XGL_ClearTextureFilters(void)
 {
     int i;
     xgl_material_t *material;
+    /* The worker may be building a mesh from them, and makes none itself. */
+    XGL_WorldBuildsStop();
     for (i = 0; i < XGL_MAX_MATERIALS; ++i) {
         material = &xgl_materials[i];
         xgl_material_bytes -= material->filter_bytes;
@@ -192,7 +197,9 @@ int XGL_LoadTexture (char *identifier, int width, int height, byte *data,
         return 0;
     }
     /* Stable slots preserve aliases whose cached model still references an ID.
-     * Release a replacement first so registry allocations stay within budget. */
+     * Release a replacement first so registry allocations stay within budget.
+     * The worker may be building a mesh from what is replaced. */
+    if (material->pixels) XGL_WorldBuildsStop();
     free (material->pixels);
     free (material->filtered);
     xgl_material_bytes -= material->filter_bytes;
@@ -287,6 +294,17 @@ const byte *XGL_TextureTexels(int id, int *width, int *height)
     if (width) *width = material->width;
     if (height) *height = material->height;
     return material->pixels;
+}
+
+static void XGL_BuildTextureFilter(xgl_material_t *material);
+
+void XGL_TexturePrepare(int id)
+{
+    xgl_material_t *material;
+    if (id <= 0 || id > XGL_MAX_MATERIALS) return;
+    material = &xgl_materials[id-1];
+    /* As the box sampler does, the first time it has a wide box to fill. */
+    if (material->pixels && !material->has_alpha) XGL_BuildTextureFilter(material);
 }
 
 /* RGB averages never interpolate palette indices. Every level covers the
@@ -458,7 +476,11 @@ qboolean XGL_SampleTextureBox(int id, float s, float t, float footprint, byte rg
           t > -1000000000.0f && t < 1000000000.0f)) return false;
     material = &xgl_materials[id-1];
     if (!material->pixels) return false;
+    /* The texel the point lies in: the conversion rounds toward zero, which
+     * below zero is the texel after. */
     x = (int)s; y = (int)t;
+    if (s < x) --x;
+    if (t < y) --y;
     if (!(material->width & (material->width - 1))) x &= material->width - 1;
     else { x %= material->width; if (x < 0) x += material->width; }
     if (!(material->height & (material->height - 1))) y &= material->height - 1;

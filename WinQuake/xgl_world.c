@@ -104,7 +104,9 @@ typedef struct {
     vec3_t center;
     /* The face's box, least corner then greatest: valid with the center. */
     float bounds[2][3];
-    /* detail_frame: frame in which the world pass selected the detail mesh.
+    /* detail_frame: frame in which the world pass selected the detail mesh,
+     * or XGL_DETAIL_PENDING in a frame in which it would have, had the
+     * worker handed the mesh over yet.
      * detail_used: last frame the detail mesh was built or drawn.
      * light_frame: frame in which a dynamic light reached this wall. */
     int center_valid, detail_frame, detail_used, bucket, light_frame;
@@ -116,6 +118,9 @@ typedef struct {
      * finest step that fits one mesh, once a finer has been found not to;
      * zero until then. */
     short shape_step, shape_need, shape_most;
+    /* Whether the worker has been given its detailed mesh to build and has
+     * not handed it back yet, and which kind of mesh: see XGL_BuildSubmit. */
+    short building;
     /* The wall the face is part of: the number of the first face of it, and
      * of the next, -1 after the last. And for that first face, on the wall's
      * behalf: the step the wall is cut at, as worked out in the frame
@@ -124,6 +129,13 @@ typedef struct {
     short wall_step;
     int wall, wall_next, wall_frame;
 } xgl_surface_cache_t;
+
+/* xgl_surface_cache_t.building: an ordinary detailed mesh, or one cut along
+ * the shapes of the face's texture. */
+#define XGL_BUILDING_PLAIN 1
+#define XGL_BUILDING_CUT 2
+/* xgl_surface_cache_t.detail_frame: no frame has this number. */
+#define XGL_DETAIL_PENDING (-2)
 
 typedef struct {
     model_t *model;
@@ -160,6 +172,12 @@ static xgl_surface_cache_t *xgl_surfaces;
 static model_t *xgl_cached_world;
 static size_t xgl_cache_bytes;
 static int xgl_surface_count, xgl_detail_used, xgl_detail_built, xgl_evict_hand;
+/* The most triangles the walls in view may have this frame if one of them
+ * is cut along shapes: see XGL_SelectWorldDetail. */
+static float xgl_detail_most;
+/* The same two counts for the faces of boxes cut along shapes, which have
+ * allowances of their own: see XGL_SHAPED_BOXES. */
+static int xgl_box_used, xgl_box_built;
 /* Frame before which a full cache is not searched again for room for an
  * illuminated copy: the search visits every face. */
 static int xgl_lit_retry;
@@ -174,7 +192,7 @@ static mleaf_t *xgl_pvs_leaf;
 static int xgl_pvs_novis;
 /* The settings the cached meshes were built with. */
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
-static float xgl_cache_shapes;
+static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
 static int xgl_coarsen_frame = -1;
@@ -212,12 +230,26 @@ static struct {
 cvar_t xgl_subdivide = {"xgl_subdivide", "128", false, false, 0, NULL};
 cvar_t xgl_detailtris = {"xgl_detailtris", "3072", false, false, 0, NULL};
 cvar_t xgl_detaildistance = {"xgl_detaildistance", "512", false, false, 0, NULL};
-cvar_t xgl_detailbuild = {"xgl_detailbuild", "128", false, false, 0, NULL};
+cvar_t xgl_detailbuild = {"xgl_detailbuild", "192", false, false, 0, NULL};
 cvar_t xgl_detailerror = {"xgl_detailerror", "16", false, false, 0, NULL};
 cvar_t xgl_detailface = {"xgl_detailface", "192", false, false, 0, NULL};
 cvar_t xgl_detailedge = {"xgl_detailedge", "16", false, false, 0, NULL};
 cvar_t xgl_detaildensity = {"xgl_detaildensity", "160", false, false, 0, NULL};
 cvar_t xgl_shapes = {"xgl_shapes", "1", false, false, 0, NULL};
+/* What a cut along a texture's shapes must gain, as a share of what the
+ * detail settings ask of an ordinary split: smaller makes more cuts. */
+cvar_t xgl_shapeworth = {"xgl_shapeworth", ".5", false, false, 0, NULL};
+/* How many times the pieces xgl_detaildensity pays for at its distance a
+ * wall cut along shapes is given, and how many times xgl_detaildistance it
+ * is cut out to. */
+cvar_t xgl_shapedensity = {"xgl_shapedensity", "2", false, false, 0, NULL};
+cvar_t xgl_shapereach = {"xgl_shapereach", "1.25", false, false, 0, NULL};
+/* Whether a piece's color runs across it as its part of the texture does,
+ * or, at 0, each piece is of one color. */
+cvar_t xgl_shapeshade = {"xgl_shapeshade", "1", false, false, 0, NULL};
+/* Above zero, textures with grain are also judged with their grain left
+ * out: see XGL_ShapesJudge. */
+cvar_t xgl_shapegrain = {"xgl_shapegrain", ".6", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
@@ -249,10 +281,12 @@ static void XGL_DropLitCopy (xgl_surface_mesh_t *mesh, int age)
     mesh->lit_current = 0;
 }
 
+static void XGL_BuildForget(xgl_surface_cache_t *cache);
 static void XGL_FreeBrushCache (xgl_brush_cache_t *entry)
 {
     int i;
     for (i = 0; i < entry->count; ++i) {
+        XGL_BuildForget(&entry->faces[i]);
         XGL_FreeSurfaceMesh(&entry->faces[i].coarse);
         XGL_FreeSurfaceMesh(&entry->faces[i].detail);
     }
@@ -266,6 +300,9 @@ static void XGL_FreeBrushCache (xgl_brush_cache_t *entry)
 static void XGL_WorldRelease (void)
 {
     int i;
+    /* The worker may be building from the map that is going, or with
+     * settings that have changed. */
+    XGL_WorldBuildsStop();
     XGL_Flush(); /* Native batches may still borrow cached vertex arrays. */
     for (i = 0; i < XGL_BRUSH_CACHE_MODELS; ++i) XGL_FreeBrushCache(&xgl_brush_cache[i]);
     if (xgl_surfaces) {
@@ -989,29 +1026,30 @@ static int XGL_BuildGrid (model_t *model, msurface_t *surface, float grid)
     return 1;
 }
 
-/* Copy the scratch mesh into one cache allocation. Returns 1, or -1 when
- * the cache has no room even after evicting idle detail. */
-static int XGL_BuildFinish (msurface_t *surface, xgl_surface_mesh_t *mesh)
+/* The bytes the scratch mesh comes to as a cache allocation. */
+static size_t XGL_BuildBytes (void)
+{
+    size_t bytes;
+    bytes = (size_t)xgl_build.triangle_count * 3 *
+            (sizeof(xgl_color_vertex_t) + sizeof(unsigned short)) +
+            (size_t)xgl_build.vertex_count * sizeof(xgl_cached_vertex_t);
+    return (bytes + 7) & ~(size_t)7;
+}
+
+/* Copy the scratch mesh into one allocation of that size. It is not yet
+ * counted as the cache's. Returns 0 without memory. Either thread may do
+ * this, for the scratch it built in. */
+static int XGL_BuildStore (xgl_surface_mesh_t *mesh, size_t bytes)
 {
     const xgl_build_vertex_t *source;
     xgl_color_vertex_t *draw;
     xgl_cached_vertex_t *data;
     const unsigned short *triangle;
-    size_t bytes;
     int i, j, count, unique;
-    (void)surface;
     count = xgl_build.triangle_count * 3; unique = xgl_build.vertex_count;
-    bytes = (size_t)count * (sizeof(*mesh->vertices) + sizeof(*mesh->corner)) +
-            (size_t)unique * sizeof(*mesh->data);
-    bytes = (bytes + 7) & ~(size_t)7;
-    if (!XGL_CacheFits(bytes)) {
-        XGL_EvictDetail(bytes);
-        if (!XGL_CacheFits(bytes)) return -1;
-    }
     mesh->vertices = (xgl_color_vertex_t *)malloc(bytes);
-    if (!mesh->vertices) return -1;
+    if (!mesh->vertices) return 0;
     memset(mesh->vertices, 0, bytes);
-    xgl_cache_bytes += bytes;
     mesh->bytes = bytes;
     mesh->data = (xgl_cached_vertex_t *)(mesh->vertices + count);
     mesh->corner = (unsigned short *)(mesh->data + unique);
@@ -1034,6 +1072,26 @@ static int XGL_BuildFinish (msurface_t *surface, xgl_surface_mesh_t *mesh)
     mesh->queued_frame = -1;
     mesh->texture_revision = mesh->color_revision = 0;
     for (i = 0; i < MAXLIGHTMAPS; ++i) mesh->style[i] = -1;
+    return 1;
+}
+
+/* Make room in the cache for so many bytes more, evicting idle detail if
+ * need be. Returns 0 when there is none to be had. */
+static int XGL_CacheRoom (size_t bytes)
+{
+    if (XGL_CacheFits(bytes)) return 1;
+    XGL_EvictDetail(bytes);
+    return XGL_CacheFits(bytes);
+}
+
+/* Copy the scratch mesh into one cache allocation. Returns 1, or -1 when
+ * the cache has no room even after evicting idle detail. */
+static int XGL_BuildFinish (xgl_surface_mesh_t *mesh)
+{
+    size_t bytes;
+    bytes = XGL_BuildBytes();
+    if (!XGL_CacheRoom(bytes) || !XGL_BuildStore(mesh, bytes)) return -1;
+    xgl_cache_bytes += bytes;
     return 1;
 }
 
@@ -1080,6 +1138,25 @@ static float XGL_Setting (float value, float low, float high)
  * squared distance. */
 #define XGL_SHAPE_KEEP .5f
 #define XGL_SHAPE_KEEP_RANGE 1.41421356f
+/* A piece's vertices record its node and, times this, the ways it runs
+ * across every repeat. A division has fewer nodes than this. */
+#define XGL_SHAPE_NODE_CODES 256
+/* The two kinds of thing cut along shapes: the map's walls, its doors and
+ * platforms among them, and the models loaded from files of their own,
+ * which are the boxes of health and ammunition. A box is small and there
+ * are few of them, but it is what the player looks for. It has at least
+ * this many times the pieces for its distance, and this many times the
+ * detail range, whatever the walls have. Its faces are built from an
+ * allowance of their own, this share of the walls', so that they do not
+ * wait behind the walls of the room; and drawn from one of their own, this
+ * share of the walls', so that they are not left plain when the walls have
+ * spent theirs. */
+#define XGL_SHAPED_WALLS 0
+#define XGL_SHAPED_BOXES 1
+#define XGL_BOX_DENSITY 4.0f
+#define XGL_BOX_REACH 2.0f
+#define XGL_BOX_BUILD .5f
+#define XGL_BOX_TRIANGLES .25f
 
 /* The pieces a repeat of the texture may have at each step: steps, so that
  * faces a little nearer or farther agree. Past the most pieces a division
@@ -1099,8 +1176,31 @@ static xgl_shape_tree_t *XGL_SurfaceShapes (const msurface_t *surface)
     return XGL_TextureShapes(surface->texinfo->texture);
 }
 
+/* Which kind a model's faces are. */
+static int XGL_ShapedKind (const model_t *model)
+{
+    return xgl_cached_world && model->surfaces != xgl_cached_world->surfaces ?
+        XGL_SHAPED_BOXES : XGL_SHAPED_WALLS;
+}
+
+/* How many times the detail range one of a kind is cut along shapes out
+ * to. */
+static float XGL_ShapeReach (int kind)
+{
+    float reach = XGL_Setting(xgl_shapereach.value, 1, 4);
+    return kind == XGL_SHAPED_BOXES && reach < XGL_BOX_REACH ? XGL_BOX_REACH : reach;
+}
+
+/* The triangle density its pieces are counted from. */
+static float XGL_ShapeDensity (int kind)
+{
+    float times = XGL_Setting(xgl_shapedensity.value, 1, 16);
+    if (kind == XGL_SHAPED_BOXES && times < XGL_BOX_DENSITY) times = XGL_BOX_DENSITY;
+    return xgl_detaildensity.value * times;
+}
+
 /* What a step of detail asks of a cut. */
-static void XGL_ShapeTerms (const xgl_shape_tree_t *tree, int step, xgl_shape_terms_t *terms)
+static void XGL_ShapeTerms (const xgl_shape_tree_t *tree, int step, int kind, xgl_shape_terms_t *terms)
 {
     float threshold, edge, distance, nearness;
     int level;
@@ -1112,7 +1212,7 @@ static void XGL_ShapeTerms (const xgl_shape_tree_t *tree, int step, xgl_shape_te
      * wall in range is as if at the viewer's feet. */
     distance = 0;
     if (xgl_detaildensity.value > 0)
-        distance = (float)tree->area * xgl_detaildensity.value /
+        distance = (float)tree->area * XGL_ShapeDensity(kind) /
                    (XGL_SHAPE_PER_PIECE * XGL_SHAPE_STEP_MIDDLE * level) - 64;
     if (distance < 0) distance = 0;
     /* A cut must be worth what the ordinary builder asks of a split: a step
@@ -1126,7 +1226,8 @@ static void XGL_ShapeTerms (const xgl_shape_tree_t *tree, int step, xgl_shape_te
     nearness = (distance + 64) / (XGL_SHAPE_PIXEL_DISTANCE * XGL_SHAPE_PIXEL_DISTANCE);
     if (nearness < XGL_SHAPE_NEAR) nearness = XGL_SHAPE_NEAR;
     if (nearness > 1) nearness = 1;
-    terms->worth = .375f * edge * edge * threshold * threshold * XGL_SHAPE_PIECE_COST * nearness;
+    terms->worth = .375f * edge * edge * threshold * threshold * XGL_SHAPE_PIECE_COST * nearness *
+                   XGL_Setting(xgl_shapeworth.value, .0625f, 4);
     /* A small texture's cuts gained what they did among few texels: they
      * are weighed as the same picture's at full size would be. Whether a
      * part is wide enough to see is a matter of pixels, whatever the size. */
@@ -1138,21 +1239,22 @@ static void XGL_ShapeTerms (const xgl_shape_tree_t *tree, int step, xgl_shape_te
  * makes every cut an earlier one does, so two that make as many make the
  * same. A wall is then not built again for a step that would not change it,
  * and step zero stands for every step that leaves the plain mesh. */
-static const byte *XGL_ShapeSteps (xgl_shape_tree_t *tree)
+static const byte *XGL_ShapeSteps (xgl_shape_tree_t *tree, int kind)
 {
     xgl_shape_terms_t terms;
+    byte *steps = tree->steps[kind];
     int i, cuts, previous;
-    if (tree->steps_key == xgl_shape_key) return tree->steps;
-    tree->steps[0] = 0;
+    if (tree->steps_key[kind] == xgl_shape_key) return steps;
+    steps[0] = 0;
     previous = 0;
     for (i = 1; i < XGL_SHAPE_STEPS; ++i) {
-        XGL_ShapeTerms(tree, i, &terms);
+        XGL_ShapeTerms(tree, i, kind, &terms);
         cuts = XGL_ShapeCuts(tree, &terms);
-        tree->steps[i] = cuts == previous ? tree->steps[i - 1] : (byte)i;
+        steps[i] = cuts == previous ? steps[i - 1] : (byte)i;
         previous = cuts;
     }
-    tree->steps_key = xgl_shape_key;
-    return tree->steps;
+    tree->steps_key[kind] = xgl_shape_key;
+    return steps;
 }
 
 /* The step of detail a wall of this texture has at a squared distance: the
@@ -1160,24 +1262,24 @@ static const byte *XGL_ShapeSteps (xgl_shape_tree_t *tree)
  * A repeat of a small texture gets what one of XGL_SHAPE_FULL texels a side
  * would: a sign or the face of a box has as much to show as a panel. Zero
  * when its plain mesh shows all it can be given there. */
-static int XGL_ShapeStep (xgl_shape_tree_t *tree, float distance_squared)
+static int XGL_ShapeStep (xgl_shape_tree_t *tree, float distance_squared, int kind)
 {
     float pieces;
     int step;
     step = XGL_SHAPE_STEPS - 1;
     if (xgl_detaildensity.value > 0) {
-        pieces = (float)tree->area * xgl_detaildensity.value /
+        pieces = (float)tree->area * XGL_ShapeDensity(kind) /
                  ((distance_squared + 64) * XGL_SHAPE_PER_PIECE);
         for (step = 0; step + 1 < XGL_SHAPE_STEPS && xgl_shape_levels[step + 1] <= pieces; ++step) {}
     }
-    return XGL_ShapeSteps(tree)[step];
+    return XGL_ShapeSteps(tree, kind)[step];
 }
 
 /* That step for a wall; -1 for one not cut along shapes. */
 static int XGL_SurfaceShapeStep (const msurface_t *surface, float distance_squared)
 {
     xgl_shape_tree_t *tree = XGL_SurfaceShapes(surface);
-    return tree ? XGL_ShapeStep(tree, distance_squared) : -1;
+    return tree ? XGL_ShapeStep(tree, distance_squared, XGL_SHAPED_WALLS) : -1;
 }
 
 /* Whether a face has a mesh cut along shapes. */
@@ -1197,13 +1299,13 @@ static int XGL_SurfaceWasCut (const xgl_surface_cache_t *cache)
  * but a wall that was cut when last asked, `kept`, stays cut, at the lowest
  * step that cuts its texture, until it is well beyond where it would first
  * be cut. */
-static int XGL_KeptShapeStep (xgl_shape_tree_t *tree, float distance_squared, int kept)
+static int XGL_KeptShapeStep (xgl_shape_tree_t *tree, float distance_squared, int kept, int kind)
 {
     const byte *steps;
     int need, i;
-    need = XGL_ShapeStep(tree, distance_squared);
-    if (need || !kept || !XGL_ShapeStep(tree, distance_squared * XGL_SHAPE_KEEP)) return need;
-    steps = XGL_ShapeSteps(tree);
+    need = XGL_ShapeStep(tree, distance_squared, kind);
+    if (need || !kept || !XGL_ShapeStep(tree, distance_squared * XGL_SHAPE_KEEP, kind)) return need;
+    steps = XGL_ShapeSteps(tree, kind);
     for (i = 1; i < XGL_SHAPE_STEPS; ++i) if (steps[i]) return steps[i];
     return 0;
 }
@@ -1215,9 +1317,11 @@ static float XGL_DetailRange (const xgl_surface_cache_t *cache)
     return XGL_SurfaceWasCut(cache) ? xgl_detaildistance.value * XGL_SHAPE_KEEP_RANGE : xgl_detaildistance.value;
 }
 
-/* A scratch vertex of a piece. Its recorded coordinates are the piece's
- * middle, and in place of a spacing it records which node of the division
- * the piece is: the piece takes its color from that. */
+/* A scratch vertex of a piece. Its recorded coordinates are where it is in
+ * the division, in texels from the beginning of the repeat its piece lies
+ * in, and in place of a spacing it records which node of the division the
+ * piece is and which ways the piece runs across every repeat: from those
+ * it has its color, see XGL_ShapeMaterial. */
 static int XGL_ShapeVertex (msurface_t *surface, const float *where, const float *anchor,
                             const float *map, const xgl_shape_piece_t *piece)
 {
@@ -1229,8 +1333,8 @@ static int XGL_ShapeVertex (msurface_t *surface, const float *where, const float
         vertex->position[j] = anchor[j] + (where[0] - anchor[3]) * map[j] +
                               (where[1] - anchor[4]) * map[3 + j];
     XGL_LightSamplesAt(surface, where[0], where[1], vertex->samples);
-    vertex->st[0] = piece->middle[0]; vertex->st[1] = piece->middle[1];
-    vertex->spacing = -(float)(piece->node + 1);
+    vertex->st[0] = where[0] - piece->begin[0]; vertex->st[1] = where[1] - piece->begin[1];
+    vertex->spacing = -(float)(piece->node + 1 + XGL_SHAPE_NODE_CODES * piece->across);
     return xgl_build.vertex_count++;
 }
 
@@ -1274,24 +1378,48 @@ static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, 
     return 1;
 }
 
+/* What the builder is asked for: one mesh of one face. Everything that
+ * depends on a setting, or on what the main thread keeps of textures and
+ * their divisions, is worked out into this before the building begins, by
+ * XGL_BuildPrepare on the main thread. The building itself, XGL_BuildRun,
+ * reads only this, the map, and the texels of the texture named: it may
+ * run on the worker while the main thread goes on drawing. */
+typedef struct {
+    model_t *model;
+    msurface_t *surface;
+    /* What an ordinary detailed mesh places its triangles by: the texture
+     * as it now shows. NULL for a coarse mesh, or a texture with nothing. */
+    texture_t *texture;
+    unsigned int texture_revision;
+    /* For a mesh cut along the shapes of its texture: the division, and the
+     * steps of detail to try, the one asked for first and then each lower
+     * one that cuts less, with what each asks of a cut. */
+    xgl_shape_tree_t *tree;
+    int plan_count;
+    short plan_step[XGL_SHAPE_STEPS];
+    xgl_shape_terms_t plan_terms[XGL_SHAPE_STEPS];
+    /* detail and shape_step as XGL_BuildSurfaceMesh has them; then
+     * xgl_subdivide, xgl_detailerror and xgl_detailedge, in their ranges. */
+    int detail, shape_step;
+    float longest, threshold, minimum;
+} xgl_build_request_t;
+
 /* Build, in the scratch, a face's mesh cut along the shapes of its texture
  * at a step of detail. A face too large for that step to fit one mesh is
  * cut at the finest step that does, and xgl_build.shape_fit says which.
  * Returns 0, with nothing built, when the face shows no part of the texture
  * that the step cuts or no step fits: its plain mesh then serves. */
-static int XGL_BuildShapes (model_t *model, msurface_t *surface, float longest, int step)
+static int XGL_BuildShapes (const xgl_build_request_t *request)
 {
-    xgl_shape_tree_t *tree;
-    const byte *steps;
-    xgl_shape_terms_t terms;
+    model_t *model = request->model;
+    msurface_t *surface = request->surface;
+    xgl_shape_tree_t *tree = request->tree;
     vec3_t points[XGL_MESH_POLYGON], first, second;
     float st[XGL_MESH_POLYGON][2], anchor[5], map[6], e1[2], e2[2], determinant, best;
-    int i, j, k, count, bi, bj, pieces, asked, built;
+    int i, j, k, count, bi, bj, pieces, step, built;
     xgl_build.shape_fit = -1;
-    tree = XGL_SurfaceShapes(surface);
     count = surface->numedges;
     if (!tree || count < 3 || count > XGL_MESH_POLYGON) return 0;
-    steps = XGL_ShapeSteps(tree);
     for (i = 0; i < count; ++i) {
         XGL_SurfacePoint(model, surface, i, points[i]);
         for (j = 0; j < 2; ++j)
@@ -1316,36 +1444,68 @@ static int XGL_BuildShapes (model_t *model, msurface_t *surface, float longest, 
         anchor[k] = points[0][k];
     }
     anchor[3] = st[0][0]; anchor[4] = st[0][1];
-    asked = step; built = 0;
+    built = 0; step = 0;
     /* Too much for one mesh: the next step down that cuts less. A step
      * that cuts nothing this face shows ends it: no lower one will. */
-    for (; step > 0; step = steps[step - 1]) {
-        XGL_ShapeTerms(tree, step, &terms);
-        pieces = XGL_ShapeCutFace(tree, &terms, st, count, longest);
+    for (i = 0; i < request->plan_count; ++i) {
+        step = request->plan_step[i];
+        pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, request->longest);
         if (!pieces) break;
         if (pieces > 0 && XGL_ShapeEmit(surface, pieces, anchor, map)) {
             built = 1;
             break;
         }
+        /* No step is left once the last has been too much. */
+        step = 0;
     }
-    if (step != asked) xgl_build.shape_fit = built ? step : 0;
+    if (step != request->shape_step) xgl_build.shape_fit = built ? step : 0;
     return built;
 }
 
-/* detail is zero for the coarse mesh, else the most triangles the detailed
- * one may have. shape_step, when above zero, has the detailed mesh cut
- * along the shapes of the face's texture at that step of detail instead,
- * whatever `detail` is: a small or distant face is allowed no triangles of
- * the ordinary kind and is cut all the same, as the rest of its wall is.
- * Returns 1 when built, 0 when this face can have no such mesh (a detailed
- * one that would be no finer than the coarse one included), and -1 when the
- * cache had no room even after evicting idle detail. */
-static int XGL_BuildSurfaceMeshData (model_t *model, msurface_t *surface,
-                                xgl_surface_mesh_t *mesh, int detail, int shape_step)
+/* Say what is to be built: see xgl_build_request_t. Main thread only. */
+static void XGL_BuildPrepare (xgl_build_request_t *request, model_t *model, msurface_t *surface,
+                              int detail, int shape_step)
 {
-    texture_t *texture;
-    float grid, step, threshold;
-    int level, base, limit;
+    const byte *steps;
+    int kind, step;
+    request->model = model; request->surface = surface;
+    request->detail = detail; request->shape_step = shape_step;
+    request->texture = NULL; request->texture_revision = 0;
+    request->tree = NULL; request->plan_count = 0;
+    request->longest = XGL_Setting(xgl_subdivide.value, 8, 256);
+    request->threshold = XGL_Setting(xgl_detailerror.value, 1, 255);
+    request->minimum = XGL_Setting(xgl_detailedge.value, 4, 64);
+    if (surface->numedges < 3 || (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) return;
+    if (shape_step > 0) {
+        request->tree = XGL_SurfaceShapes(surface);
+        if (!request->tree) return;
+        kind = XGL_ShapedKind(model);
+        steps = XGL_ShapeSteps(request->tree, kind);
+        for (step = shape_step; step > 0; step = steps[step - 1]) {
+            request->plan_step[request->plan_count] = (short)step;
+            XGL_ShapeTerms(request->tree, step, kind, &request->plan_terms[request->plan_count]);
+            ++request->plan_count;
+        }
+        return;
+    }
+    if (!detail) return;
+    request->texture = XGL_SurfaceTexture(surface->texinfo->texture, NULL);
+    if (request->texture && (!request->texture->width || !request->texture->height))
+        request->texture = NULL;
+    if (request->texture)
+        request->texture_revision = XGL_TextureRevision(request->texture->gl_texturenum);
+}
+
+/* Build what was asked for, in the scratch. Returns 1 when the scratch
+ * holds the mesh and 0 when this face can have no such mesh (a detailed
+ * one that would be no finer than the coarse one included). */
+static int XGL_BuildRun (const xgl_build_request_t *request)
+{
+    model_t *model = request->model;
+    msurface_t *surface = request->surface;
+    texture_t *texture = request->texture;
+    float grid;
+    int level, base, limit, detail = request->detail;
     xgl_build.capped = 0;
     xgl_build.shape_fit = -1;
     if (surface->numedges < 3) return 0;
@@ -1360,30 +1520,51 @@ static int XGL_BuildSurfaceMeshData (model_t *model, msurface_t *surface,
             if (detail || grid >= 4096) return 0;
             grid *= 2;
         }
-        return XGL_BuildFinish(surface, mesh);
+        return 1;
     }
-    if (shape_step > 0) {
-        if (!XGL_BuildShapes(model, surface, XGL_Setting(xgl_subdivide.value, 8, 256), shape_step))
-            return 0;
-        return XGL_BuildFinish(surface, mesh);
-    }
-    texture = detail ? XGL_SurfaceTexture(surface->texinfo->texture, NULL) : NULL;
-    if (texture && (!texture->width || !texture->height)) texture = NULL;
+    if (request->shape_step > 0) return XGL_BuildShapes(request);
     if (!XGL_BuildBase(model, surface, texture, detail)) return 0;
     if (detail) {
-        step = XGL_Setting(xgl_subdivide.value, 8, 256);
-        threshold = XGL_Setting(xgl_detailerror.value, 1, 255);
         limit = detail < 4 ? 4 : (detail > XGL_MESH_TRIANGLES ? XGL_MESH_TRIANGLES : detail);
-        xgl_build.minimum = XGL_Setting(xgl_detailedge.value, 4, 64);
+        xgl_build.minimum = request->minimum;
         base = xgl_build.triangle_count;
         xgl_build.capped = 0;
         memset(xgl_build.slots, 0, sizeof(xgl_build.slots));
         for (level = 0; level < XGL_DETAIL_LEVELS; ++level)
-            if (!XGL_BuildRefine(surface, texture, step, threshold, limit)) break;
+            if (!XGL_BuildRefine(surface, texture, request->longest, request->threshold, limit)) break;
         if (xgl_build.triangle_count == base) return 0;
         XGL_BuildSpacing();
     }
-    return XGL_BuildFinish(surface, mesh);
+    return 1;
+}
+
+static int xgl_build_job_count;
+
+/* detail is zero for the coarse mesh, else the most triangles the detailed
+ * one may have. shape_step, when above zero, has the detailed mesh cut
+ * along the shapes of the face's texture at that step of detail instead,
+ * whatever `detail` is: a small or distant face is allowed no triangles of
+ * the ordinary kind and is cut all the same, as the rest of its wall is.
+ * Returns 1 when built, 0 when this face can have no such mesh (a detailed
+ * one that would be no finer than the coarse one included), and -1 when the
+ * cache had no room even after evicting idle detail. */
+static int XGL_BuildSurfaceMeshData (model_t *model, msurface_t *surface,
+                                xgl_surface_mesh_t *mesh, int detail, int shape_step)
+{
+    xgl_build_request_t request;
+    int built, locked;
+    XGL_BuildPrepare(&request, model, surface, detail, shape_step);
+    /* There is one scratch, and the worker may be building in it. Where the
+     * main thread must build none the less, a coarse mesh for a face first
+     * seen, it has the scratch between two of the worker's meshes. Such a
+     * mesh asks nothing of the textures; nothing done while the scratch is
+     * held may stop the worker's builds, which would wait for it for ever. */
+    locked = xgl_build_job_count != 0;
+    if (locked) XGL_SMPLock();
+    built = XGL_BuildRun(&request);
+    if (built) built = XGL_BuildFinish(mesh);
+    if (locked) XGL_SMPUnlock();
+    return built;
 }
 
 static int XGL_BuildSurfaceMesh (model_t *model, msurface_t *surface,
@@ -1444,6 +1625,23 @@ static void XGL_CoarsenTaken (const xgl_surface_cache_t *cache)
     xgl_coarsen_frame = r_framecount;
 }
 
+/* A face of a wall that is cut along shapes is to be drawn the ordinary way,
+ * its wall being too far off for any cut: the mesh it was cut into gives way,
+ * and the ordinary finer mesh may be built in its place. */
+static void XGL_BuildForget(xgl_surface_cache_t *cache);
+static void XGL_ShapeGivesWay (xgl_surface_cache_t *cache)
+{
+    /* Nor is one that the worker is still cutting wanted. */
+    if (cache->building == XGL_BUILDING_CUT) XGL_BuildForget(cache);
+    if (cache->shape_step <= 0) return;
+    if (cache->detail.vertices) {
+        if (cache->detail.queued_frame == r_framecount) XGL_Flush();
+        XGL_FreeSurfaceMesh(&cache->detail);
+    }
+    cache->shape_step = 0;
+    cache->detail_attempted = cache->detail_retry = cache->detail_limit = 0;
+}
+
 /* Build a face's detailed mesh if this frame's build allowance permits.
  * A capped or memory-starved build is simply tried again in a later frame;
  * the face draws its coarse mesh meanwhile. A face that has nothing to show
@@ -1456,11 +1654,223 @@ static void XGL_CoarsenTaken (const xgl_surface_cache_t *cache)
  * follows it both ways: finer at once, coarser only when the step asks for
  * half the pieces or fewer, so that a wall does not change with every pace
  * back and forth, and then without hurry. */
+/* A face's detailed mesh has been built, or could not be: `built` is as
+ * XGL_BuildSurfaceMesh returns it, `mesh` the mesh when it is 1, already
+ * counted as the cache's. `limit`, `shape_step` and `coarser` are what was
+ * asked and why; `capped` and `shape_fit` are what the builder said of it.
+ * The mesh the face had gives way. */
+static void XGL_DetailBuilt (xgl_surface_cache_t *cache, int built, const xgl_surface_mesh_t *mesh,
+                             int limit, int shape_step, int coarser, int capped, int shape_fit)
+{
+    if (built < 0) {
+        /* No memory: whatever mesh the face has stays in use. */
+        cache->detail_retry = r_framecount + XGL_DETAIL_RETRY_FRAMES;
+        return;
+    }
+    cache->detail_limit = capped ? limit : 0;
+    if (shape_step >= 0) {
+        cache->shape_step = (short)shape_step;
+        if (shape_fit >= 0) {
+            cache->shape_most = (short)(shape_fit + 1);
+            cache->shape_step = (short)shape_fit;
+        }
+        if (coarser) XGL_CoarsenTaken(cache);
+    }
+    if (cache->detail.vertices && (built || shape_step >= 0)) {
+        /* A brush entity may have queued the old mesh in this frame. A wall
+         * cut along shapes that now shows nothing to cut goes plain. */
+        if (cache->detail.queued_frame == r_framecount) XGL_Flush();
+        XGL_FreeSurfaceMesh(&cache->detail);
+    }
+    if (!built) return;
+    cache->detail = *mesh;
+    cache->detail_used = r_framecount;
+}
+
+/* ---- Meshes built by the worker -----------------------------------------
+ * On a machine with a second processor the detailed meshes are built
+ * there. The main thread says what is wanted (XGL_BuildSubmit), goes on
+ * drawing with the mesh the face has, and takes the new one over when the
+ * worker has it (XGL_BuildCollect): at the start of the next frame, or in
+ * this one if the worker is quick, for the walls that wait are drawn last
+ * (XGL_DrawWalls). Nothing a frame draws waits for the worker, so it builds
+ * as fast as it can and the frame's building allowance does not apply.
+ *
+ * The worker builds in the one scratch, which it has for the length of a
+ * mesh at a time (XGL_SMPLock), and into memory of its own that becomes
+ * the cache's when the mesh is taken over. What it reads besides is the
+ * request, the map, the division of the wall's texture, and the texels of
+ * the texture: none of those may change, or go, while it has a job.
+ * Whatever would change one first calls XGL_WorldBuildsStop. */
+#define XGL_BUILD_JOBS 32
+#if XGL_BUILD_JOBS > XGL_SMP_BACKGROUND
+#error "the worker has no room for XGL_BUILD_JOBS background jobs"
+#endif
+/* So many of them are kept for the faces of boxes, which are asked for
+ * after the walls in every frame and would otherwise wait behind a room
+ * just entered. */
+#define XGL_BUILD_JOBS_BOXES 2
+/* And the faces outside the view, which are asked for last, may fill no
+ * more than so many: the worker is then never long at what nobody sees yet
+ * when a wall comes into view. */
+#define XGL_BUILD_JOBS_HIDDEN 16
+/* Set while the faces outside the view are asked for. */
+static int xgl_build_hidden;
+typedef struct {
+    int active;
+    /* The face it is for; NULL once that face's cache has gone or wants
+     * the mesh no longer, and what is built is then thrown away. */
+    xgl_surface_cache_t *cache;
+    xgl_build_request_t request;
+    int limit, coarser, materials;
+    /* The worker's: what came of it. */
+    int built, capped, shape_fit;
+    xgl_surface_mesh_t mesh;
+} xgl_build_job_t;
+static xgl_build_job_t xgl_build_jobs[XGL_BUILD_JOBS];
+
+static void XGL_SampleMeshMaterials(xgl_surface_mesh_t *mesh, const msurface_t *surface,
+                                    texture_t *texture, unsigned int texture_revision);
+
+/* One job, on the worker. */
+static void XGL_BuildJob (void *argument)
+{
+    xgl_build_job_t *job = (xgl_build_job_t *)argument;
+    /* The scratch is this job's until the mesh has been copied out of it. */
+    XGL_SMPLock();
+    job->built = XGL_BuildRun(&job->request);
+    job->capped = xgl_build.capped;
+    job->shape_fit = xgl_build.shape_fit;
+    if (job->built > 0 && !XGL_BuildStore(&job->mesh, XGL_BuildBytes())) job->built = -1;
+    XGL_SMPUnlock();
+    if (job->built <= 0) return;
+    /* The texture's colors at the vertices too, where the main thread
+     * would otherwise find them when the mesh is first drawn. */
+    if (job->materials)
+        XGL_SampleMeshMaterials(&job->mesh, job->request.surface, job->request.texture,
+                                job->request.texture_revision);
+}
+
+/* Whether detailed meshes are being built by the worker: only by one with
+ * a processor to itself. One that takes turns with the main thread would
+ * hold up frames for meshes that no frame is waiting for. */
+static int XGL_BuildsShared (void)
+{
+    return XGL_SMPParallel();
+}
+
+/* Ask the worker for a face's detailed mesh. Returns 0 when it has as many
+ * to build as it may. */
+static int XGL_BuildSubmit (model_t *model, msurface_t *surface, xgl_surface_cache_t *cache,
+                            int limit, int shape_step, int coarser)
+{
+    xgl_build_job_t *job;
+    int i, most;
+    most = XGL_ShapedKind(model) == XGL_SHAPED_BOXES ? XGL_BUILD_JOBS :
+                                                       XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES;
+    if (xgl_build_hidden) most = XGL_BUILD_JOBS_HIDDEN;
+    if (xgl_build_job_count >= most) return 0;
+    for (i = 0; xgl_build_jobs[i].active; ++i) {}
+    job = &xgl_build_jobs[i];
+    memset(job, 0, sizeof(*job));
+    XGL_BuildPrepare(&job->request, model, surface, limit, shape_step);
+    job->cache = cache;
+    job->limit = limit; job->coarser = coarser;
+    if (job->request.texture) {
+        /* The worker reads the texture's reduced images and makes none:
+         * they are made now if they have not been. */
+        XGL_TexturePrepare(job->request.texture->gl_texturenum);
+        /* A texture that changes with time is sampled as it then shows,
+         * when the mesh is drawn. */
+        job->materials = !surface->texinfo->texture->anim_total;
+    }
+    if (!XGL_SMPBackgroundSubmit(XGL_BuildJob, job)) return 0;
+    job->active = 1;
+    ++xgl_build_job_count;
+    cache->building = shape_step > 0 ? XGL_BUILDING_CUT : XGL_BUILDING_PLAIN;
+    return 1;
+}
+
+/* A face wants the mesh it asked the worker for no longer, or its cache is
+ * going: what is built for it will be thrown away. */
+static void XGL_BuildForget (xgl_surface_cache_t *cache)
+{
+    int i;
+    if (!cache->building) return;
+    cache->building = 0;
+    /* It was not attempted, for all the face knows. */
+    cache->detail_attempted = 0;
+    for (i = 0; i < XGL_BUILD_JOBS; ++i)
+        if (xgl_build_jobs[i].active && xgl_build_jobs[i].cache == cache) xgl_build_jobs[i].cache = NULL;
+}
+
+/* Take over the meshes the worker has finished. */
+static void XGL_BuildCollect (void)
+{
+    xgl_build_job_t *job;
+    xgl_surface_cache_t *cache;
+    int built;
+    while (xgl_build_job_count && (job = (xgl_build_job_t *)XGL_SMPBackgroundFinished()) != NULL) {
+        job->active = 0;
+        --xgl_build_job_count;
+        cache = job->cache;
+        built = job->built;
+        if (built > 0 && (!cache || !XGL_CacheRoom(job->mesh.bytes))) {
+            /* Not wanted after all, or no room for it in the cache. */
+            free(job->mesh.vertices);
+            built = -1;
+        }
+        if (!cache) continue;
+        cache->building = 0;
+        if (built > 0) {
+            xgl_cache_bytes += job->mesh.bytes;
+            XGL_ProfileCount(XGL_PROFILE_WORLD_MESH_BUILDS, 1);
+            XGL_ProfileCount(XGL_PROFILE_WORLD_BUILD_VERTICES, (unsigned long)job->mesh.unique);
+        } else if (built < 0) XGL_ProfileCount(XGL_PROFILE_WORLD_MESH_FAILURES, 1);
+        XGL_DetailBuilt(cache, built, &job->mesh, job->limit, job->request.shape_step,
+                        job->coarser, job->capped, job->shape_fit);
+    }
+}
+
+/* Have the worker build nothing: what it has not begun is taken back, what
+ * it is building is waited for, and what it has built is thrown away. The
+ * faces ask again when they are next wanted. */
+static void XGL_BuildsStop (void)
+{
+    xgl_build_job_t *job;
+    int i;
+    if (!xgl_build_job_count) return;
+    XGL_SMPBackgroundStop();
+    for (i = 0, job = xgl_build_jobs; i < XGL_BUILD_JOBS; ++i, ++job) {
+        if (!job->active) continue;
+        free(job->mesh.vertices);
+        if (job->cache) {
+            job->cache->building = 0;
+            /* It was not attempted, for all the face knows. */
+            job->cache->detail_attempted = 0;
+        }
+        memset(job, 0, sizeof(*job));
+    }
+    xgl_build_job_count = 0;
+}
+
+void XGL_WorldBuildsStop (void)
+{
+    XGL_BuildsStop();
+}
+
 static void XGL_TryBuildDetail (model_t *model, msurface_t *surface,
                                 xgl_surface_cache_t *cache, int want, int shape_step)
 {
     xgl_surface_mesh_t mesh;
-    int built, built_triangles, limit, most, larger, change, coarser;
+    float allowed;
+    int built, built_triangles, limit, most, larger, change, coarser, *count;
+    if (cache->building) {
+        /* The worker has it in hand, unless it is the other kind of mesh
+         * that is wanted by now: that one is asked for instead. */
+        if ((cache->building == XGL_BUILDING_CUT) == (shape_step > 0)) return;
+        XGL_BuildForget(cache);
+    }
     /* Build somewhat ahead of the present need, to rebuild less often. */
     most = limit = (int)XGL_Setting(xgl_detailface.value, 4, XGL_MESH_TRIANGLES);
     if (xgl_detaildensity.value > 0 && want + want / 2 < limit) limit = want + want / 2;
@@ -1500,36 +1910,32 @@ static void XGL_TryBuildDetail (model_t *model, msurface_t *surface,
         if (cache->detail_attempted && !larger &&
             !(cache->detail_retry && r_framecount >= cache->detail_retry)) return;
     }
-    if (xgl_detailbuild.value > 0 && xgl_detail_built >= xgl_detailbuild.value) return;
+    /* With a worker the mesh is built there, and no frame's allowance is
+     * spent on it: the face keeps the mesh it has until the new one is
+     * taken over. */
+    if (XGL_BuildsShared()) {
+        if (XGL_BuildSubmit(model, surface, cache, limit, shape_step, coarser)) {
+            cache->detail_attempted = 1;
+            cache->detail_retry = 0;
+        }
+        return;
+    }
+    /* What has been built this frame, and how much may be: for a face of a
+     * box cut along shapes, the boxes' own. */
+    count = &xgl_detail_built;
+    allowed = xgl_detailbuild.value;
+    if (shape_step > 0 && XGL_ShapedKind(model) == XGL_SHAPED_BOXES) {
+        count = &xgl_box_built;
+        allowed *= XGL_BOX_BUILD;
+    }
+    if (xgl_detailbuild.value > 0 && *count >= allowed) return;
     cache->detail_attempted = 1;
     cache->detail_retry = 0;
     memset(&mesh, 0, sizeof(mesh));
     built = XGL_BuildSurfaceMesh(model, surface, &mesh, limit, shape_step);
     built_triangles = built > 0 ? mesh.count / 3 : 0;
-    xgl_detail_built += built_triangles > XGL_DETAIL_ATTEMPT ? built_triangles : XGL_DETAIL_ATTEMPT;
-    if (built < 0) {
-        /* No memory: whatever mesh the face has stays in use. */
-        cache->detail_retry = r_framecount + XGL_DETAIL_RETRY_FRAMES;
-        return;
-    }
-    cache->detail_limit = xgl_build.capped ? limit : 0;
-    if (shape_step >= 0) {
-        cache->shape_step = (short)shape_step;
-        if (xgl_build.shape_fit >= 0) {
-            cache->shape_most = (short)(xgl_build.shape_fit + 1);
-            cache->shape_step = (short)xgl_build.shape_fit;
-        }
-        if (coarser) XGL_CoarsenTaken(cache);
-    }
-    if (cache->detail.vertices && (built || shape_step >= 0)) {
-        /* A brush entity may have queued the old mesh in this frame. A wall
-         * cut along shapes that now shows nothing to cut goes plain. */
-        if (cache->detail.queued_frame == r_framecount) XGL_Flush();
-        XGL_FreeSurfaceMesh(&cache->detail);
-    }
-    if (!built) return;
-    cache->detail = mesh;
-    cache->detail_used = r_framecount;
+    *count += built_triangles > XGL_DETAIL_ATTEMPT ? built_triangles : XGL_DETAIL_ATTEMPT;
+    XGL_DetailBuilt(cache, built, &mesh, limit, shape_step, coarser, xgl_build.capped, xgl_build.shape_fit);
 }
 
 /* GLQuake's sky projection: the layers repeat every 128 units of s and t. */
@@ -1783,20 +2189,52 @@ static void XGL_SurfaceWillChange(xgl_surface_mesh_t *mesh)
     mesh->queued_frame = -1;
 }
 
+/* The color of a vertex of a piece: the color the division gives the
+ * piece's node, and with a run, that color as it runs across the node's
+ * part of the texture to where the vertex is. A piece that runs across
+ * every repeat of the texture along one way has no run that way: the
+ * texture repeats and a run cannot. A piece may reach past its node's
+ * part: over a part beside it too thin to cut off, as the line of mortar
+ * beside a brick is, where the run goes on, and by a sliver of its
+ * neighbor, whose corner may lie anywhere. The run goes on this many
+ * texels past the part and no farther. */
+#define XGL_SHAPE_RUN_PAST 2.0f
+static void XGL_ShapeMaterial (const byte *color, const xgl_shape_shade_t *shade,
+                               const float *where, int across, byte *material)
+{
+    float run[2], value;
+    int c, k;
+    if (!shade) {
+        memcpy(material, color, 3);
+        return;
+    }
+    for (k = 0; k < 2; ++k) {
+        value = where[k];
+        if (value < shade->low[k] - XGL_SHAPE_RUN_PAST) value = shade->low[k] - XGL_SHAPE_RUN_PAST;
+        if (value > shade->high[k] + XGL_SHAPE_RUN_PAST) value = shade->high[k] + XGL_SHAPE_RUN_PAST;
+        run[k] = across & (1 << k) ? 0 : value - shade->center[k];
+    }
+    for (c = 0; c < 3; ++c) {
+        value = color[c] + shade->along[c] * run[0] + shade->down[c] * run[1] + .5f;
+        material[c] = (byte)(value < 0 ? 0 : (value > 255 ? 255 : value));
+    }
+}
+
 /* Filtered texture colors are sampled once per distinct vertex, over the
  * spacing of the vertices around it, and kept as bytes; later light, style
  * and gamma changes never touch the texture again. The pieces of a wall cut
  * along its texture's shapes are not sampled: each has the color the
  * division gives its node in this texture, which for an animated texture
- * is the frame now showing. */
+ * is the frame now showing, and how that color runs across it. */
 static void XGL_SampleMeshMaterials (xgl_surface_mesh_t *mesh, const msurface_t *surface,
                                      texture_t *texture, unsigned int texture_revision)
 {
     xgl_cached_vertex_t *vertex;
     const xgl_shape_tree_t *tree;
+    const xgl_shape_shade_t *shades;
     const byte *colors;
     int i, node, looked;
-    tree = NULL; colors = NULL; looked = 0;
+    tree = NULL; colors = NULL; shades = NULL; looked = 0;
     for (i = 0, vertex = mesh->data; i < mesh->unique; ++i, ++vertex) {
         if ((i & 255) == 255) XGL_AudioUpdate();
         vertex->material[0] = vertex->material[1] = vertex->material[2] = 128;
@@ -1805,11 +2243,18 @@ static void XGL_SampleMeshMaterials (xgl_surface_mesh_t *mesh, const msurface_t 
                 looked = 1;
                 tree = XGL_SurfaceShapes(surface);
                 colors = XGL_ShapeColors(tree, texture);
+                if (colors && xgl_shapeshade.value) shades = XGL_ShapeShades(tree, texture);
             }
             node = (int)(-vertex->spacing) - 1;
-            if (colors && node < tree->count) memcpy(vertex->material, colors + 3 * node, 3);
-            /* The division is not to be had: the piece's middle, then. */
-            else XGL_SampleTextureBox(texture->gl_texturenum, vertex->st[0], vertex->st[1], 2, vertex->material);
+            if (colors && node % XGL_SHAPE_NODE_CODES < tree->count)
+                XGL_ShapeMaterial(colors + 3 * (node % XGL_SHAPE_NODE_CODES),
+                                  shades ? shades + node % XGL_SHAPE_NODE_CODES : NULL,
+                                  vertex->st, node / XGL_SHAPE_NODE_CODES, vertex->material);
+            /* The division's colors are not to be had: the texture where
+             * the vertex is, then. */
+            else XGL_SampleTextureBox(texture->gl_texturenum,
+                                      vertex->st[0] + (tree ? tree->origin[0] : 0),
+                                      vertex->st[1] + (tree ? tree->origin[1] : 0), 2, vertex->material);
             continue;
         }
         XGL_SampleTextureBox(texture->gl_texturenum, vertex->st[0], vertex->st[1],
@@ -2184,7 +2629,11 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_face != xgl_detailface.value ||
            xgl_cache_edge != xgl_detailedge.value ||
            xgl_cache_density != xgl_detaildensity.value ||
-           xgl_cache_shapes != xgl_shapes.value;
+           xgl_cache_shapes != xgl_shapes.value ||
+           xgl_cache_worth != xgl_shapeworth.value ||
+           xgl_cache_pieces != xgl_shapedensity.value ||
+           xgl_cache_shade != xgl_shapeshade.value ||
+           xgl_cache_grain != xgl_shapegrain.value;
 }
 
 /* Which faces make up each wall: those in one plane, facing one way, with
@@ -2248,6 +2697,19 @@ static void XGL_ExamineModelShapes (model_t *model)
     }
 }
 
+/* Put down, to be examined together, the textures a model's walls have. */
+static void XGL_ScheduleModelShapes (model_t *model)
+{
+    msurface_t *surface;
+    int i;
+    for (i = 0, surface = model->surfaces; i < model->numsurfaces; ++i, ++surface) {
+        if ((i & 63) == 63) XGL_AudioUpdate();
+        if (surface->texinfo && surface->texinfo->texture &&
+            !(surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)))
+            XGL_ShapesSchedule(surface->texinfo->texture);
+    }
+}
+
 static void XGL_ExamineShapes (void)
 {
     model_t *model;
@@ -2256,6 +2718,14 @@ static void XGL_ExamineShapes (void)
     if (!xgl_shapes.value) return;
     XGL_ShapesCount(&before, &shaped_before);
     start = Sys_FloatTime();
+    /* All of them at once first, so that a second processor can take its
+     * share; going through the models as before then finds every texture
+     * examined, and only settles which division each wall is cut along. */
+    XGL_ScheduleModelShapes(xgl_cached_world);
+    for (i = 1; i < MAX_MODELS && (model = cl.model_precache[i]) != NULL; ++i)
+        if (model != xgl_cached_world && model->type == mod_brush && model->name[0] != '*')
+            XGL_ScheduleModelShapes(model);
+    XGL_ShapesExamineScheduled();
     XGL_ExamineModelShapes(xgl_cached_world);
     /* The boxes and other models built as maps are. The map's own doors and
      * platforms are among its faces. */
@@ -2282,6 +2752,13 @@ static void XGL_WorldSetup (void)
     xgl_cache_edge = xgl_detailedge.value;
     xgl_cache_density = xgl_detaildensity.value;
     xgl_cache_shapes = xgl_shapes.value;
+    xgl_cache_worth = xgl_shapeworth.value;
+    xgl_cache_pieces = xgl_shapedensity.value;
+    xgl_cache_shade = xgl_shapeshade.value;
+    xgl_cache_grain = xgl_shapegrain.value;
+    /* Which textures have shapes depends on how those with grain are
+     * judged: if that has changed they are all examined again, below. */
+    XGL_ShapesJudge(xgl_shapegrain.value);
     /* The steps of detail worked out for the old settings no longer hold. */
     ++xgl_shape_key;
     if (!xgl_cached_world || xgl_cached_world->numsurfaces <= 0) return;
@@ -2309,6 +2786,7 @@ static void XGL_WorldSetup (void)
 
 void XGL_WorldNewMap (void)
 {
+    XGL_WorldBuildsStop();
     /* The new map's textures are loaded. Those the map before had and this
      * one has not go now, and what was known of them with them; those both
      * have were never loaded again, and are not examined again. */
@@ -2356,7 +2834,7 @@ static int XGL_WallStep (int index, xgl_shape_tree_t *tree)
         distance = DotProduct(delta, delta);
         if (nearest < 0 || distance < nearest) nearest = distance;
     }
-    wall->wall_step = (short)XGL_KeptShapeStep(tree, nearest, wall->wall_step > 0);
+    wall->wall_step = (short)XGL_KeptShapeStep(tree, nearest, wall->wall_step > 0, XGL_SHAPED_WALLS);
     wall->wall_frame = r_framecount;
     return wall->wall_step;
 }
@@ -2369,15 +2847,18 @@ static int XGL_WallStep (int index, xgl_shape_tree_t *tree)
  *
  * A face of a texture with shapes asks for the step its wall is cut at, and
  * with it is a candidate however small, ranked by nearness alone. Of a wall
- * left plain it is no candidate: its plain mesh shows all it can be given,
- * and a cut mesh it may still have from before waits in the cache. */
+ * too far off for any cut it is a candidate as a face of any other wall is,
+ * for the ordinary finer mesh, within the ordinary range; what it was cut
+ * into gives way to that. Out in the ring that only walls cut along shapes
+ * have, it is no candidate: its plain mesh serves, and a cut mesh it may
+ * still have from before waits in the cache. */
 static int XGL_ConsiderDetail (int index, int shown)
 {
     xgl_surface_cache_t *cache;
     xgl_shape_tree_t *tree;
     msurface_t *surface;
     vec3_t delta;
-    float distance, range;
+    float distance, range, reach;
     int bucket;
     cache = xgl_surfaces + index;
     surface = cl.worldmodel->surfaces + index;
@@ -2394,12 +2875,22 @@ static int XGL_ConsiderDetail (int index, int shown)
     VectorSubtract(cache->center, r_origin, delta);
     distance = DotProduct(delta, delta);
     range = XGL_DetailRange(cache) + cache->radius;
-    if (distance >= range * range) return 0;
+    if (distance >= range * range) {
+        /* Out of range, but for a wall cut along shapes, which has a
+         * longer one. Only a face in the ring between is asked which it
+         * is. */
+        reach = XGL_ShapeReach(XGL_SHAPED_WALLS);
+        if (!(reach > 1)) return 0;
+        range = XGL_DetailRange(cache) * reach + cache->radius;
+        if (distance >= range * range || !XGL_SurfaceShapes(surface)) return 0;
+    }
     if (surface->flags & SURF_DRAWTURB) {
         /* Water in range always uses its finer grid, outside the wall
          * allowance: the ripple that needs it fades with distance, so
          * the change of grid at the range cannot be seen. */
+        xgl_build_hidden = !shown;
         XGL_TryBuildDetail(cl.worldmodel, surface, cache, 1, -1);
+        xgl_build_hidden = 0;
         if (cache->detail.vertices) {
             cache->detail_used = r_framecount;
             if (shown) cache->detail_frame = r_framecount;
@@ -2411,12 +2902,17 @@ static int XGL_ConsiderDetail (int index, int shown)
     tree = XGL_SurfaceShapes(surface);
     cache->shape_need = (short)(tree ? XGL_WallStep(index, tree) : -1);
     cache->bucket = bucket;
-    if (cache->shape_need >= 0) {
-        if (!cache->shape_need) return 0;
+    if (cache->shape_need > 0) {
         cache->bucket += XGL_DetailBucket(XGL_SHAPE_RANK_AREA / (distance + 64));
         return 1;
     }
+    if (!cache->shape_need) {
+        /* Too far off for any cut. Out in the ring it is left as it is. */
+        range = xgl_detaildistance.value + cache->radius;
+        if (distance >= range * range) return 0;
+    }
     if (cache->detail_want < XGL_DETAIL_WANT_MIN) return 0;
+    if (!cache->shape_need) XGL_ShapeGivesWay(cache);
     cache->bucket += XGL_DetailBucket(cache->area / (distance + 64));
     return 1;
 }
@@ -2462,6 +2958,13 @@ static void XGL_SortDetail (int first, int count)
  * must not then be found plain: after the faces in view, they are built
  * as far as the same allowance would reach if they were drawn too, with
  * whatever this frame's building has left, and their meshes kept. */
+/* What a candidate's finer mesh is built as: cut at its wall's step, or the
+ * ordinary way, as a wall with no shapes or one too far off to be cut is. */
+static int XGL_BuildStep (const xgl_surface_cache_t *cache)
+{
+    return cache->shape_need > 0 ? cache->shape_need : -1;
+}
+
 static void XGL_SelectWorldDetail(void)
 {
     xgl_surface_cache_t *cache;
@@ -2495,35 +2998,42 @@ static void XGL_SelectWorldDetail(void)
     }
     most = xgl_detailtris.value;
     if (shaped) most *= XGL_SHAPE_OVER;
+    xgl_detail_most = most;
     for (i = 0; i < candidates && xgl_detail_used < most; ++i) {
         if ((i & 63) == 0) XGL_AudioUpdate();
         index = xgl_detail_sorted[i]; cache = xgl_surfaces + index;
         allowance = cache->shape_need > 0 ? most : xgl_detailtris.value;
         if (xgl_detail_used >= allowance) continue;
         XGL_TryBuildDetail(cl.worldmodel, cl.worldmodel->surfaces + index, cache,
-                           cache->detail_want, cache->shape_need);
+                           cache->detail_want, XGL_BuildStep(cache));
         if (cache->detail.vertices &&
             xgl_detail_used + cache->detail.count / 3 <= allowance) {
             cache->detail_frame = cache->detail_used = r_framecount;
             xgl_detail_used += cache->detail.count / 3;
+        } else if (!cache->detail.vertices && cache->building) {
+            /* The worker has its first mesh in hand, and may have done with
+             * it before the wall is drawn: see XGL_DrawWalls. */
+            cache->detail_frame = XGL_DETAIL_PENDING;
         }
     }
     planned = (float)xgl_detail_used;
     most = xgl_detailtris.value;
     if (shaped || hidden_shaped) most *= XGL_SHAPE_OVER;
+    xgl_build_hidden = 1;
     for (i = candidates; i < candidates + hidden && planned < most; ++i) {
         if ((i & 63) == 0) XGL_AudioUpdate();
         index = xgl_detail_sorted[i]; cache = xgl_surfaces + index;
         allowance = cache->shape_need > 0 ? most : xgl_detailtris.value;
         if (planned >= allowance) continue;
         XGL_TryBuildDetail(cl.worldmodel, cl.worldmodel->surfaces + index, cache,
-                           cache->detail_want, cache->shape_need);
+                           cache->detail_want, XGL_BuildStep(cache));
         if (cache->detail.vertices && planned + cache->detail.count / 3 <= allowance) {
             /* Kept as if it had been drawn, but not drawn. */
             cache->detail_used = r_framecount;
             planned += cache->detail.count / 3;
         }
     }
+    xgl_build_hidden = 0;
 }
 
 /* The mesh cache of one face of an external brush model, or NULL when the
@@ -2585,8 +3095,8 @@ static void XGL_DrawSurface (model_t *model, msurface_t *surface, entity_t *enti
     xgl_shape_tree_t *tree;
     texture_t *texture;
     vec3_t a, b, c, center, forward, right, up, worldcenter, delta;
-    float distance, ds, dt, spacing, allowance;
-    int index, i, j, axis, lit, detail, special, step;
+    float distance, ds, dt, spacing, allowance, range;
+    int index, i, j, axis, lit, detail, special, step, kind, *used;
     texture = XGL_SurfaceTexture(surface->texinfo->texture, entity);
     if (!texture || !texture->width || !texture->height) return;
     special = (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)) != 0;
@@ -2623,26 +3133,54 @@ static void XGL_DrawSurface (model_t *model, msurface_t *surface, entity_t *enti
             } else VectorCopy(center, worldcenter);
             VectorSubtract(worldcenter, r_origin, delta);
             distance = DotProduct(delta, delta);
-            detail = xgl_detaildistance.value > 0 && distance < XGL_DetailRange(cache) * XGL_DetailRange(cache);
+            kind = XGL_ShapedKind(model);
+            range = XGL_DetailRange(cache);
+            tree = NULL;
+            detail = xgl_detaildistance.value > 0 && distance < range * range;
+            if (!detail && xgl_detaildistance.value > 0) {
+                /* One cut along shapes is considered from farther off: only
+                 * a face in the ring between is asked whether it is one. */
+                range *= XGL_ShapeReach(kind);
+                detail = distance < range * range && (tree = XGL_SurfaceShapes(surface)) != NULL;
+            } else if (detail) tree = XGL_SurfaceShapes(surface);
             step = -1;
             allowance = xgl_detailtris.value;
+            used = &xgl_detail_used;
             if (detail) {
                 cache->detail_want = XGL_DetailWant(cache->area, distance);
                 /* One cut along shapes is taken however small, as a wall's
                  * faces are, and may run as far over the allowance. Each
                  * face is a wall to itself. */
-                tree = XGL_SurfaceShapes(surface);
-                step = tree ? XGL_KeptShapeStep(tree, distance, cache->wall_step > 0) : -1;
+                step = tree ? XGL_KeptShapeStep(tree, distance, cache->wall_step > 0, kind) : -1;
                 cache->wall_step = (short)(step > 0 ? step : 0);
-                if (step > 0) allowance *= XGL_SHAPE_OVER;
-                else if (!step || cache->detail_want < XGL_DETAIL_WANT_MIN) detail = 0;
+                if (step > 0 && kind == XGL_SHAPED_BOXES) {
+                    /* A box's faces neither wait for what the walls left
+                     * nor take from it. */
+                    allowance *= XGL_BOX_TRIANGLES;
+                    used = &xgl_box_used;
+                } else if (step > 0) allowance *= XGL_SHAPE_OVER;
+                else if (cache->detail_want < XGL_DETAIL_WANT_MIN ||
+                         (!step && (kind == XGL_SHAPED_BOXES ||
+                                    distance >= xgl_detaildistance.value * xgl_detaildistance.value)))
+                    /* Too small for a finer mesh; or too far off for any
+                     * cut and out in the ring; or a box too far off for any
+                     * cut, whose meshes are those of every box of its
+                     * model, each at its own distance: if one gave way to
+                     * another they would be built over in every frame. */
+                    detail = 0;
+                else if (!step) {
+                    /* A door or a platform too far off for any cut, and
+                     * within the ordinary range: the ordinary finer mesh. */
+                    XGL_ShapeGivesWay(cache);
+                    step = -1;
+                }
             }
-            if (detail && xgl_detail_used < allowance)
+            if (detail && *used < allowance)
                 XGL_TryBuildDetail(model, surface, cache, cache->detail_want, step);
             if (detail && cache->detail.vertices &&
-                xgl_detail_used + cache->detail.count / 3 <= allowance) {
+                *used + cache->detail.count / 3 <= allowance) {
                 mesh = &cache->detail;
-                xgl_detail_used += mesh->count / 3;
+                *used += mesh->count / 3;
             }
         }
         if (mesh == &cache->detail) {
@@ -2835,17 +3373,79 @@ static void XGL_WorldNode (mnode_t *node, int clipflags)
     XGL_WorldNode(node->children[!side], clipflags);
 }
 
+/* Draw the walls the traversal found: those a dynamic light reaches or the
+ * others, when the frame draws the two apart, and all of them otherwise.
+ *
+ * A wall whose detailed mesh the worker has in hand is drawn after the
+ * rest, and what the worker has finished by then is taken over first. A
+ * mesh asked for while this frame's walls were being ranked is so drawn in
+ * the same frame if the worker was quick enough, and a wall that comes into
+ * view need not be plain for a frame first. */
+static void XGL_DrawWalls (int lit)
+{
+    static int late[XGL_BUILD_JOBS], shown[XGL_BUILD_JOBS];
+    xgl_surface_cache_t *cache;
+    msurface_t *surface;
+    float allowance;
+    int i, j, index, count, triangles;
+    count = 0;
+    for (i = 0; i < xgl_world_count; ++i) {
+        index = xgl_world_order[i];
+        surface = cl.worldmodel->surfaces + index;
+        if (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)) continue;
+        cache = xgl_surfaces + index;
+        if (xgl_light_split && (cache->light_frame == r_framecount) != lit) continue;
+        /* One that waits for its first mesh, or for a mesh in place of the
+         * one it was counted with. The first may have come already, taken
+         * over when the walls of the other kind were drawn. */
+        if (count < XGL_BUILD_JOBS && (cache->detail_frame == XGL_DETAIL_PENDING ||
+                                       (cache->building && cache->detail_frame == r_framecount))) {
+            /* Highest rank first, as the allowance was shared out. */
+            for (j = count; j > 0 && xgl_surfaces[late[j - 1]].bucket < cache->bucket; --j) {
+                late[j] = late[j - 1];
+                shown[j] = shown[j - 1];
+            }
+            late[j] = index;
+            /* The triangles it was counted for, with the mesh it has. */
+            shown[j] = cache->detail_frame == r_framecount ? cache->detail.count / 3 : 0;
+            ++count;
+            continue;
+        }
+        XGL_QueueSurface(cl.worldmodel, surface, &r_worldentity);
+    }
+    if (!count) return;
+    XGL_BuildCollect();
+    for (i = 0; i < count; ++i) {
+        index = late[i];
+        cache = xgl_surfaces + index;
+        triangles = cache->detail.vertices ? cache->detail.count / 3 : 0;
+        if (cache->detail_frame == r_framecount) xgl_detail_used += triangles - shown[i];
+        else {
+            /* Its first mesh, if that has come: within what is left of the
+             * allowance. */
+            allowance = cache->shape_need > 0 ? xgl_detail_most : xgl_detailtris.value;
+            cache->detail_frame = -1;
+            if (triangles && xgl_detail_used + triangles <= allowance) {
+                cache->detail_frame = cache->detail_used = r_framecount;
+                xgl_detail_used += triangles;
+            }
+        }
+        XGL_QueueSurface(cl.worldmodel, cl.worldmodel->surfaces + index, &r_worldentity);
+    }
+}
+
 /* Finds the visible faces and draws walls. While a dynamic light reaches
  * only some of them, those are drawn here, illuminated, and the rest by
  * XGL_DrawWorldUnlit, so that each native state is entered once. Sky and
  * water wait for XGL_DrawWorldSpecial. */
 void XGL_DrawWorld (void)
 {
-    msurface_t *surface;
-    int i;
     double start;
     if (XGL_BuildSettingsChanged()) XGL_WorldSetup();
+    /* What the worker has built since the last frame. */
+    XGL_BuildCollect();
     xgl_detail_used = xgl_detail_built = 0;
+    xgl_box_used = xgl_box_built = 0;
     xgl_water_count = 0;
     xgl_world_count = xgl_hidden_count = 0;
     currententity = &r_worldentity;
@@ -2869,30 +3469,15 @@ void XGL_DrawWorld (void)
         XGL_ProfileAdd(XGL_PROFILE_WORLD_DETAIL_SELECT, start);
     }
     XGL_MarkLitSurfaces();
-    if (xgl_world_order) {
-        for (i = 0; i < xgl_world_count; ++i) {
-            surface = cl.worldmodel->surfaces + xgl_world_order[i];
-            if (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)) continue;
-            if (xgl_light_split && xgl_surfaces[xgl_world_order[i]].light_frame != r_framecount)
-                continue;
-            XGL_QueueSurface(cl.worldmodel, surface, &r_worldentity);
-        }
-    }
+    if (xgl_world_order) XGL_DrawWalls(1);
 }
 
 /* The walls no dynamic light reaches, when XGL_DrawWorld drew only the others. */
 void XGL_DrawWorldUnlit (void)
 {
-    msurface_t *surface;
-    int i;
     if (!xgl_light_split || !xgl_world_order) return;
     currententity = &r_worldentity;
-    for (i = 0; i < xgl_world_count; ++i) {
-        surface = cl.worldmodel->surfaces + xgl_world_order[i];
-        if (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)) continue;
-        if (xgl_surfaces[xgl_world_order[i]].light_frame == r_framecount) continue;
-        XGL_QueueSurface(cl.worldmodel, surface, &r_worldentity);
-    }
+    XGL_DrawWalls(0);
 }
 
 /* The visible sky and water faces found by XGL_DrawWorld. They are never

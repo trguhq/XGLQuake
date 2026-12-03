@@ -3,23 +3,42 @@
 #include <float.h>
 #include <stdarg.h>
 #include <stdlib.h>
-static int fail_alloc_after = -1;
+/* The renderer's memory: how many blocks it holds, and a failure to order. */
+static int fail_alloc_after = -1, live_blocks;
 static void *test_malloc(size_t bytes)
 {
+    void *block;
     if (fail_alloc_after == 0) return NULL;
     if (fail_alloc_after > 0) --fail_alloc_after;
-    return malloc(bytes);
+    block = malloc(bytes);
+    if (block) ++live_blocks;
+    return block;
+}
+static void *test_calloc(size_t count, size_t bytes)
+{
+    void *block = calloc(count, bytes);
+    if (block) ++live_blocks;
+    return block;
+}
+static void test_free(void *block)
+{
+    if (block) --live_blocks;
+    free(block);
 }
 /* Count frustum tests without changing their result. The macro also
  * renames mathlib.h's prototype, which then declares the wrapper. */
 static int box_tests, angle_calls;
 #define malloc test_malloc
+#define calloc test_calloc
+#define free test_free
 #define BoxOnPlaneSide test_box_side
 #define AngleVectors test_angle_vectors
 #include "../xgl_world.c"
 #undef AngleVectors
 #undef BoxOnPlaneSide
 #undef malloc
+#undef calloc
+#undef free
 int BoxOnPlaneSide(vec3_t emins, vec3_t emaxs, struct mplane_s *plane);
 int test_box_side(vec3_t emins, vec3_t emaxs, struct mplane_s *plane)
 {
@@ -128,9 +147,115 @@ const byte *XGL_TextureTexels(int id, int *width, int *height)
     return shape_texels[id - 1];
 }
 int XGL_SMPActive(void) { return smp_active; }
+/* The worker has a processor to itself unless the test gives the machine
+ * only the one. */
+static int smp_single;
+int XGL_SMPParallel(void) { return smp_active && !smp_single; }
+
+/* The lock on the builder's scratch. Whoever takes it may find anything in
+ * the scratch, and whoever gives it up must expect it written over at once
+ * by the other thread: which is played here by the lock itself. */
+static int scratch_held, scratch_locks;
+void XGL_SMPLock(void)
+{
+    assert(!scratch_held);
+    scratch_held = 1;
+    ++scratch_locks;
+    memset(&xgl_build, 0xa5, sizeof(xgl_build));
+}
+void XGL_SMPUnlock(void)
+{
+    assert(scratch_held);
+    scratch_held = 0;
+    memset(&xgl_build, 0xa5, sizeof(xgl_build));
+}
+
+/* The worker's background jobs, here: what is submitted waits until the
+ * test has the worker run it, on this same thread, and what has run waits
+ * to be collected, as with the real worker. */
+#define BACKGROUND_JOBS 40
+static struct {
+    void (*function)(void *);
+    void *argument;
+} background_waiting[BACKGROUND_JOBS];
+static void *background_finished[BACKGROUND_JOBS];
+static int background_waiting_count, background_finished_count, background_refuse, background_stops;
+static int texture_prepares, texture_prepared;
+/* So many of the jobs the worker runs while a frame's walls are drawn:
+ * after they were ranked and asked for, and before the last are drawn.
+ * midframe_nothing: and it finds nothing to build in the first of them. */
+static int midframe_jobs, midframe_nothing;
+
+int XGL_SMPBackgroundSubmit(void (*function)(void *), void *argument)
+{
+    assert(function && argument);
+    if (!smp_active || background_refuse ||
+        background_waiting_count + background_finished_count == BACKGROUND_JOBS) return 0;
+    background_waiting[background_waiting_count].function = function;
+    background_waiting[background_waiting_count++].argument = argument;
+    return 1;
+}
+
+/* The worker runs so many of the jobs it has, oldest first. Returns how
+ * many it ran. */
+static int run_background(int most)
+{
+    int ran, i, locks;
+    for (ran = 0; ran < most && background_waiting_count; ++ran) {
+        /* A job has the scratch once, for its building, and has let go of
+         * it when it is done. */
+        locks = scratch_locks;
+        assert(!scratch_held);
+        background_waiting[0].function(background_waiting[0].argument);
+        assert(!scratch_held && scratch_locks == locks + 1);
+        background_finished[background_finished_count++] = background_waiting[0].argument;
+        --background_waiting_count;
+        for (i = 0; i < background_waiting_count; ++i) background_waiting[i] = background_waiting[i + 1];
+    }
+    return ran;
+}
+
+void *XGL_SMPBackgroundFinished(void)
+{
+    void *argument;
+    int i;
+    if (!background_finished_count) return NULL;
+    argument = background_finished[0];
+    --background_finished_count;
+    for (i = 0; i < background_finished_count; ++i) background_finished[i] = background_finished[i + 1];
+    return argument;
+}
+
+void XGL_SMPBackgroundStop(void)
+{
+    /* It waits for the job in progress, which may be waiting for the
+     * scratch: never to be called by whoever holds that. */
+    assert(!scratch_held);
+    ++background_stops;
+    background_waiting_count = background_finished_count = 0;
+}
+
+void XGL_TexturePrepare(int id)
+{
+    assert(id == 1 || id == 2);
+    ++texture_prepares;
+    texture_prepared = id;
+}
+/* Shared work is all done here, in turn, as the main thread's or, in the
+ * test of that, as the worker's. */
+static int share_seconds, share_calls;
+void XGL_SMPShare(void (*function)(void *context, int index, int second), void *context, int count)
+{
+    int i;
+    for (i = 0; i < count; ++i) {
+        ++share_calls;
+        function(context, i, share_seconds);
+    }
+}
+static int efrag_before;
 void XGL_AliasPrepareFrame(void)
 {
-    assert(efrag_calls == 1); /* All visible entities are known. */
+    assert(efrag_calls == efrag_before + 1); /* All visible entities are known. */
     assert(!captured_calls);  /* World surface drawing can overlap the worker. */
     ++alias_prepasses;
 }
@@ -144,7 +269,16 @@ int XGL_PointLights(const xgl_point_light_t **lights)
     if (lights) *lights = test_lights;
     return test_light_count;
 }
-void XGL_UsePointLights(int mask) { used_lights = mask; ++use_calls; }
+void XGL_UsePointLights(int mask)
+{
+    used_lights = mask; ++use_calls;
+    /* The walls have been ranked, and none drawn yet. */
+    if (midframe_jobs) {
+        if (midframe_nothing && background_waiting_count)
+            ((xgl_build_job_t *)background_waiting[0].argument)->request.plan_count = 0;
+        run_background(midframe_jobs);
+    }
+}
 float XGL_AmbientLight(void) { return test_ambient; }
 /* The backend's 256-entry gamma output table. World colors index it with an
  * integer level; the volatile store keeps fast math from reassociating. */
@@ -400,6 +534,7 @@ static void set_view(float fx, float fy, float fz, float rx, float ry, float rz,
 static void begin_frame(void)
 {
     XGL_Flush(); /* The preceding frame has completed. */
+    efrag_before = efrag_calls;
     ++r_framecount;
     captured_count = captured_calls = 0;
     memset(profile_counts, 0, sizeof(profile_counts));
@@ -501,7 +636,15 @@ static void setup_world(void)
     xgl_detaildensity.value = 0;
     /* Walls are cut along texture shapes only in the tests of that. */
     xgl_shapes.value = 0;
+    /* Walls cut along shapes as they were before these five settings,
+     * but in the tests of them. */
+    xgl_shapeworth.value = 1; xgl_shapedensity.value = 1; xgl_shapereach.value = 1;
+    xgl_shapeshade.value = 0; xgl_shapegrain.value = 0;
     shape_texels[0] = shape_texels[1] = NULL; texel_calls = 0; printed[0] = 0;
+    share_seconds = share_calls = 0;
+    assert(!background_waiting_count && !background_finished_count && !scratch_held);
+    smp_active = background_refuse = background_stops = texture_prepares = 0;
+    smp_single = midframe_jobs = midframe_nothing = scratch_locks = 0;
     pattern_material = box_calls = 0;
     /* Most contracts exercise on-demand building without a per-frame limit;
      * map-load building and the limit have tests of their own. */
@@ -2150,6 +2293,12 @@ static void setup_shapes(void)
     shape_width = shape_height = 64;
     test_texture.width = test_texture.height = 64;
     xgl_shapes.value = 1;
+    /* Walls are cut along shapes out to 768 units, and have the ordinary
+     * finer mesh only to 256. Most of these tests are of walls that are
+     * cut, or are left plain beyond the ordinary range; a wall too far off
+     * to be cut within it has a test of its own. */
+    xgl_detaildistance.value = 256;
+    xgl_shapereach.value = 3;
     printed[0] = 0;
     XGL_WorldNewMap();
 }
@@ -2185,8 +2334,9 @@ static void test_shaped_wall(void)
     entity_t entity;
     int i, j, k, triangles, shaded, calls;
     setup_shapes();
-    /* The textures were examined while the map loaded, and it says so. */
-    assert(texel_calls == 1);
+    /* The textures were examined while the map loaded, and it says so. They
+     * are examined as work that a second processor may share. */
+    assert(texel_calls == 1 && share_calls == 1);
     assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 1 with shapes\n"));
     r_fullbright.value = 1;
     begin_frame();
@@ -2288,7 +2438,7 @@ static void test_shape_distance(void)
         assert(fabs(captured_area() - 128.0f * 128.0f) < 2);
         /* Finer is more cuts; not always more triangles, since a long piece
          * is halved for the light along it and its parts need not be. */
-        XGL_ShapeTerms(XGL_SurfaceShapes(&test_surface), steps[i], &terms);
+        XGL_ShapeTerms(XGL_SurfaceShapes(&test_surface), steps[i], XGL_SHAPED_WALLS, &terms);
         cuts[i] = XGL_ShapeCuts(XGL_SurfaceShapes(&test_surface), &terms);
         if (i) assert(steps[i] >= steps[i - 1] && cuts[i] >= cuts[i - 1]);
     }
@@ -2671,6 +2821,7 @@ static void test_shape_margin(void)
     /* The range of detail has the same margin for a face that is cut. The
      * face reaches about 90 units from its middle. */
     xgl_detaildistance.value = 250;
+    xgl_shapereach.value = 1;
     assert(first_cut > 345);
     r_origin[2] = 330;
     begin_frame();
@@ -2689,13 +2840,17 @@ static void test_shape_margin(void)
     assert(captured_count > 6);
     /* A box drawn as an entity is a wall to itself, with the same margin
      * between cut and plain; and once plain it is drawn plain at once, its
-     * cut mesh kept for when it is wanted again. */
+     * cut mesh kept for when it is wanted again. It is first cut from
+     * farther off than a wall of the same texture is: about twice as far. */
     xgl_detaildistance.value = 768;
     xgl_detailbuild.value = 128;
     external = test_model; external_surface = test_surface;
     external.surfaces = &external_surface;
     memset(&entity, 0, sizeof(entity));
     entity.model = &external;
+    for (z = 1500; z > 100 && XGL_ShapeStep(XGL_SurfaceShapes(&test_surface), z * z, XGL_SHAPED_BOXES) <= 0; z -= 1) {}
+    assert(z > 1.6f * first_cut && z < 2.4f * first_cut);
+    first_cut = z;
     for (i = 0; i < 6; ++i) {
         static const float back[6] = {40, -4, 40, 0, 40, -4};
         r_origin[2] = back[i] ? first_cut + back[i] : first_cut * 1.5f;
@@ -2713,10 +2868,619 @@ static void test_shape_margin(void)
     XGL_WorldShutdown();
 }
 
+/* A wall of a texture with shapes that is too far off for any cut is drawn
+ * as a wall with no shapes is: within the ordinary range of detail, and
+ * where it is large enough on the screen to be given any, it has the
+ * ordinary finer mesh. What it was cut into gives way to that, at once; out
+ * in the ring that only walls cut along shapes have, and where it is too
+ * small, its plain mesh serves and the cut one waits. */
+static void test_shaped_wall_too_far(void)
+{
+    static model_t door;
+    entity_t entity;
+    const void *kept;
+    float first_cut, z;
+    int plain, calls;
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detaildistance.value = 768;
+    xgl_shapereach.value = 1.25f;
+    /* Something for the ordinary mesh to show: a dark disc in each repeat. */
+    pattern_material = 1;
+    for (z = 700; z > 100 && XGL_SurfaceShapeStep(&test_surface, z * z) <= 0; z -= 1) {}
+    first_cut = z;
+    assert(first_cut > 350 && first_cut < 420);
+    /* Too far for any cut, and wanting ten triangles or so. */
+    r_origin[2] = 500;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && !XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(captured_count > 6 && xgl_surfaces[0].detail.vertices && !xgl_surfaces[0].shape_step);
+    assert(xgl_surfaces[0].detail_frame == r_framecount && captured_count == xgl_surfaces[0].detail.count);
+    assert(profile_counts[XGL_PROFILE_WORLD_DETAIL_SURFACES] == 1);
+    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] && box_calls > 0);
+    assert(fabs(captured_area() - 128.0f * 128.0f) < 2);
+    plain = captured_count;
+    /* Near enough, it is cut, and its pieces have their colors from the
+     * division: nothing more is sampled for them. */
+    r_origin[2] = 300;
+    calls = box_calls;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && xgl_surfaces[0].detail_frame == r_framecount);
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1 && box_calls == calls);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    /* Past the margin it is plain at once: nothing drawn is in pieces, and
+     * the ordinary mesh is back in the very frame, building not being
+     * limited here. */
+    r_origin[2] = 560;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && !XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1 && captured_count > 6);
+    assert(xgl_surfaces[0].detail.vertices && !xgl_surfaces[0].shape_step);
+    assert(plain > 6);
+    /* Farther still it is too small for any finer mesh: the plain one
+     * serves, and the cut one waits. */
+    r_origin[2] = 300;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    kept = xgl_surfaces[0].detail.vertices;
+    r_origin[2] = 600;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && captured_count == 6);
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && xgl_surfaces[0].detail.vertices == kept);
+    assert(xgl_surfaces[0].detail_frame != r_framecount);
+    /* Out in the ring beyond the ordinary range likewise. The range is 300
+     * here and the face reaches 90 from its middle; cut walls have three
+     * times the range. */
+    xgl_detaildistance.value = 300;
+    xgl_shapereach.value = 3;
+    r_origin[2] = 300;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    kept = xgl_surfaces[0].detail.vertices;
+    r_origin[2] = 560;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && captured_count == 6);
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && xgl_surfaces[0].detail.vertices == kept);
+    r_origin[2] = 300;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && !profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    /* And within the ordinary range of 390, fresh from a new map: the
+     * ordinary mesh at 388, where the wall is not yet cut, and none
+     * beyond. */
+    XGL_WorldNewMap();
+    r_origin[2] = first_cut + 3;
+    assert(r_origin[2] < 390);
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && captured_count > 6 && !XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    XGL_WorldNewMap();
+    r_origin[2] = 395;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    XGL_WorldShutdown();
+
+    /* Two walls go plain in one frame, with building limited to a mesh a
+     * frame. One has its ordinary mesh at once and the other only its
+     * plain one until the next frame; what either was cut into is gone
+     * from the first, and nothing drawn is in pieces. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detaildistance.value = 768;
+    xgl_shapereach.value = 1.25f;
+    pattern_material = 1;
+    memset(wall_edges, 0, sizeof(wall_edges));
+    wall_edge_count = 1;
+    wall_face(0, 0, 0, 128, 128, NULL);
+    wall_face(1, 256, 0, 384, 128, NULL);
+    wall_world(2);
+    r_origin[0] = 192; r_origin[1] = 64; r_origin[2] = 300;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    xgl_detailbuild.value = 16;
+    r_origin[2] = 540;
+    begin_frame();
+    assert(!XGL_SurfaceIsCut(&xgl_surfaces[0]) && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(!xgl_surfaces[0].detail.vertices != !xgl_surfaces[1].detail.vertices);
+    plain = captured_count;
+    assert(plain > 12);
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[1].detail.vertices && captured_count == 2 * (plain - 6));
+    XGL_WorldShutdown();
+
+    /* A door is drawn apart from the world, by its own distance, and is
+     * treated the same way. The door is a second face of the map that no
+     * leaf shows, set well away from the world's own. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detaildistance.value = 768;
+    xgl_shapereach.value = 1.25f;
+    pattern_material = 1;
+    memset(wall_edges, 0, sizeof(wall_edges));
+    wall_edge_count = 1;
+    wall_face(0, 0, 0, 128, 128, NULL);
+    wall_face(1, 0, 0, 128, 128, NULL);
+    wall_world(2);
+    test_leaves[1].nummarksurfaces = 1;
+    door = test_model;
+    door.firstmodelsurface = 1; door.nummodelsurfaces = 1;
+    memset(&entity, 0, sizeof(entity));
+    entity.model = &door;
+    entity.origin[0] = 2000;
+    r_origin[0] = 2064; r_origin[2] = 500;
+    begin_frame();
+    memset(profile_counts, 0, sizeof(profile_counts));
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail.vertices);
+    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    r_origin[2] = 300;
+    begin_frame();
+    memset(profile_counts, 0, sizeof(profile_counts));
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
+    r_origin[2] = 560;
+    begin_frame();
+    memset(profile_counts, 0, sizeof(profile_counts));
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] && profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    /* Too small for a finer mesh: plain, and what it was cut into waits. */
+    r_origin[2] = 300;
+    begin_frame();
+    XGL_DrawBrushModel(&entity);
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    kept = xgl_surfaces[1].detail.vertices;
+    r_origin[2] = 600;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail.vertices == kept);
+    /* Beyond the ordinary range, in the ring: the same. */
+    xgl_detaildistance.value = 300;
+    xgl_shapereach.value = 3;
+    r_origin[2] = 280;
+    begin_frame();
+    XGL_DrawBrushModel(&entity);
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    kept = xgl_surfaces[1].detail.vertices;
+    r_origin[2] = 560;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail.vertices == kept);
+    XGL_WorldShutdown();
+}
+
+/* How far off the test face is first cut along shapes, as one of a kind.
+ * The frame comes first: a changed setting is taken up when the world is
+ * next drawn, and the steps worked out for the old settings then no longer
+ * hold. */
+static float first_cut_distance(int kind)
+{
+    xgl_shape_tree_t *tree;
+    float z;
+    begin_frame();
+    tree = XGL_SurfaceShapes(&test_surface);
+    assert(tree);
+    for (z = 3000; z > 1 && XGL_ShapeStep(tree, z * z, kind) <= 0; z -= 1) {}
+    return z;
+}
+
+/* The three settings that make more of walls cut along shapes: what a cut
+ * must gain, how many pieces a wall is given for its distance, and how far
+ * off it is cut at all. Each at 1 is the wall as the detail settings alone
+ * would have it. */
+static byte faint_image[64 * 64];
+static void test_shape_settings(void)
+{
+    static model_t door, external;
+    static msurface_t external_surface;
+    xgl_shape_terms_t terms;
+    xgl_shape_tree_t *tree;
+    entity_t entity;
+    float plain, half, wall, twice, box, worth, z;
+    int x, y, finer;
+    /* A faint panel: seen from far off, cutting round it gains less than
+     * the detail settings ask of a split. */
+    setup_world();
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x)
+            faint_image[y * 64 + x] = (byte)(x >= 16 && x < 40 && y >= 12 && y < 44 ? 108 : 100);
+    shape_texels[0] = faint_image;
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    xgl_shapes.value = 1;
+    xgl_detaildensity.value = 160;
+    r_fullbright.value = 1;
+    XGL_WorldNewMap();
+    plain = first_cut_distance(XGL_SHAPED_WALLS);
+    tree = XGL_SurfaceShapes(&test_surface);
+    XGL_ShapeTerms(tree, 3, XGL_SHAPED_WALLS, &terms);
+    worth = terms.worth;
+    assert(worth > 0);
+    /* Asked for half as much, it is cut from more than twice as far. */
+    xgl_shapeworth.value = .5f;
+    half = first_cut_distance(XGL_SHAPED_WALLS);
+    XGL_ShapeTerms(tree, 3, XGL_SHAPED_WALLS, &terms);
+    assert(fabs(terms.worth - worth / 2) < worth * .001f);
+    assert(plain > 60 && plain < 160 && half > 2 * plain);
+    /* What a cut must gain is judged where the wall is, however many
+     * pieces it is given there: twice the pieces, or a box's four times,
+     * bring this wall no cut that was not worth making. And the steps of a
+     * wall and of a box are worked out apart: asking after the one leaves
+     * the other's as they were. */
+    xgl_shapeworth.value = 1;
+    assert(first_cut_distance(XGL_SHAPED_WALLS) == plain);
+    assert(first_cut_distance(XGL_SHAPED_BOXES) == plain);
+    assert(first_cut_distance(XGL_SHAPED_WALLS) == plain);
+    xgl_shapedensity.value = 2;
+    assert(first_cut_distance(XGL_SHAPED_WALLS) == plain);
+    xgl_shapedensity.value = 1;
+    xgl_shapeworth.value = .5f;
+    assert(first_cut_distance(XGL_SHAPED_WALLS) == half);
+    /* Between the two distances the wall is cut at .5 and not at 1. */
+    r_origin[2] = (plain + half) / 2;
+    begin_frame();
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
+    xgl_shapeworth.value = 1;
+    begin_frame();
+    assert(!XGL_SurfaceIsCut(&xgl_surfaces[0]) && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    /* The setting is kept between a sixteenth and four. */
+    xgl_shapeworth.value = 0;
+    begin_frame();
+    XGL_ShapeTerms(tree, 3, XGL_SHAPED_WALLS, &terms);
+    assert(fabs(terms.worth - worth / 16) < worth * .001f);
+    xgl_shapeworth.value = 100;
+    begin_frame();
+    XGL_ShapeTerms(tree, 3, XGL_SHAPED_WALLS, &terms);
+    assert(fabs(terms.worth - worth * 4) < worth * .004f);
+    XGL_WorldShutdown();
+
+    /* The pieces a wall is given. The panel in strong tones: every cut is
+     * worth making, and only the count of pieces holds them back. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    wall = first_cut_distance(XGL_SHAPED_WALLS);
+    box = first_cut_distance(XGL_SHAPED_BOXES);
+    tree = XGL_SurfaceShapes(&test_surface);
+    xgl_shapedensity.value = 2;
+    twice = first_cut_distance(XGL_SHAPED_WALLS);
+    /* Twice the pieces is the same pieces from the square root of two times
+     * as far. */
+    assert(twice > 1.38f * wall && twice < 1.45f * wall);
+    /* A box has four times the pieces whatever the walls have: it is first
+     * cut from twice as far as a wall at 1, and as before with walls at 2. */
+    assert(box > 1.95f * wall && box < 2.05f * wall);
+    assert(first_cut_distance(XGL_SHAPED_BOXES) == box);
+    /* With the walls at more than four, it has what they have. */
+    xgl_shapedensity.value = 8;
+    z = first_cut_distance(XGL_SHAPED_WALLS);
+    assert(z > 2.7f * wall && first_cut_distance(XGL_SHAPED_BOXES) == z);
+    /* The setting is kept between one and sixteen. */
+    xgl_shapedensity.value = 0;
+    assert(first_cut_distance(XGL_SHAPED_WALLS) == wall);
+    xgl_shapedensity.value = 100;
+    z = first_cut_distance(XGL_SHAPED_WALLS);
+    assert(z > 3.9f * wall && z < 4.1f * wall);
+    /* At every distance a wall at 2 is cut at least as finely as at 1. */
+    finer = 0;
+    for (z = 40; z < 600; z += 7) {
+        xgl_shapedensity.value = 1;
+        begin_frame();
+        x = XGL_ShapeStep(tree, z * z, XGL_SHAPED_WALLS);
+        xgl_shapedensity.value = 2;
+        begin_frame();
+        y = XGL_ShapeStep(tree, z * z, XGL_SHAPED_WALLS);
+        assert(y >= x);
+        finer += y > x;
+    }
+    assert(finer > 10);
+
+    /* How far off. The detail range is 250 units and the face reaches about
+     * 90 from its middle, so it is in range to 340; with twice the pieces
+     * it would be cut to well beyond that, and the range is what stops it. */
+    xgl_detaildistance.value = 250;
+    xgl_shapereach.value = 1;
+    assert(twice > 500);
+    r_origin[2] = 360;
+    XGL_WorldNewMap(); /* A wall that was cut is kept cut from farther off. */
+    begin_frame();
+    assert(captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    /* At 1.25 it is in range to 250 * 1.25 + 90: about 403. */
+    xgl_shapereach.value = 1.25f;
+    begin_frame();
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    r_origin[2] = 395;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    r_origin[2] = 412;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    /* The setting is kept between one and four: at four, in range to 1090. */
+    xgl_shapereach.value = 0;
+    r_origin[2] = 360;
+    begin_frame();
+    assert(captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    xgl_shapereach.value = 100;
+    xgl_shapedensity.value = 16;
+    r_origin[2] = 1080;
+    begin_frame();
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    r_origin[2] = 1100;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    /* A wall with no shapes has the detail range as it is: in the ring
+     * beyond it no finer mesh is built for it, whatever it has to show. */
+    xgl_shapereach.value = 1.25f;
+    xgl_shapedensity.value = 2;
+    xgl_shapes.value = 0;
+    pattern_material = 1;
+    r_origin[2] = 360;
+    begin_frame();
+    assert(captured_count == 6 && !xgl_surfaces[0].detail.vertices);
+    r_origin[2] = 330;
+    begin_frame();
+    assert(captured_count > 6 && xgl_surfaces[0].detail.vertices);
+    pattern_material = 0;
+    xgl_shapes.value = 1;
+    XGL_WorldShutdown();
+
+    /* A door is a wall: its faces are drawn apart from the world's, by
+     * their own distance, and have the walls' reach. The door here is a
+     * second face of the map that no leaf shows. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_shapedensity.value = 2;
+    xgl_detaildistance.value = 250;
+    xgl_shapereach.value = 1;
+    memset(wall_edges, 0, sizeof(wall_edges));
+    wall_edge_count = 1;
+    wall_face(0, 0, 0, 128, 128, NULL);
+    wall_face(1, 0, 0, 128, 128, NULL);
+    wall_world(2);
+    test_leaves[1].nummarksurfaces = 1;
+    door = test_model;
+    door.firstmodelsurface = 1; door.nummodelsurfaces = 1;
+    memset(&entity, 0, sizeof(entity));
+    entity.model = &door;
+    entity.origin[0] = 400; /* Well away from the world's own face. */
+    r_origin[0] = 464; r_origin[2] = 300;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    xgl_shapereach.value = 1.25f; /* In range to 312. */
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    r_origin[2] = 320;
+    XGL_WorldNewMap();
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    /* A door with no shapes has the detail range as it is, whatever it has
+     * to show: plain at 300, the finer mesh at 240. */
+    xgl_shapes.value = 0;
+    pattern_material = 1;
+    r_origin[2] = 300;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && !xgl_surfaces[1].detail.vertices);
+    r_origin[2] = 240;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && xgl_surfaces[1].detail.vertices);
+    pattern_material = 0;
+    xgl_shapes.value = 1;
+    /* A box has twice the detail range whatever the walls have, and never
+     * less than they have. */
+    external = test_model; external_surface = test_surface;
+    external.surfaces = &external_surface;
+    external.numsurfaces = external.nummodelsurfaces = 1;
+    entity.model = &external;
+    xgl_shapereach.value = 1;
+    r_origin[2] = 480;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && XGL_SurfaceIsCut(XGL_BrushModelFace(&external, &external_surface)));
+    r_origin[2] = 520;
+    XGL_WorldNewMap();
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6);
+    xgl_shapereach.value = 3; /* In range to 750. */
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && XGL_SurfaceIsCut(XGL_BrushModelFace(&external, &external_surface)));
+    XGL_WorldShutdown();
+}
+
+/* The boxes of health and ammunition are built and drawn from allowances
+ * of their own: they neither wait behind the walls of the room nor are left
+ * plain when the walls have spent theirs, and they take nothing from the
+ * walls. A door is a wall, and has the walls' allowances. */
+static int draw_brush(entity_t *entity)
+{
+    captured_count = 0;
+    XGL_DrawBrushModel(entity);
+    return captured_count / 3;
+}
+
+static void test_box_allowances(void)
+{
+    static model_t boxes[2], door;
+    static msurface_t box_surfaces[2];
+    entity_t box_entity[2], door_entity;
+    xgl_surface_cache_t *face[2];
+    int i, triangles, used, built;
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    memset(wall_edges, 0, sizeof(wall_edges));
+    wall_edge_count = 1;
+    wall_face(0, 0, 0, 128, 128, NULL);
+    wall_face(1, 0, 0, 128, 128, NULL); /* The door's: no leaf shows it. */
+    wall_world(2);
+    test_leaves[1].nummarksurfaces = 1;
+    door = test_model;
+    door.firstmodelsurface = 1; door.nummodelsurfaces = 1;
+    memset(&door_entity, 0, sizeof(door_entity));
+    door_entity.model = &door;
+    for (i = 0; i < 2; ++i) {
+        boxes[i] = test_model; box_surfaces[i] = wall_surfaces[0];
+        boxes[i].surfaces = &box_surfaces[i];
+        boxes[i].numsurfaces = boxes[i].nummodelsurfaces = 1;
+        memset(&box_entity[i], 0, sizeof(box_entity[i]));
+        box_entity[i].model = &boxes[i];
+    }
+    r_origin[2] = 60;
+    /* Building: one mesh a frame for the walls, and one for the boxes. The
+     * wall takes the walls'; the first box is built all the same, the
+     * second waits for the next frame, and so does the door. */
+    xgl_detailbuild.value = 16;
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && xgl_detail_built >= 16 && !xgl_box_built);
+    built = xgl_detail_built;
+    triangles = draw_brush(&box_entity[0]);
+    face[0] = XGL_BrushModelFace(&boxes[0], &box_surfaces[0]);
+    assert(triangles > 2 && XGL_SurfaceIsCut(face[0]));
+    assert(xgl_detail_built == built && xgl_box_built >= 8);
+    assert(draw_brush(&box_entity[1]) == 2);
+    face[1] = XGL_BrushModelFace(&boxes[1], &box_surfaces[1]);
+    assert(!XGL_SurfaceIsCut(face[1]));
+    assert(draw_brush(&door_entity) == 2 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    begin_frame();
+    assert(!xgl_detail_built && !xgl_box_built);
+    assert(draw_brush(&box_entity[0]) == triangles && !xgl_box_built);
+    assert(draw_brush(&box_entity[1]) == triangles && XGL_SurfaceIsCut(face[1]));
+    built = xgl_box_built;
+    assert(built >= 8 && !xgl_detail_built);
+    assert(draw_brush(&door_entity) == triangles && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(xgl_detail_built >= 16 && xgl_box_built == built);
+    /* The boxes' is half the walls': with the walls allowed one and a half
+     * times what a box's face comes to, the second box still waits. */
+    xgl_detailbuild.value = built * 1.5f;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(draw_brush(&box_entity[0]) == triangles && xgl_box_built == built);
+    assert(draw_brush(&box_entity[1]) == 2 && xgl_box_built == built);
+    assert(draw_brush(&door_entity) == triangles);
+    /* And with the walls allowed three times that, both are built. */
+    xgl_detailbuild.value = built * 3.0f;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(draw_brush(&box_entity[0]) == triangles && xgl_box_built == built);
+    assert(draw_brush(&box_entity[1]) == triangles && xgl_box_built == 2 * built);
+    /* Drawing: the boxes have a quarter of the walls' triangles to
+     * themselves. Here that is just one box's worth: the first is drawn
+     * cut though the walls have spent all of theirs, the second plain, and
+     * the door plain. Nothing is taken from the walls'. */
+    xgl_detailbuild.value = 0;
+    xgl_detailtris.value = (float)(4 * triangles);
+    begin_frame();
+    assert(!xgl_box_used);
+    xgl_detail_used = used = 8 * triangles;
+    assert(draw_brush(&box_entity[0]) == triangles && xgl_box_used == triangles);
+    assert(draw_brush(&box_entity[1]) == 2 && xgl_box_used == triangles);
+    assert(draw_brush(&door_entity) == 2);
+    assert(xgl_detail_used == used);
+    /* Each frame has the allowance afresh, and what the door takes is the
+     * walls'. */
+    begin_frame();
+    used = xgl_detail_used;
+    assert(used == triangles && !xgl_box_used);
+    assert(draw_brush(&box_entity[1]) == triangles && xgl_detail_used == used);
+    assert(draw_brush(&door_entity) == triangles && xgl_detail_used == used + triangles);
+    assert(xgl_box_used == triangles);
+    /* With less than one box's worth a box is drawn plain. */
+    xgl_detailtris.value = (float)(4 * triangles - 4);
+    begin_frame();
+    assert(draw_brush(&box_entity[0]) == 2 && !xgl_box_used);
+    XGL_WorldShutdown();
+}
+
 /* A wall of a small texture is given pieces, and weighs a cut, as a wall of
  * the same picture at full size would be: a sign 32 texels square has as
  * much to show as a panel of 64. */
 static byte small_shape_image[32 * 32];
+/* A box too far off for any cut is left as it is, though it is within the
+ * ordinary range and large enough for a finer mesh. Its meshes are those of
+ * every box of its model: a near one is cut, and a far one must not take
+ * what the near one is drawn from. The texture is the faint panel, which is
+ * cut only from close by. */
+static void test_box_too_far(void)
+{
+    static model_t box;
+    static msurface_t box_surface;
+    entity_t near_box, far_box;
+    xgl_surface_cache_t *face;
+    const void *kept;
+    float plain;
+    int x, y, triangles;
+    setup_world();
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x)
+            faint_image[y * 64 + x] = (byte)(x >= 16 && x < 40 && y >= 12 && y < 44 ? 108 : 100);
+    shape_texels[0] = faint_image;
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    xgl_shapes.value = 1;
+    xgl_detaildensity.value = 160;
+    r_fullbright.value = 1;
+    /* Something for an ordinary finer mesh to show, were one built. */
+    pattern_material = 1;
+    XGL_WorldNewMap();
+    plain = first_cut_distance(XGL_SHAPED_BOXES);
+    assert(plain > 60 && plain < 160);
+    box = test_model; box_surface = test_surface;
+    box.surfaces = &box_surface;
+    box.numsurfaces = box.nummodelsurfaces = 1;
+    memset(&near_box, 0, sizeof(near_box));
+    near_box.model = &box;
+    far_box = near_box;
+    far_box.origin[0] = 400;
+    r_origin[2] = 50;
+    begin_frame();
+    triangles = draw_brush(&near_box);
+    face = XGL_BrushModelFace(&box, &box_surface);
+    assert(triangles > 2 && XGL_SurfaceIsCut(face));
+    kept = face->detail.vertices;
+    /* The far one, 400 off: in range, wanting sixteen triangles, and plain. */
+    assert(XGL_DetailWant(face->area, 400.0f * 400.0f) >= XGL_DETAIL_WANT_MIN);
+    assert(draw_brush(&far_box) == 2);
+    assert(XGL_SurfaceIsCut(face) && face->detail.vertices == kept);
+    /* And so on, frame after frame, with nothing built. */
+    begin_frame();
+    assert(draw_brush(&near_box) == triangles);
+    assert(draw_brush(&far_box) == 2);
+    assert(draw_brush(&near_box) == triangles);
+    assert(XGL_SurfaceIsCut(face) && face->detail.vertices == kept);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    XGL_WorldShutdown();
+}
+
 static void test_small_shape_distance(void)
 {
     xgl_shape_tree_t *tree;
@@ -2727,9 +3491,9 @@ static void test_small_shape_distance(void)
     tree = XGL_SurfaceShapes(&test_surface);
     assert(tree && tree->width == 64 && tree->area == 64 * 64);
     full_area = tree->area;
-    step = XGL_ShapeStep(tree, 250.0f * 250.0f);
+    step = XGL_ShapeStep(tree, 250.0f * 250.0f, XGL_SHAPED_WALLS);
     assert(step > 0);
-    XGL_ShapeTerms(tree, step, &full);
+    XGL_ShapeTerms(tree, step, XGL_SHAPED_WALLS, &full);
     XGL_WorldShutdown();
     /* The same picture, half the size. */
     setup_world();
@@ -2747,11 +3511,11 @@ static void test_small_shape_distance(void)
     /* By its own texels a repeat would have less than two pieces from 250
      * units and the wall would be plain. It is cut. */
     assert(32 * 32 * xgl_detaildensity.value / ((250.0f * 250.0f + 64) * XGL_SHAPE_PER_PIECE) < 2);
-    assert(XGL_ShapeStep(tree, 250.0f * 250.0f) > 0);
+    assert(XGL_ShapeStep(tree, 250.0f * 250.0f, XGL_SHAPED_WALLS) > 0);
     /* The same step asks as much of where a cut comes in the order and of
      * how wide a part must be, which is a matter of pixels; and a quarter
      * of the gain, there being a quarter of the texels to gain it among. */
-    XGL_ShapeTerms(tree, step, &small);
+    XGL_ShapeTerms(tree, step, XGL_SHAPED_WALLS, &small);
     assert(small.most == full.most && small.thin == full.thin);
     assert(fabs(small.worth * 4 - full.worth) <= 1e-4f * full.worth);
     r_origin[2] = 700;
@@ -2866,7 +3630,11 @@ static void test_faces_outside_view(void)
  * map's leftover materials are released each time a map has loaded. */
 static void test_shape_map_change(void)
 {
-    int sweeps, triangles;
+    static model_t box;
+    static msurface_t box_surface;
+    static mtexinfo_t box_texinfo;
+    static texture_t box_texture;
+    int sweeps, triangles, special;
     setup_shapes();
     assert(texel_calls == 1);
     r_fullbright.value = 1;
@@ -2892,6 +3660,49 @@ static void test_shape_map_change(void)
     begin_frame();
     check_shape_frame(1, 0);
     XGL_WorldShutdown();
+
+    /* The textures of the boxes and the other models built as maps are
+     * examined with the map's own, as work a second processor may share:
+     * here a box whose one texture the map has not. */
+    setup_shapes();
+    assert(texel_calls == 1 && share_calls == 1);
+    box = test_model; box_surface = test_surface;
+    box_texture = test_texture; box_texture.gl_texturenum = 2;
+    box_texinfo = test_texinfo; box_texinfo.texture = &box_texture;
+    box_surface.texinfo = &box_texinfo;
+    box.surfaces = &box_surface;
+    box.numsurfaces = box.nummodelsurfaces = 1;
+    box.type = mod_brush;
+    strcpy(box.name, "maps/b_test.bsp");
+    cl.model_precache[1] = &box;
+    printed[0] = 0;
+    XGL_WorldNewMap();
+    assert(texel_calls == 2 && share_calls == 2);
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 1 with shapes\n"));
+    /* One of the map's own doors is among the map's faces, and is not gone
+     * through again. */
+    ++texture_revision;
+    strcpy(box.name, "*1");
+    printed[0] = 0;
+    XGL_WorldFlush();
+    XGL_WorldNewMap();
+    assert(texel_calls == 3 && share_calls == 3);
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 1 with shapes\n"));
+    XGL_WorldShutdown();
+
+    /* Water and sky are never cut along shapes: their textures are not
+     * examined, in that pass or after. */
+    for (special = 0; special < 2; ++special) {
+        setup_shapes();
+        test_surface.flags = special ? SURF_DRAWSKY : SURF_DRAWTURB;
+        ++texture_revision;
+        texel_calls = share_calls = 0;
+        printed[0] = 0;
+        XGL_WorldFlush();
+        XGL_WorldNewMap();
+        assert(!texel_calls && !share_calls && !strstr(printed, "examined for shapes"));
+        XGL_WorldShutdown();
+    }
 }
 
 static void test_shape_animation(void)
@@ -2905,9 +3716,13 @@ static void test_shape_animation(void)
     test_texture.anim_total = shape_frame.anim_total = 2;
     test_texture.anim_min = 0; test_texture.anim_max = 1; test_texture.anim_next = &shape_frame;
     shape_frame.anim_min = 1; shape_frame.anim_max = 2; shape_frame.anim_next = &test_texture;
+    /* The first is known from the map before; only the other is examined,
+     * and here it is the worker, with its own copy of the examination, that
+     * examines it. What it finds serves as what the main thread found. */
+    share_seconds = 1;
     XGL_WorldNewMap();
-    /* The first is known from the map before; only the other is examined. */
-    assert(texel_calls == 2);
+    share_seconds = 0;
+    assert(texel_calls == 2 && share_calls == 2);
     cl.time = 0;
     begin_frame();
     triangles = check_shape_frame(0, 0);
@@ -2922,6 +3737,256 @@ static void test_shape_animation(void)
     begin_frame();
     assert(check_shape_frame(0, 0) == triangles);
     assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && !box_calls);
+    XGL_WorldShutdown();
+}
+
+/* A piece's color runs across it as its part of the texture does. Three
+ * pictures, 64 texels square: the panel with its tone climbing two levels a
+ * texel from left to right, and the strip's climbing faintly along its
+ * length; the same with the tone falling down the panel instead, another
+ * frame of it; and the strip alone. */
+static byte run_images[3][64 * 64];
+static int run_picture(int image, int x, int y)
+{
+    x &= 63; y &= 63;
+    if (y >= 52 && y < 56) return 150 + x * 12 / 64;
+    if (image < 2 && x >= 16 && x < 40 && y >= 12 && y < 44)
+        return image ? 104 - 2 * (y - 12) : 40 + 2 * (x - 16);
+    return 200;
+}
+
+static void setup_runs(int image)
+{
+    int i, x, y;
+    setup_world();
+    for (i = 0; i < 3; ++i)
+        for (y = 0; y < 64; ++y)
+            for (x = 0; x < 64; ++x) run_images[i][y * 64 + x] = (byte)run_picture(i, x, y);
+    shape_texels[0] = run_images[image]; shape_texels[1] = run_images[1];
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    xgl_shapes.value = 1;
+    r_fullbright.value = 1;
+    XGL_WorldNewMap();
+}
+
+/* How far what was drawn is from a picture, in levels of 255: at every
+ * corner of every triangle, against the texel just inside the triangle
+ * from that corner. The worst in the panel, the worst anywhere, and the
+ * mean; and how many triangles are not of one color. */
+static void run_errors(int image, float *panel, float *worst, float *mean, int *shaded)
+{
+    const xgl_native_vertex_t *vertex;
+    float x, y, cx, cy, error, sum;
+    int i, j, k, tx, ty;
+    *panel = *worst = 0; *shaded = 0;
+    sum = 0;
+    assert(captured_count >= 9 && captured_count % 3 == 0);
+    assert(fabs(captured_area() - 128.0f * 128.0f) < 2);
+    for (i = 0; i < captured_count; i += 3) {
+        vertex = &captured[i];
+        cx = (vertex[0].position[0] + vertex[1].position[0] + vertex[2].position[0]) / 3;
+        cy = (vertex[0].position[1] + vertex[1].position[1] + vertex[2].position[1]) / 3;
+        k = 0;
+        for (j = 0; j < 3; ++j) {
+            assert(vertex[j].color.rgb[1] == vertex[j].color.rgb[0] && vertex[j].color.rgb[2] == vertex[j].color.rgb[0]);
+            k += vertex[j].color.rgb[0] != vertex[0].color.rgb[0];
+            x = vertex[j].position[0] + (cx - vertex[j].position[0]) * .02f;
+            y = vertex[j].position[1] + (cy - vertex[j].position[1]) * .02f;
+            tx = (int)floor(x); ty = (int)floor(y);
+            error = (float)fabs(vertex[j].color.rgb[0] * 255 - run_picture(image, tx, ty));
+            sum += error;
+            if (error > *worst) *worst = error;
+            if ((tx & 63) >= 16 && (tx & 63) < 40 && (ty & 63) >= 12 && (ty & 63) < 44 && error > *panel)
+                *panel = error;
+        }
+        *shaded += k != 0;
+    }
+    *mean = sum / captured_count;
+}
+
+static void test_shape_shading(void)
+{
+    static const byte color[3] = {100, 250, 4};
+    static xgl_native_vertex_t flat[XGL_SHAPE_TRIANGLES * 3];
+    xgl_shape_shade_t shade;
+    const xgl_shape_shade_t *shades;
+    xgl_shape_tree_t *tree;
+    float where[2], panel, worst, mean, flat_panel, flat_mean;
+    byte material[3];
+    int i, k, count, shaded, runs;
+    /* One vertex. The color runs from the part's middle to where the vertex
+     * is, each of red, green and blue by its own slopes, to the nearest
+     * level and no farther than black or white. */
+    memset(&shade, 0, sizeof(shade));
+    shade.along[0] = 2; shade.along[1] = 3; shade.along[2] = -2;
+    shade.down[0] = 1; shade.down[1] = 0; shade.down[2] = -1;
+    shade.center[0] = 10; shade.center[1] = 20;
+    shade.low[0] = 4; shade.high[0] = 16; shade.low[1] = 12; shade.high[1] = 28;
+    where[0] = 12; where[1] = 23;
+    XGL_ShapeMaterial(color, NULL, where, 0, material);
+    assert(material[0] == 100 && material[1] == 250 && material[2] == 4);
+    XGL_ShapeMaterial(color, &shade, where, 0, material);
+    assert(material[0] == 107 && material[1] == 255 && material[2] == 0);
+    /* Along a way the piece runs across every repeat, there is no run. */
+    XGL_ShapeMaterial(color, &shade, where, 1, material);
+    assert(material[0] == 103 && material[1] == 250 && material[2] == 1);
+    XGL_ShapeMaterial(color, &shade, where, 2, material);
+    assert(material[0] == 104 && material[1] == 255 && material[2] == 0);
+    XGL_ShapeMaterial(color, &shade, where, 3, material);
+    assert(material[0] == 100 && material[1] == 250 && material[2] == 4);
+    /* The run goes on two texels past the part and no farther. */
+    where[0] = 17.5f;
+    XGL_ShapeMaterial(color, &shade, where, 2, material);
+    assert(material[0] == 115);
+    where[0] = 40;
+    XGL_ShapeMaterial(color, &shade, where, 2, material);
+    assert(material[0] == 116);
+    where[0] = 2.5f;
+    XGL_ShapeMaterial(color, &shade, where, 2, material);
+    assert(material[0] == 85);
+    where[0] = -50; where[1] = 100;
+    XGL_ShapeMaterial(color, &shade, where, 0, material);
+    assert(material[0] == 94 && material[1] == 226 && material[2] == 10);
+    shade.along[0] = .3f; shade.down[0] = 0;
+    where[0] = 11; where[1] = 20;
+    XGL_ShapeMaterial(color, &shade, where, 0, material);
+    assert(material[0] == 100);
+    shade.along[0] = .6f;
+    XGL_ShapeMaterial(color, &shade, where, 0, material);
+    assert(material[0] == 101);
+
+    /* The wall drawn with each piece in one color: no triangle has two,
+     * and in the panel the color is five or six levels out at the sides of
+     * each of the bands it is cut into. */
+    setup_runs(0);
+    xgl_shapeshade.value = 0;
+    begin_frame();
+    run_errors(0, &flat_panel, &worst, &flat_mean, &shaded);
+    assert(!shaded && flat_panel >= 5 && flat_panel <= 7 && worst <= 7);
+    count = captured_count;
+    assert(count <= XGL_SHAPE_TRIANGLES * 3);
+    memcpy(flat, captured, (size_t)count * sizeof(flat[0]));
+    assert(!box_calls && !sample_calls);
+    /* With the runs it is the same triangles, and in the panel every corner
+     * of every one of them, in all four repeats the face shows, is within
+     * two levels of the picture there. Nothing was sampled for it. */
+    xgl_shapeshade.value = 1;
+    begin_frame();
+    assert(captured_count == count && !box_calls && !sample_calls);
+    for (i = 0; i < count; ++i)
+        for (k = 0; k < 3; ++k) assert(captured[i].position[k] == flat[i].position[k]);
+    run_errors(0, &panel, &worst, &mean, &shaded);
+    assert(panel <= 2 && worst <= 7 && shaded >= 32 && mean < flat_mean / 2);
+    /* The other frame of the texture, laid over the same division, has its
+     * own runs: down the panel. */
+    shape_frame = test_texture;
+    shape_frame.gl_texturenum = 2;
+    test_texture.anim_total = shape_frame.anim_total = 2;
+    test_texture.anim_min = 0; test_texture.anim_max = 1; test_texture.anim_next = &shape_frame;
+    shape_frame.anim_min = 1; shape_frame.anim_max = 2; shape_frame.anim_next = &test_texture;
+    XGL_WorldNewMap();
+    cl.time = 0;
+    begin_frame();
+    run_errors(0, &panel, &worst, &mean, &shaded);
+    assert(panel <= 2 && captured_count == count);
+    cl.time = .1;
+    begin_frame();
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && captured_count == count);
+    run_errors(1, &panel, &worst, &mean, &shaded);
+    assert(panel <= 2 && shaded >= 32);
+    /* The bands lie across the fall, each the height of the panel: the
+     * fall shows in every one of them from top to bottom, where in one
+     * color each they would be thirty levels out at top and bottom. */
+    for (i = 0; i < count; i += 3)
+        for (k = 1; k < 3; ++k) {
+            const xgl_native_vertex_t *a = &captured[i], *b = &captured[i + k];
+            int ax = (int)floor(a->position[0] * .98f + b->position[0] * .02f) & 63;
+            int ay = (int)floor(a->position[1]) & 63, by = (int)floor(b->position[1]) & 63;
+            if (ax < 17 || ax >= 39 || ay < 12 || ay > 44 || by < 12 || by > 44) continue;
+            if (b->position[1] > a->position[1] + 8) assert(b->color.rgb[0] < a->color.rgb[0]);
+        }
+    XGL_WorldShutdown();
+
+    /* The strip alone. Its tone climbs along its length, and its part of
+     * the division has that run; but the strip is one piece the width of
+     * the face, across every repeat, where the tone climbs and falls back
+     * twice over. It is drawn in its one color. */
+    setup_runs(2);
+    xgl_shapeshade.value = 1;
+    begin_frame();
+    tree = XGL_SurfaceShapes(&test_surface);
+    shades = XGL_ShapeShades(tree, &test_texture);
+    assert(tree && shades);
+    runs = 0;
+    for (i = 0; i < tree->count; ++i) runs += shades[i].along[0] > .1f;
+    assert(runs > 0);
+    run_errors(2, &panel, &worst, &mean, &shaded);
+    assert(!shaded && worst <= 7);
+    XGL_WorldShutdown();
+}
+
+/* Whether textures with grain are judged with their grain left out is a
+ * setting, and how far: changing it has every texture examined again, since
+ * which of them have shapes was settled the other way. The texture is slabs
+ * of two tones under grain that swamps them: no shapes as things stand, and
+ * shapes with the grain out. */
+static byte grainy_image[64 * 64];
+static void test_shape_grain_setting(void)
+{
+    unsigned int n;
+    int x, y, course, slab, calls;
+    setup_world();
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x) {
+            course = y / 16; slab = (x + (course & 1) * 16) / 32;
+            n = (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
+            n = (n ^ (n >> 13)) * 1274126177u;
+            grainy_image[y * 64 + x] = (byte)(((course + slab) & 1 ? 162 : 138) + (int)((n >> 8) % 1000) * 81 / 1000 - 40);
+        }
+    shape_texels[0] = grainy_image;
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    xgl_shapes.value = 1;
+    xgl_detaildensity.value = 160;
+    r_fullbright.value = 1;
+    printed[0] = 0;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 0 with shapes\n"));
+    assert(!XGL_SurfaceShapes(&test_surface) && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    /* Asked for: examined again in the next frame, and the wall is cut. */
+    calls = texel_calls;
+    xgl_shapegrain.value = .6f;
+    printed[0] = 0;
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 1 with shapes\n"));
+    assert(XGL_SurfaceShapes(&test_surface) && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
+    /* Left as it is, nothing is examined again: not in the next frame, nor
+     * for the next map, which has the same texture. */
+    calls = texel_calls;
+    printed[0] = 0;
+    begin_frame();
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(texel_calls == calls && !strstr(printed, "examined") && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    /* More than can be asked is the most, .95: going from the one to the
+     * other changes nothing that was settled. */
+    xgl_shapegrain.value = 5;
+    begin_frame();
+    assert(texel_calls == calls + 1 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    calls = texel_calls;
+    xgl_shapegrain.value = .95f;
+    begin_frame();
+    assert(texel_calls == calls && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    /* And back to how things stand. */
+    xgl_shapegrain.value = 0;
+    printed[0] = 0;
+    begin_frame();
+    assert(texel_calls == calls + 1 && strstr(printed, "1 in 0.5 s, 0 with shapes\n"));
+    assert(!XGL_SurfaceShapes(&test_surface) && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
     XGL_WorldShutdown();
 }
 
@@ -2965,6 +4030,1080 @@ static void test_shape_limits(void)
     XGL_WorldShutdown();
 }
 
+/* A repeat may have 96 pieces. The picture is that many tiles, eight
+ * across and twelve down, each of one tone and no two that touch alike; the
+ * face shows it once, from close by. Every tile is drawn as a piece of its
+ * own. (With the 48 a repeat could have until 0.1.18, tiles were left
+ * joined in twos, in a tone between theirs.) */
+static byte tiles_image[64 * 64];
+static int tiles_picture(int x, int y)
+{
+    static const int below[13] = {0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 64};
+    int column, row;
+    x &= 63; y &= 63;
+    column = x / 8;
+    for (row = 0; y >= below[row + 1]; ++row) {}
+    return (column & 1 ? 200 : 50) + 12 * ((3 * row + 5 * column) % 8) - 42;
+}
+
+static void test_shape_many_pieces(void)
+{
+    const xgl_native_vertex_t *vertex;
+    xgl_shape_tree_t *tree;
+    float x, y, expected;
+    int i, j, k;
+    setup_world();
+    for (i = 0; i < 64 * 64; ++i) tiles_image[i] = (byte)tiles_picture(i % 64, i / 64);
+    shape_texels[0] = tiles_image;
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    for (i = 1; i < 4; ++i) {
+        test_vertices[i].position[0] *= .5f;
+        test_vertices[i].position[1] *= .5f;
+    }
+    test_surface.extents[0] = test_surface.extents[1] = 64;
+    xgl_shapes.value = 1;
+    xgl_detailface.value = 1024;
+    r_fullbright.value = 1;
+    XGL_WorldNewMap();
+    begin_frame();
+    tree = XGL_SurfaceShapes(&test_surface);
+    assert(tree && XGL_SHAPE_PIECES >= 96 && tree->count == 2 * 96 - 1);
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
+    /* Two triangles to a tile: their corners all meet. */
+    assert(captured_count == 96 * 2 * 3 && xgl_surfaces[0].detail.count == captured_count);
+    assert(fabs(captured_area() - 64.0f * 64.0f) < 1);
+    for (i = 0; i < captured_count; i += 3) {
+        vertex = &captured[i];
+        x = (vertex[0].position[0] + vertex[1].position[0] + vertex[2].position[0]) / 3;
+        y = (vertex[0].position[1] + vertex[1].position[1] + vertex[2].position[1]) / 3;
+        expected = tiles_picture((int)floor(x), (int)floor(y)) / 255.0f;
+        for (j = 0; j < 3; ++j)
+            for (k = 0; k < 3; ++k) assert(fabs(vertex[j].color.rgb[k] - expected) < 2 / 255.0f);
+    }
+    XGL_WorldShutdown();
+}
+
+/* Everything a mesh holds, to compare another with. */
+typedef struct {
+    int count, unique;
+    xgl_color_vertex_t *vertices;
+    xgl_cached_vertex_t *data;
+    unsigned short *corner;
+} mesh_copy_t;
+
+static void copy_mesh(mesh_copy_t *copy, const xgl_surface_mesh_t *mesh)
+{
+    assert(mesh->vertices && mesh->count > 0 && mesh->unique > 0);
+    copy->count = mesh->count; copy->unique = mesh->unique;
+    copy->vertices = (xgl_color_vertex_t *)malloc((size_t)mesh->count * sizeof(*copy->vertices));
+    copy->data = (xgl_cached_vertex_t *)malloc((size_t)mesh->unique * sizeof(*copy->data));
+    copy->corner = (unsigned short *)malloc((size_t)mesh->count * sizeof(*copy->corner));
+    assert(copy->vertices && copy->data && copy->corner);
+    memcpy(copy->vertices, mesh->vertices, (size_t)mesh->count * sizeof(*copy->vertices));
+    memcpy(copy->data, mesh->data, (size_t)mesh->unique * sizeof(*copy->data));
+    memcpy(copy->corner, mesh->corner, (size_t)mesh->count * sizeof(*copy->corner));
+}
+
+static void same_mesh(const mesh_copy_t *copy, const xgl_surface_mesh_t *mesh)
+{
+    int i, k;
+    assert(mesh->vertices && mesh->count == copy->count && mesh->unique == copy->unique);
+    assert(!memcmp(mesh->corner, copy->corner, (size_t)mesh->count * sizeof(*copy->corner)));
+    for (i = 0; i < mesh->count; ++i)
+        for (k = 0; k < 3; ++k) {
+            assert(mesh->vertices[i].position[k] == copy->vertices[i].position[k]);
+            assert(mesh->vertices[i].color.rgb[k] == copy->vertices[i].color.rgb[k]);
+        }
+    for (i = 0; i < mesh->unique; ++i) {
+        assert(mesh->data[i].st[0] == copy->data[i].st[0] && mesh->data[i].st[1] == copy->data[i].st[1]);
+        assert(mesh->data[i].spacing == copy->data[i].spacing);
+        assert(!memcmp(mesh->data[i].material, copy->data[i].material, 3));
+        assert(!memcmp(mesh->data[i].samples, copy->data[i].samples, MAXLIGHTMAPS));
+    }
+}
+
+static void free_mesh_copy(mesh_copy_t *copy)
+{
+    free(copy->vertices); free(copy->data); free(copy->corner);
+    memset(copy, 0, sizeof(*copy));
+}
+
+/* So many of the worker's places are taken, by jobs for no face that the
+ * worker never hands back. */
+static void take_places(int count)
+{
+    int i;
+    assert(!xgl_build_job_count && !background_waiting_count);
+    memset(xgl_build_jobs, 0, sizeof(xgl_build_jobs));
+    for (i = 0; i < count; ++i) xgl_build_jobs[i].active = 1;
+    xgl_build_job_count = count;
+}
+
+/* The face a waiting job is for. */
+static xgl_surface_cache_t *waiting_face(int index)
+{
+    assert(index < background_waiting_count);
+    return ((xgl_build_job_t *)background_waiting[index].argument)->cache;
+}
+
+/* With a second processor the detailed meshes are built by the worker.
+ * The main thread asks, draws what it has meanwhile, and takes each mesh
+ * over when it is built. What is built is what the main thread builds. */
+static void test_worker_builds(void)
+{
+    static model_t external, externals[3];
+    static msurface_t external_surface, external_surfaces[3];
+    static entity_t entities[3];
+    mesh_copy_t wanted[2];
+    xgl_surface_cache_t *face;
+    entity_t entity;
+    size_t bytes;
+    int i, calls, stops, unique[2], frame, blocks, locks;
+
+    /* Built by the main thread, to compare with. */
+    setup_pair(32, 64, 0, 128);
+    begin_frame();
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[1].detail.vertices);
+    assert(captured_count == 48 + 192 && !background_waiting_count);
+    copy_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    copy_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    unique[0] = wanted[0].unique; unique[1] = wanted[1].unique;
+
+    /* With a worker, both are asked for in the first frame, the larger
+     * first, whatever the frame's building allowance, and none of that is
+     * spent; the frame draws the plain meshes. The texture's reduced
+     * images are made ready before the worker is given the job. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    xgl_detailbuild.value = 10;
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2); /* the two plain ones */
+    assert(background_waiting_count == 2 && xgl_build_job_count == 2 && !xgl_detail_built);
+    assert(waiting_face(0) == &xgl_surfaces[1] && waiting_face(1) == &xgl_surfaces[0]);
+    assert(xgl_surfaces[0].building == XGL_BUILDING_PLAIN && xgl_surfaces[1].building == XGL_BUILDING_PLAIN);
+    assert(xgl_surfaces[0].detail_attempted && xgl_surfaces[1].detail_attempted);
+    assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[1].detail.vertices && captured_count == 12);
+    assert(texture_prepares == 2 && texture_prepared == 1);
+    /* Until the worker gets to them the frames draw as before, and ask
+     * for nothing twice. */
+    begin_frame();
+    assert(background_waiting_count == 2 && captured_count == 12);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && texture_prepares == 2);
+    /* The worker builds one, and samples the texture for its vertices: the
+     * main thread takes the mesh over in its next frame and has only to
+     * color it. The other face goes on as it was. */
+    calls = box_calls;
+    assert(run_background(1) == 1);
+    assert(box_calls >= calls + unique[1]);
+    assert(!xgl_surfaces[1].detail.vertices && xgl_surfaces[1].building);
+    calls = box_calls;
+    bytes = xgl_cache_bytes;
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(profile_counts[XGL_PROFILE_WORLD_BUILD_VERTICES] == (unsigned long)unique[1]);
+    assert(xgl_surfaces[1].detail.vertices && !xgl_surfaces[1].building && xgl_build_job_count == 1);
+    assert(xgl_surfaces[1].detail_frame == r_framecount && xgl_surfaces[1].detail_used == r_framecount);
+    assert(!xgl_surfaces[0].detail.vertices && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    assert(captured_count == 6 + 192 && box_calls == calls && !xgl_detail_built);
+    /* The wall that still waits is drawn after the other, though the
+     * traversal found it first: its mesh might have come meanwhile. */
+    for (i = 0; i < 6; ++i)
+        assert(captured[192 + i].position[0] >= 32 && captured[192 + i].position[0] <= 96 &&
+               captured[192 + i].position[1] <= 64);
+    for (i = 0; i < 192 && captured[i].position[1] <= 64; ++i) {}
+    assert(i < 192);
+    assert(xgl_surfaces[0].detail_frame == -1);
+    /* It is the cache's from now, with the copy made of it for the light. */
+    assert(xgl_cache_bytes == bytes + xgl_surfaces[1].detail.bytes + xgl_surfaces[1].detail.lit_bytes);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    assert(run_background(5) == 1);
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1 && !xgl_build_job_count);
+    assert(captured_count == 48 + 192);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    /* And that is all: nothing more is asked for or built. */
+    begin_frame();
+    assert(!background_waiting_count && !profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    assert(captured_count == 48 + 192 && !background_stops);
+
+    /* A texture that changes with time is sampled as it shows when the
+     * mesh is drawn, by the main thread: the worker leaves that. */
+    setup_pair(32, 64, 0, 128);
+    test_texture.anim_total = 1; test_texture.anim_min = 0; test_texture.anim_max = 1;
+    test_texture.anim_next = &test_texture;
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 2);
+    assert(run_background(2) == 2);
+    calls = box_calls;
+    begin_frame();
+    assert(captured_count == 48 + 192 && box_calls == calls + unique[0] + unique[1]);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+
+    /* A face with nothing to show in more detail is found so by the
+     * worker, once. */
+    setup_pair(0, 16, 64, 16);
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 2 && captured_count == 12);
+    assert(run_background(2) == 2);
+    begin_frame();
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && !profile_counts[XGL_PROFILE_WORLD_MESH_FAILURES]);
+    assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[1].detail.vertices);
+    assert(xgl_surfaces[0].detail_attempted && xgl_surfaces[1].detail_attempted);
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[1].building && !xgl_build_job_count);
+    begin_frame();
+    assert(!background_waiting_count && captured_count == 12);
+
+    /* A worker forced on where there is one processor only takes turns
+     * with the main thread: the meshes are then the main thread's to build,
+     * as without it, and the models are prepared with it as before. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = smp_single = 1;
+    calls = alias_prepasses;
+    begin_frame();
+    assert(captured_count == 48 + 192 && !background_waiting_count && !xgl_build_job_count);
+    assert(!scratch_locks && alias_prepasses == calls + 1);
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[1].building);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+
+    /* When the worker can take no more, the face waits: the main thread
+     * does not build it instead, and it is asked for again. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    background_refuse = 1;
+    begin_frame();
+    assert(!background_waiting_count && !xgl_build_job_count && captured_count == 12);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2 && !xgl_detail_built);
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+    assert(!xgl_surfaces[1].building && !xgl_surfaces[1].detail_attempted);
+    background_refuse = 0;
+    begin_frame();
+    assert(background_waiting_count == 2 && xgl_surfaces[0].building && xgl_surfaces[1].building);
+
+    /* There is one scratch to build in. When the main thread must build a
+     * mesh itself, the plain one of a face first seen, here a box's, it has
+     * the scratch for as long, between two of the worker's meshes, and
+     * whatever was in it before is nothing to that mesh. What the worker
+     * was asked for stays asked. The box's own finer mesh is then the
+     * worker's to build like any other. */
+    external = test_model; external_surface = pair_surfaces[1];
+    external.surfaces = &external_surface;
+    external.numsurfaces = external.nummodelsurfaces = 1;
+    memset(&entity, 0, sizeof(entity));
+    entity.model = &external;
+    captured_count = 0;
+    locks = scratch_locks;
+    XGL_DrawBrushModel(&entity);
+    face = XGL_BrushModelFace(&external, &external_surface);
+    assert(scratch_locks == locks + 1 && !scratch_held && !background_stops);
+    assert(face && face->coarse.vertices && captured_count == 6);
+    assert(face->coarse.count == xgl_surfaces[1].coarse.count && face->coarse.unique == xgl_surfaces[1].coarse.unique);
+    for (i = 0; i < face->coarse.count; ++i)
+        assert(VectorCompare(face->coarse.vertices[i].position, xgl_surfaces[1].coarse.vertices[i].position));
+    assert(xgl_surfaces[0].building && xgl_surfaces[1].building);
+    assert(background_waiting_count == 3 && waiting_face(2) == face && face->building == XGL_BUILDING_PLAIN);
+    assert(xgl_build_job_count == 3);
+    begin_frame();
+    assert(background_waiting_count == 3 && xgl_build_job_count == 3);
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(scratch_locks == locks + 1 && background_waiting_count == 3 && captured_count == 6);
+    assert(run_background(3) == 3);
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[1].detail.vertices && face->detail.vertices);
+    assert(captured_count == 192 && !xgl_build_job_count && !background_stops);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    same_mesh(&wanted[1], &face->detail);
+    /* With nothing asked of the worker the main thread does not trouble
+     * with the lock. */
+    setup_pair(32, 64, 0, 128);
+    begin_frame();
+    assert(captured_count == 48 + 192 && !scratch_locks);
+
+    /* A box whose meshes are given up for another's has what the worker
+     * builds for it thrown away. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    xgl_detailtris.value = 0; /* The walls ask for nothing yet. */
+    begin_frame();
+    xgl_detailtris.value = 4096;
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    face = XGL_BrushModelFace(&external, &external_surface);
+    assert(background_waiting_count == 1 && waiting_face(0) == face && face->building);
+    XGL_Flush();
+    XGL_FreeBrushCache(&xgl_brush_cache[0]);
+    assert(background_waiting_count == 1 && !waiting_face(0) && xgl_build_job_count == 1);
+    blocks = live_blocks;
+    bytes = xgl_cache_bytes;
+    assert(run_background(1) == 1 && live_blocks == blocks + 1);
+    xgl_detailtris.value = 0;
+    begin_frame();
+    assert(!xgl_build_job_count && xgl_cache_bytes == bytes && live_blocks == blocks);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && !profile_counts[XGL_PROFILE_WORLD_MESH_FAILURES]);
+    /* That is the box's job alone: what the worker has for the walls stays
+     * theirs, and they have their meshes of it. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    face = XGL_BrushModelFace(&external, &external_surface);
+    assert(background_waiting_count == 3 && waiting_face(2) == face);
+    XGL_Flush();
+    XGL_FreeBrushCache(&xgl_brush_cache[0]);
+    assert(waiting_face(0) == &xgl_surfaces[1] && waiting_face(1) == &xgl_surfaces[0] && !waiting_face(2));
+    assert(xgl_surfaces[0].building && xgl_surfaces[1].building && xgl_build_job_count == 3);
+    assert(run_background(3) == 3);
+    xgl_detailtris.value = 4096;
+    begin_frame();
+    assert(captured_count == 48 + 192 && !xgl_build_job_count && !xgl_brush_cache[0].faces);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+
+    /* The settings change while the worker has jobs: they are given up
+     * with everything else that was built for the old settings. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 2 && !background_stops);
+    assert(run_background(1) == 1);
+    xgl_detailerror.value = 8;
+    begin_frame();
+    assert(background_stops == 1 && background_waiting_count == 2 && xgl_build_job_count == 2);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2);
+    assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[1].detail.vertices);
+    /* What it had built and not handed over is not left lying when the map
+     * goes, nor is what it had not begun ever run. */
+    assert(run_background(1) == 1);
+    XGL_WorldShutdown();
+    assert(background_stops == 2 && !background_waiting_count && !xgl_build_job_count);
+    assert(!xgl_cache_bytes && !live_blocks);
+
+    /* The worker finds no memory for a mesh: the face keeps what it has
+     * and asks again after a while, as when the main thread finds none. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    fail_alloc_after = 0;
+    assert(run_background(1) == 1);
+    fail_alloc_after = -1;
+    assert(run_background(1) == 1);
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_FAILURES] == 1 && profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(!xgl_surfaces[1].detail.vertices && xgl_surfaces[0].detail.vertices);
+    assert(xgl_surfaces[1].detail_retry == r_framecount + XGL_DETAIL_RETRY_FRAMES && !xgl_surfaces[1].building);
+    assert(captured_count == 6 + 48);
+
+    /* No room in the cache for what the worker built: it is thrown away,
+     * the face keeps what it has, and asks again after a while. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    assert(run_background(2) == 2);
+    bytes = xgl_cache_bytes;
+    xgl_cache_bytes = XGL_WORLD_CACHE_BYTES;
+    begin_frame();
+    xgl_cache_bytes = bytes;
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_FAILURES] == 2 && !profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[1].detail.vertices && captured_count == 12);
+    assert(!xgl_build_job_count && !background_waiting_count);
+    assert(xgl_surfaces[0].detail_retry == r_framecount + XGL_DETAIL_RETRY_FRAMES);
+    assert(xgl_surfaces[1].detail_retry == r_framecount + XGL_DETAIL_RETRY_FRAMES);
+    frame = xgl_surfaces[0].detail_retry;
+    begin_frame();
+    assert(!background_waiting_count);
+    r_framecount = frame - 1;
+    begin_frame();
+    assert(background_waiting_count == 2);
+    /* Asked again, they are waiting for no later frame. */
+    assert(!xgl_surfaces[0].detail_retry && !xgl_surfaces[1].detail_retry);
+    assert(run_background(2) == 2);
+    begin_frame();
+    assert(captured_count == 48 + 192);
+
+    /* The worker has room for so many jobs, and the last two places are
+     * for boxes alone: the walls of a room just entered, which are asked
+     * for first in every frame, cannot take them all. Here the walls'
+     * thirty are taken. Two boxes are given a place each; a third waits,
+     * and so do the walls. */
+    setup_pair(32, 64, 0, 128);
+    xgl_detailtris.value = 0;
+    begin_frame();
+    for (i = 0; i < 3; ++i) {
+        externals[i] = test_model; external_surfaces[i] = pair_surfaces[1];
+        externals[i].surfaces = &external_surfaces[i];
+        externals[i].numsurfaces = externals[i].nummodelsurfaces = 1;
+        memset(&entities[i], 0, sizeof(entities[i]));
+        entities[i].model = &externals[i];
+        XGL_DrawBrushModel(&entities[i]); /* Their plain meshes. */
+    }
+    xgl_detailtris.value = 4096;
+    smp_active = 1;
+    assert(XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES == 30);
+    take_places(XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES);
+    begin_frame();
+    assert(!background_waiting_count && !xgl_surfaces[0].building && !xgl_surfaces[1].building);
+    for (i = 0; i < 3; ++i) XGL_DrawBrushModel(&entities[i]);
+    assert(background_waiting_count == 2 && xgl_build_job_count == XGL_BUILD_JOBS);
+    assert(XGL_BrushModelFace(&externals[0], &external_surfaces[0])->building);
+    assert(XGL_BrushModelFace(&externals[1], &external_surfaces[1])->building);
+    assert(!XGL_BrushModelFace(&externals[2], &external_surfaces[2])->building);
+    assert(!background_stops);
+    /* A place freed is the next one asked for. */
+    for (i = 0; i < XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES; ++i) xgl_build_jobs[i].active = 0;
+    xgl_build_job_count = 2;
+    begin_frame();
+    for (i = 0; i < 3; ++i) XGL_DrawBrushModel(&entities[i]);
+    assert(background_waiting_count == 5 && xgl_build_job_count == 5);
+    assert(run_background(5) == 5);
+    begin_frame();
+    captured_count = 0;
+    for (i = 0; i < 3; ++i) XGL_DrawBrushModel(&entities[i]);
+    assert(captured_count == 3 * 192 && !xgl_build_job_count);
+    XGL_Flush();
+
+    /* The worker switched off with meshes built and not handed over: they
+     * are taken over all the same, and the main thread builds from then on. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    assert(run_background(1) == 1 && background_waiting_count == 1);
+    assert(run_background(1) == 1);
+    smp_active = 0;
+    stops = background_stops;
+    begin_frame();
+    assert(captured_count == 48 + 192 && !xgl_build_job_count && background_stops == stops);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    /* Or with some not built yet: the first mesh the main thread builds
+     * itself gives those up, and it builds them too. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 2);
+    smp_active = 0;
+    begin_frame();
+    assert(xgl_surfaces[0].building && xgl_surfaces[1].building && captured_count == 12);
+    XGL_WorldBuildsStop();
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[1].building && !xgl_build_job_count);
+    begin_frame();
+    assert(captured_count == 48 + 192 && !background_waiting_count);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    XGL_WorldShutdown();
+    free_mesh_copy(&wanted[0]); free_mesh_copy(&wanted[1]);
+}
+
+/* The same for the meshes of walls cut along the shapes of their textures:
+ * the worker cuts them, from what the main thread worked out of the wall's
+ * step beforehand. */
+static void test_worker_cuts(void)
+{
+    mesh_copy_t wanted;
+    const xgl_surface_cache_t *wall;
+    float z;
+    int i, triangles, step, most, need, near_step, frames, blocks;
+
+    /* Cut by the main thread, to compare with. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    begin_frame();
+    triangles = check_shape_frame(0, 0);
+    step = xgl_surfaces[0].shape_step;
+    assert(step > 0);
+    copy_mesh(&wanted, &xgl_surfaces[0].detail);
+
+    /* With a worker: asked for at once, drawn plain meanwhile, and cut the
+     * same when the worker has done. No texture is made ready for it: the
+     * pieces have their colors from the division. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 1 && waiting_face(0) == &xgl_surfaces[0]);
+    assert(xgl_surfaces[0].building == XGL_BUILDING_CUT && !xgl_surfaces[0].shape_step);
+    assert(captured_count == 6 && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] && !texture_prepares);
+    i = box_calls;
+    assert(run_background(1) == 1);
+    begin_frame();
+    assert(check_shape_frame(0, 0) == triangles && xgl_surfaces[0].shape_step == step);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1 && profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
+    assert(!xgl_surfaces[0].building && !xgl_build_job_count && box_calls == i);
+    same_mesh(&wanted, &xgl_surfaces[0].detail);
+    begin_frame();
+    assert(check_shape_frame(0, 0) == triangles && !background_waiting_count);
+    free_mesh_copy(&wanted);
+
+    /* The texture is loaded again as another picture while the worker has
+     * the wall to cut: the division it was to cut along goes, and the
+     * worker is stopped before it does. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_CUT);
+    i = background_stops;
+    shape_texels[0] = shape_images[1];
+    ++texture_revision;
+    assert(XGL_TextureShapes(&test_texture));
+    assert(background_stops == i + 1 && !background_waiting_count && !xgl_build_job_count);
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+
+    /* A face too large for the step asked: the worker cuts it at the finest
+     * step that fits, and the face is told which, as when the main thread
+     * finds it out. */
+    for (i = 0; i < 2; ++i) {
+        setup_shapes();
+        test_vertices[1].position[0] *= 2; test_vertices[2].position[0] *= 2;
+        test_vertices[2].position[1] *= 2; test_vertices[3].position[1] *= 2;
+        memset(shape_light, 64, sizeof(shape_light));
+        test_surface.samples = shape_light;
+        test_surface.extents[0] = test_surface.extents[1] = 256;
+        xgl_subdivide.value = 256;
+        XGL_WorldNewMap();
+        smp_active = i;
+        begin_frame();
+        if (i) {
+            assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[0].shape_most);
+            assert(run_background(1) == 1);
+            begin_frame();
+            assert(xgl_surfaces[0].shape_most == most && xgl_surfaces[0].shape_step == step);
+            assert(xgl_surfaces[0].shape_need == need && xgl_surfaces[0].detail.count / 3 == triangles);
+            /* It asks for nothing finer again. */
+            begin_frame();
+            assert(!background_waiting_count && captured_count == triangles * 3);
+        }
+        most = xgl_surfaces[0].shape_most; step = xgl_surfaces[0].shape_step;
+        need = xgl_surfaces[0].shape_need; triangles = xgl_surfaces[0].detail.count / 3;
+        assert(most > 1 && step == most - 1 && need > step && triangles > 2);
+    }
+
+    /* The wall goes too far off for any cut while the worker still has the
+     * cutting of it: that is wanted no longer, and the ordinary finer mesh
+     * is asked for in its place at once. What comes of the cutting is
+     * thrown away. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detaildistance.value = 768;
+    xgl_shapereach.value = 1.25f;
+    pattern_material = 1;
+    smp_active = 1;
+    r_origin[2] = 300;
+    begin_frame();
+    assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_CUT);
+    r_origin[2] = 600; /* Beyond where it is kept cut, and too small for a finer mesh. */
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0);
+    r_origin[2] = 500;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    assert(background_waiting_count == 2 && !waiting_face(0) && waiting_face(1) == &xgl_surfaces[0]);
+    /* It keeps to that: the ordinary mesh it now waits for is not given up
+     * in its turn, frame after frame. */
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need == 0 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    assert(background_waiting_count == 2 && !waiting_face(0) && waiting_face(1) == &xgl_surfaces[0]);
+    blocks = live_blocks;
+    assert(run_background(2) == 2 && live_blocks == blocks + 2);
+    begin_frame();
+    assert(live_blocks == blocks + 1 && profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(xgl_surfaces[0].detail.vertices && !xgl_surfaces[0].shape_step && !XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    assert(captured_count > 6 && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] && !xgl_build_job_count);
+    /* And the other way: near enough to be cut while the worker has the
+     * ordinary mesh still to build. */
+    XGL_WorldNewMap();
+    r_origin[2] = 500;
+    begin_frame();
+    assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    r_origin[2] = 300;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_need > 0 && xgl_surfaces[0].building == XGL_BUILDING_CUT);
+    assert(background_waiting_count == 2 && !waiting_face(0) && waiting_face(1) == &xgl_surfaces[0]);
+    assert(run_background(2) == 2);
+    begin_frame();
+    assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1 && !xgl_build_job_count);
+
+    /* A cut mesh gives way whoever has it. One the worker has still to cut
+     * is wanted no longer: the face waits for nothing from then on, and what
+     * the worker cuts all the same is thrown away. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 1 && waiting_face(0) == &xgl_surfaces[0]);
+    assert(xgl_surfaces[0].building == XGL_BUILDING_CUT && xgl_surfaces[0].detail_attempted);
+    XGL_ShapeGivesWay(&xgl_surfaces[0]);
+    assert(!xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+    assert(background_waiting_count == 1 && !waiting_face(0) && xgl_build_job_count == 1);
+    blocks = live_blocks;
+    assert(run_background(1) == 1 && live_blocks == blocks + 1);
+    xgl_detailtris.value = 0;
+    begin_frame();
+    assert(live_blocks == blocks && !xgl_build_job_count && !xgl_surfaces[0].detail.vertices);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] && !profile_counts[XGL_PROFILE_WORLD_MESH_FAILURES]);
+    /* An ordinary mesh the worker has to build is no cut mesh, and stays
+     * asked for. */
+    XGL_WorldNewMap();
+    xgl_shapes.value = 0;
+    xgl_detailtris.value = 4096;
+    pattern_material = 1;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    XGL_ShapeGivesWay(&xgl_surfaces[0]);
+    assert(xgl_surfaces[0].building == XGL_BUILDING_PLAIN && xgl_surfaces[0].detail_attempted);
+    assert(waiting_face(0) == &xgl_surfaces[0]);
+    assert(run_background(1) == 1);
+    begin_frame();
+    assert(xgl_surfaces[0].detail.vertices && captured_count > 6 && !xgl_build_job_count);
+
+    /* A wall is made coarser when its turn comes, as before, and the turn
+     * is marked taken when the coarser mesh is taken over. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detailbuild.value = 128;
+    smp_active = 1;
+    r_origin[2] = 30;
+    begin_frame();
+    assert(run_background(1) == 1);
+    begin_frame();
+    near_step = xgl_surfaces[0].shape_step;
+    assert(near_step > 0 && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    for (z = 30; z < 700; z += 1) {
+        step = XGL_SurfaceShapeStep(&test_surface, z * z);
+        if (xgl_shape_levels[step] * 2 <= xgl_shape_levels[near_step]) break;
+    }
+    assert(z < 700 && step > 0);
+    r_origin[2] = z;
+    for (frames = 0; frames < 8 && !background_waiting_count; ++frames) {
+        begin_frame();
+        if (r_framecount % XGL_SHAPE_COARSEN) assert(!background_waiting_count);
+    }
+    assert(background_waiting_count == 1 && r_framecount % XGL_SHAPE_COARSEN == 0);
+    assert(xgl_surfaces[0].shape_step == near_step && xgl_coarsen_frame != r_framecount);
+    assert(run_background(1) == 1);
+    begin_frame();
+    wall = XGL_WallOf(&xgl_surfaces[0]);
+    assert(xgl_surfaces[0].shape_step == step && xgl_coarsen_wall == wall && xgl_coarsen_frame == r_framecount);
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+}
+
+/* The walls that wait for the worker are drawn after the others, and what
+ * the worker has built by then is taken over first: a mesh it is quick
+ * with is drawn in the frame that asked for it. */
+static void test_worker_same_frame(void)
+{
+    static texture_t ordinary;
+    mesh_copy_t wanted[2];
+    const xgl_surface_cache_t *wall;
+    float z;
+    int step, near_step, far_triangles, near_triangles, frames;
+    int pass, triangles, plain, shaped;
+
+    setup_pair(32, 64, 0, 128);
+    begin_frame();
+    copy_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    copy_mesh(&wanted[1], &xgl_surfaces[1].detail);
+
+    /* The worker builds the first that was asked for, the larger, while
+     * the frame's walls are drawn. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    midframe_jobs = 1;
+    begin_frame();
+    midframe_jobs = 0;
+    assert(background_waiting_count == 1 && xgl_build_job_count == 1 && waiting_face(0) == &xgl_surfaces[0]);
+    assert(xgl_surfaces[1].detail.vertices && !xgl_surfaces[1].building);
+    assert(xgl_surfaces[1].detail_frame == r_framecount && xgl_surfaces[1].detail_used == r_framecount);
+    assert(captured_count == 6 + 192 && xgl_detail_used == 64);
+    assert(profile_counts[XGL_PROFILE_WORLD_DETAIL_SURFACES] == 1);
+    assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2 + 1);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    /* The other is as it was: plain, waiting, and not marked for a frame. */
+    assert(!xgl_surfaces[0].detail.vertices && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+    assert(xgl_surfaces[0].detail_frame == -1);
+    /* Both at once. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    midframe_jobs = 2;
+    begin_frame();
+    assert(!background_waiting_count && !xgl_build_job_count);
+    assert(captured_count == 48 + 192 && xgl_detail_used == 16 + 64);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+    /* And nothing more is asked for in the frames after. */
+    begin_frame();
+    assert(!background_waiting_count && captured_count == 48 + 192);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+
+    /* A mesh that comes so takes only what the frame's allowance has left,
+     * and the higher rank is served first, as in every later frame: here
+     * the larger face has its mesh and the smaller, found first by the
+     * traversal, has not room for its own. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    xgl_detailtris.value = 70;
+    midframe_jobs = 2;
+    begin_frame();
+    midframe_jobs = 0;
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[1].detail.vertices);
+    assert(captured_count == 6 + 192 && xgl_detail_used == 64);
+    assert(xgl_surfaces[1].detail_frame == r_framecount && xgl_surfaces[0].detail_frame == -1);
+    begin_frame();
+    assert(captured_count == 6 + 192 && xgl_detail_used == 64);
+    /* With no allowance left at all it waits for a later frame. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    xgl_detailtris.value = 63;
+    midframe_jobs = 2;
+    begin_frame();
+    midframe_jobs = 0;
+    assert(xgl_surfaces[1].detail.vertices && xgl_surfaces[1].detail_frame == -1);
+    assert(captured_count == 48 + 6 && xgl_detail_used == 16);
+
+    /* The walls are left behind, out of range of all detail, while the
+     * worker has their meshes in hand. They wait for nothing then: they are
+     * drawn plain though the meshes come while the frame is drawn, and those
+     * are taken over when the next begins and kept for the way back. */
+    setup_pair(32, 64, 0, 128);
+    smp_active = 1;
+    begin_frame();
+    assert(background_waiting_count == 2 && captured_count == 12);
+    r_origin[2] = 4000;
+    midframe_jobs = 2;
+    begin_frame();
+    midframe_jobs = 0;
+    assert(captured_count == 12 && !xgl_detail_used && !background_waiting_count);
+    assert(xgl_surfaces[0].building && xgl_surfaces[1].building && xgl_build_job_count == 2);
+    assert(xgl_surfaces[0].detail_frame == -1 && xgl_surfaces[1].detail_frame == -1);
+    begin_frame();
+    assert(captured_count == 12 && !xgl_detail_used && !xgl_build_job_count);
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[1].detail.vertices);
+    r_origin[2] = 32;
+    begin_frame();
+    assert(captured_count == 48 + 192 && xgl_detail_used == 16 + 64 && !background_waiting_count);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    same_mesh(&wanted[0], &xgl_surfaces[0].detail);
+    same_mesh(&wanted[1], &xgl_surfaces[1].detail);
+
+    /* Where a dynamic light reaches some walls only, they are drawn apart
+     * from the rest, and each kind has its waiting walls last. What was
+     * taken over when the first kind was drawn serves the second too. */
+    setup_pair(0, 128, 1024, 128);
+    xgl_detaildistance.value = 4096;
+    smp_active = 1;
+    midframe_jobs = 2;
+    XGL_Flush(); ++r_framecount; captured_count = captured_calls = 0;
+    efrag_before = efrag_calls;
+    memset(profile_counts, 0, sizeof(profile_counts));
+    set_frustum(0);
+    XGL_DrawWorld();
+    midframe_jobs = 0;
+    assert(xgl_light_split && captured_count == 192 && captured_lit == 1);
+    assert(xgl_surfaces[0].detail_frame == r_framecount && !xgl_build_job_count);
+    assert(xgl_surfaces[1].detail.vertices && xgl_surfaces[1].detail_frame == XGL_DETAIL_PENDING);
+    XGL_DrawWorldUnlit();
+    assert(captured_count == 384 && captured_lit == 0 && xgl_detail_used == 128);
+    assert(xgl_surfaces[1].detail_frame == r_framecount);
+    XGL_DrawWorldSpecial();
+    XGL_WorldShutdown();
+    free_mesh_copy(&wanted[0]); free_mesh_copy(&wanted[1]);
+
+    /* A wall cut along shapes that is cut finer as the viewer comes near:
+     * the finer mesh takes the place of the coarser in the same frame, and
+     * the frame counts the triangles it draws. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detailbuild.value = 128;
+    smp_active = 1;
+    r_origin[2] = 30;
+    begin_frame();
+    assert(run_background(1) == 1);
+    begin_frame();
+    near_step = xgl_surfaces[0].shape_step;
+    near_triangles = xgl_surfaces[0].detail.count / 3;
+    for (z = 30; z < 700; z += 1) {
+        step = XGL_SurfaceShapeStep(&test_surface, z * z);
+        if (xgl_shape_levels[step] * 2 <= xgl_shape_levels[near_step]) break;
+    }
+    assert(z < 700 && step > 0);
+    XGL_WorldNewMap();
+    r_origin[2] = z;
+    begin_frame();
+    assert(run_background(1) == 1);
+    begin_frame();
+    far_triangles = xgl_surfaces[0].detail.count / 3;
+    assert(xgl_surfaces[0].shape_step == step && far_triangles < near_triangles);
+    assert(captured_count == far_triangles * 3 && xgl_detail_used == far_triangles);
+    r_origin[2] = 30;
+    midframe_jobs = 1;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_step == near_step && !xgl_surfaces[0].building && !xgl_build_job_count);
+    assert(captured_count == near_triangles * 3 && xgl_detail_used == near_triangles);
+    assert(check_shape_frame(0, 0) == near_triangles);
+    /* The other way it waits its turn, and is then made coarser in the
+     * frame that asks, the turn marked taken. */
+    r_origin[2] = z;
+    for (frames = 0; frames < 8 && xgl_surfaces[0].shape_step == near_step; ++frames) {
+        begin_frame();
+        if (r_framecount % XGL_SHAPE_COARSEN) assert(xgl_surfaces[0].shape_step == near_step);
+    }
+    wall = XGL_WallOf(&xgl_surfaces[0]);
+    assert(xgl_surfaces[0].shape_step == step && r_framecount % XGL_SHAPE_COARSEN == 0);
+    assert(xgl_coarsen_wall == wall && xgl_coarsen_frame == r_framecount);
+    assert(captured_count == far_triangles * 3 && xgl_detail_used == far_triangles);
+    midframe_jobs = 0;
+
+    /* The worker finds that a wall has nothing to be cut into after all,
+     * while the frame draws it with the mesh it had: that mesh goes, the
+     * wall is drawn plain, and its triangles are counted no longer. */
+    r_origin[2] = 30;
+    midframe_jobs = midframe_nothing = 1;
+    begin_frame();
+    midframe_jobs = midframe_nothing = 0;
+    assert(!xgl_surfaces[0].detail.vertices && !xgl_surfaces[0].shape_step && xgl_surfaces[0].shape_most == 1);
+    assert(captured_count == 6 && !xgl_detail_used && !xgl_build_job_count);
+    begin_frame();
+    assert(captured_count == 6 && !background_waiting_count);
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+
+    /* The walls cut along shapes may run somewhat over the allowance. A
+     * wall's first cut mesh, come while the frame is drawn, is shown within
+     * what they may have, as it is when the main thread cuts it. */
+    setup_shapes();
+    r_fullbright.value = 1;
+    begin_frame();
+    triangles = check_shape_frame(0, 0);
+    assert(triangles >= 5 && (triangles - 1) * XGL_SHAPE_OVER >= triangles);
+    for (pass = 0; pass < 2; ++pass) {
+        setup_shapes();
+        r_fullbright.value = 1;
+        xgl_detailtris.value = (float)(triangles - 1);
+        smp_active = pass;
+        midframe_jobs = pass;
+        begin_frame();
+        midframe_jobs = 0;
+        assert(check_shape_frame(0, 0) == triangles && xgl_detail_used == triangles);
+        assert(xgl_surfaces[0].detail_frame == r_framecount && !xgl_build_job_count);
+    }
+    /* That is for the walls that are cut. A wall with no shapes to cut
+     * along keeps to the allowance itself, whatever else is in view: here
+     * its first mesh is a triangle too many for that, though with the cut
+     * wall beside it the two are within what cut walls may have. */
+    for (pass = 0; pass < 3; ++pass) {
+        setup_shapes();
+        r_fullbright.value = 1;
+        memset(wall_edges, 0, sizeof(wall_edges));
+        wall_edge_count = 1;
+        wall_face(0, 0, 0, 128, 128, NULL);
+        wall_face(1, 200, 0, 264, 64, NULL); /* One repeat of the texture. */
+        ordinary = test_texture;
+        ordinary.gl_texturenum = 2;
+        wall_texinfo = test_texinfo;
+        wall_texinfo.texture = &ordinary;
+        wall_surfaces[0].texinfo = &wall_texinfo;
+        shape_texels[1] = NULL; /* No texels to examine: no shapes. */
+        pattern_material = 3;
+        wall_world(2);
+        r_origin[0] = r_origin[1] = 64; r_origin[2] = 100;
+        if (pass) xgl_detailtris.value = (float)(plain - 1);
+        smp_active = pass == 2;
+        midframe_jobs = pass == 2 ? 2 : 0;
+        begin_frame();
+        midframe_jobs = 0;
+        assert(xgl_surfaces[1].shape_need > 0 && xgl_surfaces[0].shape_need < 0);
+        assert(XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail_frame == r_framecount);
+        if (!pass) {
+            /* With allowance enough both are shown. */
+            assert(xgl_surfaces[0].detail_frame == r_framecount);
+            plain = xgl_surfaces[0].detail.count / 3;
+            shaped = xgl_surfaces[1].detail.count / 3;
+            assert(shaped > 0 && plain > shaped && xgl_detail_used == plain + shaped);
+            assert(plain + shaped <= (plain - 1) * XGL_SHAPE_OVER);
+            continue;
+        }
+        assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[0].detail.count / 3 == plain);
+        assert(xgl_surfaces[0].detail_frame == -1 && xgl_detail_used == shaped);
+        assert(captured_count == 6 + shaped * 3 && !xgl_build_job_count);
+    }
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+}
+
+/* A mesh that was built to a limit is built again, larger, when the face
+ * comes to want twice as much. The worker's meshes say what they were
+ * limited to as the main thread's do, and the larger mesh takes the place
+ * of the smaller in the frame's count when it comes while the frame is
+ * drawn. */
+static void test_worker_limits(void)
+{
+    int pass, stage, face, count[2][2], limit[2][2], triangles;
+    for (pass = 0; pass < 2; ++pass) {
+        setup_pair(32, 64, 0, 128);
+        xgl_subdivide.value = 256;
+        xgl_detaildistance.value = 2000;
+        xgl_detaildensity.value = 160;
+        pattern_material = 3; /* Busy enough to use any number of triangles. */
+        XGL_WorldNewMap();
+        smp_active = pass;
+        for (stage = 0; stage < 2; ++stage) {
+            r_origin[2] = stage ? 100 : 200;
+            midframe_jobs = pass ? 2 : 0;
+            begin_frame();
+            midframe_jobs = 0;
+            assert(!xgl_build_job_count && !background_waiting_count);
+            /* The larger face ranks first, and the traversal finds the
+             * smaller first. */
+            assert(xgl_surfaces[1].bucket > xgl_surfaces[0].bucket);
+            triangles = 0;
+            for (face = 0; face < 2; ++face) {
+                assert(xgl_surfaces[face].detail.vertices && xgl_surfaces[face].detail_frame == r_framecount);
+                if (!pass) {
+                    count[stage][face] = xgl_surfaces[face].detail.count / 3;
+                    limit[stage][face] = xgl_surfaces[face].detail_limit;
+                }
+                assert(xgl_surfaces[face].detail.count / 3 == count[stage][face]);
+                assert(xgl_surfaces[face].detail_limit == limit[stage][face]);
+                triangles += count[stage][face];
+            }
+            assert(xgl_detail_used == triangles && captured_count == triangles * 3);
+            /* Limited at first, to what was wanted from so far off; then
+             * wanted larger. */
+            if (!stage) assert(limit[0][0] > 0 && limit[0][1] > 0);
+            else assert(count[1][0] > count[0][0] && count[1][1] > count[0][1]);
+        }
+        /* And no more is asked for from there. */
+        begin_frame();
+        assert(!background_waiting_count && !profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+        assert(xgl_detail_used == count[1][0] + count[1][1]);
+    }
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+}
+
+/* The faces outside the view are asked for too, with the worker: but they
+ * may fill only so many of its places, and those in view the rest. */
+static void test_worker_hidden(void)
+{
+    int i, turbulent;
+    for (turbulent = 0; turbulent < 2; ++turbulent) {
+        setup_world();
+        xgl_subdivide.value = 256;
+        pattern_material = 1; /* A dark disc: the face has a detailed mesh. */
+        if (turbulent) test_surface.flags = SURF_DRAWTURB;
+        for (i = 0; i < 3; ++i) {
+            test_node.minmaxs[i] = -2048; test_node.minmaxs[3 + i] = 2048;
+            test_leaves[1].minmaxs[i] = test_leaves[2].minmaxs[i] = -2048;
+            test_leaves[1].minmaxs[3 + i] = test_leaves[2].minmaxs[3 + i] = 2048;
+        }
+        /* Standing back from the face and looking away from it. */
+        r_origin[0] = -200; r_origin[1] = 64; r_origin[2] = 32;
+        set_view(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+        smp_active = 1;
+        assert(XGL_BUILD_JOBS_HIDDEN == 16 && XGL_BUILD_JOBS_HIDDEN < XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES);
+        /* The cache is started for the map before the places are taken:
+         * starting it stops whatever the worker has in hand. */
+        XGL_WorldNewMap();
+        assert(xgl_surfaces && !xgl_build_job_count);
+        /* As many as they may fill are in hand: it has its plain mesh
+         * from the main thread, and the finer one is not asked for. */
+        take_places(XGL_BUILD_JOBS_HIDDEN);
+        begin_frame();
+        assert(profile_counts[XGL_PROFILE_WORLD_HIDDEN_SURFACES] == 1 && xgl_surfaces[0].coarse.vertices);
+        assert(!background_waiting_count && !xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+        begin_frame();
+        assert(!background_waiting_count && !xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+        /* Turning round: a face in view has a place. */
+        set_view(1, 0, 0, 0, -1, 0, 0, 0, 1);
+        begin_frame();
+        assert(!profile_counts[XGL_PROFILE_WORLD_HIDDEN_SURFACES]);
+        assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+        assert(xgl_build_job_count == XGL_BUILD_JOBS_HIDDEN + 1);
+        XGL_WorldBuildsStop();
+        assert(!xgl_build_job_count && !xgl_surfaces[0].building);
+        /* With one place fewer in hand the face outside the view is asked
+         * for, and is ready when the view turns to it. */
+        set_view(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+        take_places(XGL_BUILD_JOBS_HIDDEN - 1);
+        begin_frame();
+        assert(background_waiting_count == 1 && xgl_surfaces[0].building == XGL_BUILDING_PLAIN);
+        assert(captured_count == 0);
+        assert(run_background(1) == 1);
+        begin_frame();
+        assert(xgl_surfaces[0].detail.vertices && captured_count == 0 && !xgl_detail_used);
+        set_view(1, 0, 0, 0, -1, 0, 0, 0, 1);
+        begin_frame();
+        assert(captured_count == xgl_surfaces[0].detail.count && captured_count > 6);
+        assert(!background_waiting_count);
+        for (i = 0; i < XGL_BUILD_JOBS_HIDDEN - 1; ++i) xgl_build_jobs[i].active = 0;
+        xgl_build_job_count = 0;
+        /* The worker may have such a face built while the frame that asked
+         * for it is still drawing. No wall of that frame waits for a mesh:
+         * it is taken over when the next frame begins. */
+        XGL_WorldNewMap();
+        set_view(-1, 0, 0, 0, 1, 0, 0, 0, 1);
+        midframe_jobs = 1;
+        begin_frame();
+        midframe_jobs = 0;
+        assert(!background_waiting_count && xgl_build_job_count == 1);
+        assert(xgl_surfaces[0].building == XGL_BUILDING_PLAIN && !xgl_surfaces[0].detail.vertices);
+        begin_frame();
+        assert(!xgl_build_job_count && !xgl_surfaces[0].building && xgl_surfaces[0].detail.vertices);
+        assert(captured_count == 0 && !xgl_detail_used);
+        XGL_WorldShutdown();
+        assert(!live_blocks);
+    }
+
+    /* Water outside the view is asked for as the walls there are, and may
+     * fill no more places than they. With those all taken it waits; a wall
+     * in view, asked for after it, has a place all the same. */
+    setup_pair(-400, 64, 200, 128);
+    pair_surfaces[0].flags = SURF_DRAWTURB;
+    xgl_subdivide.value = 256;
+    xgl_detaildistance.value = 2000;
+    pattern_material = 1;
+    for (i = 0; i < 3; ++i) {
+        test_node.minmaxs[i] = -2048; test_node.minmaxs[3 + i] = 2048;
+        test_leaves[1].minmaxs[i] = test_leaves[2].minmaxs[i] = -2048;
+        test_leaves[1].minmaxs[3 + i] = test_leaves[2].minmaxs[3 + i] = 2048;
+    }
+    r_origin[0] = 0; r_origin[1] = 64; r_origin[2] = 32;
+    set_view(1, 0, 0, 0, -1, 0, 0, 0, 1);
+    smp_active = 1;
+    XGL_WorldNewMap();
+    take_places(XGL_BUILD_JOBS_HIDDEN);
+    begin_frame();
+    assert(profile_counts[XGL_PROFILE_WORLD_HIDDEN_SURFACES] == 1);
+    assert(xgl_surfaces[0].coarse.vertices && !xgl_surfaces[0].building && !xgl_surfaces[0].detail_attempted);
+    assert(background_waiting_count == 1 && waiting_face(0) == &xgl_surfaces[1]);
+    assert(xgl_surfaces[1].building == XGL_BUILDING_PLAIN && xgl_build_job_count == XGL_BUILD_JOBS_HIDDEN + 1);
+    /* With a place to spare the water is asked for too, and first. */
+    XGL_WorldBuildsStop();
+    take_places(XGL_BUILD_JOBS_HIDDEN - 1);
+    begin_frame();
+    assert(background_waiting_count == 2 && waiting_face(0) == &xgl_surfaces[0] && waiting_face(1) == &xgl_surfaces[1]);
+    XGL_WorldBuildsStop();
+    XGL_WorldShutdown();
+    assert(!live_blocks);
+}
+
 int main(void)
 {
     test_adaptive_detail();
@@ -2996,11 +5135,23 @@ int main(void)
     test_wall_by_position();
     test_unbuilt_shaped_first();
     test_shape_margin();
+    test_shaped_wall_too_far();
+    test_shape_settings();
+    test_box_allowances();
+    test_box_too_far();
     test_small_face_of_shaped_wall();
     test_shape_map_change();
     test_faces_outside_view();
     test_shape_animation();
+    test_shape_shading();
+    test_shape_grain_setting();
     test_shape_limits();
+    test_shape_many_pieces();
+    test_worker_builds();
+    test_worker_cuts();
+    test_worker_same_frame();
+    test_worker_limits();
+    test_worker_hidden();
     XGL_WorldShutdown();
     assert(xgl_cache_bytes == 0 && xgl_surfaces == NULL);
     puts("XGL world/light contracts passed");

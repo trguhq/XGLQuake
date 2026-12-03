@@ -3,7 +3,8 @@
 ## Sun ZX
 
 These figures come from [xglbench](../xglbench/README.md) runs in November
-2026 on the project's test machine: a SPARCstation 10 with one 60 MHz SM61,
+2026 on the project's test machine as it then was: a SPARCstation 10 with one 60 MHz SM61
+(a second was added on 3 December 2026, after these runs),
 Solaris 2.6, XGL 3.3 and a Sun ZX (reported by XGL as `Sun:LEO`), in a 320x240
 window unless stated. They are measurements of that one machine, not
 specifications. The renderer's design follows from them, as noted under each.
@@ -185,7 +186,7 @@ documentation, not from trial.
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx` (medium) | Works: the board the renderer was made on. |
-| Creator3D | `creator` (high) | Should work as it is. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
+| Creator3D | `creator` (high) | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
 | Elite3D | `elite` (ultra) | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx` (low) | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |

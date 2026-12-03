@@ -53,9 +53,28 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "xgl_render.h"
 #include "xgl_audio.h"
+#include "xgl_smp.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* This file is compiled twice. The examination of a texture works in the
+ * static scratch space below, and in more inside its functions, so one copy
+ * of it can examine one texture at a time. On a machine with two processors
+ * the textures of a map are shared out between the main thread and the
+ * worker (XGL_ShapesExamineScheduled), and the worker has a copy of its
+ * own: xgl_shapes_second.c is this file again with XGL_SHAPES_SECOND
+ * defined, which leaves out everything but the examination and gives its
+ * entry another name. Every static in the examination is then there twice
+ * over, and nothing in it is shared but what is said to be. */
+#ifdef XGL_SHAPES_SECOND
+#define XGL_SHAPE_MAKE_TREE xgl_shape_tree_t *XGL_ShapeMakeTreeSecond
+#else
+#define XGL_SHAPE_MAKE_TREE static xgl_shape_tree_t *XGL_ShapeMakeTree
+#endif
+/* A texture's division, complete, from its texels; NULL for one with no
+ * shapes or without memory. The worker's copy. */
+xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int height);
 
 /* Largest texture examined, along either side. */
 #define XGL_SHAPE_SIDE 256
@@ -64,10 +83,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_SHAPE_LEAST 2
 /* A cut must remove this much squared error per texel of the repeat to be
  * considered at all, and, once the texture is known to have shapes, this
- * much in all: half of what a wall asks of a cut at the default detail
- * settings, so nothing any mesh could use is left out. */
+ * much in all: what the nearest wall asks of a cut at the default detail
+ * settings, so nothing a mesh could use there is left out. */
 #define XGL_SHAPE_STOP 1.0
-#define XGL_SHAPE_STOP_GAIN 40000.0
+#define XGL_SHAPE_STOP_GAIN 10000.0
 /* The smooth mesh the pieces are compared with has a vertex every so many
  * texels, and a piece is reckoned to cost 3.3 of its triangles. Along a
  * side under XGL_SHAPE_FULL texels the mesh has as many cells as along one
@@ -83,6 +102,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  * the shareware maps tilting never brings a texture more than four
  * hundredths nearer, so none that begins above this gets under the mark. */
 #define XGL_SHAPE_HOPE .90
+/* A texture with grain is judged a second way, when that is asked: see
+ * XGL_ShapesJudge. Its grain is taken out of both errors, unless the smooth
+ * mesh's is then under this, squared: next to nothing but grain is left,
+ * and there is nothing to tell by. */
+#define XGL_SHAPE_GRAIN_LEAST 4.0
+/* The most that may be asked: at one, any texture would pass. */
+#define XGL_SHAPE_GRAIN_MOST .95f
 /* A thin band is at most this many texels across. */
 #define XGL_SHAPE_BAND 12
 /* A tilted cut must gain this much more than the best upright one, lie at
@@ -102,11 +128,30 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_SHAPE_CORNER_MOST 32
 #define XGL_SHAPE_CORNER_STEP 30.0
 #define XGL_SHAPE_CORNER_FLAT 1.0
-/* A step of detail ends only where every cut it makes is worth this many
- * times any it leaves out, and may make cuts for up to twice the pieces it
- * pays for to reach such a place. */
-#define XGL_SHAPE_RUN 1.5f
+/* A step of detail may make cuts for up to twice the pieces it pays for to
+ * end where it parts no set of matched pieces. */
 #define XGL_SHAPE_RUN_OVER 2
+/* Matched pieces: parts of the division, at any level of it, that are seen
+ * as so many of one thing: the bars of a light, the gaps between the
+ * letters of a sign. Each has at least this many texels and this share of
+ * the repeat, and under one part in XGL_SHAPE_MATCH_MOST of it; differs in
+ * some color by this many levels from the part it was cut out of, so that
+ * it stands out; and has, with the others, a box of the same size, to
+ * within one part in XGL_SHAPE_MATCH_BOX of the larger or a texel, and the
+ * same color, to within this many levels. */
+#define XGL_SHAPE_MATCH_LEAST 12
+#define XGL_SHAPE_MATCH_SHARE .004
+#define XGL_SHAPE_MATCH_MOST 3
+#define XGL_SHAPE_MATCH_APART 24
+#define XGL_SHAPE_MATCH_BOX 8
+#define XGL_SHAPE_MATCH_COLOR 20
+/* A part's color runs across it only if it has this many texels to tell
+ * by; and as if its texels were spread this much wider than they are, in
+ * square texels, so that a part one texel across is given no run across
+ * and one two across runs from the color of one column to the other's and
+ * not past them. */
+#define XGL_SHAPE_SHADE_LEAST 12
+#define XGL_SHAPE_SHADE_SPREAD .25
 /* The share of a piece's darkest and of its brightest texels left out of
  * its color. */
 #define XGL_SHAPE_TRIM .2
@@ -141,8 +186,21 @@ typedef struct {
     int band;
 } xgl_shape_cut_t;
 
+/* The share of a smooth mesh's error that the pieces of a texture with
+ * grain may leave, the grain left out of both; zero to judge no texture
+ * that way. Set by XGL_ShapesJudge, and never while a texture is being
+ * examined: both compilations read the one setting. */
+#ifdef XGL_SHAPES_SECOND
+extern float xgl_shape_grain;
+#else
+float xgl_shape_grain;
+#endif
+
 static struct {
     int width, height, count;
+    /* The grain of the texture, as a mean square: worked out only when
+     * textures are judged by it. */
+    double grain;
     /* Each texel from the chosen origin: red, green, blue, and the sum of
      * their squares. */
     unsigned int (*texel)[4];
@@ -165,6 +223,7 @@ static struct {
 /* The spans of a part, one for each row of the texture. */
 #define XGL_SHAPE_SPANS(part) (xgl_shape.span + (part) * xgl_shape.height)
 
+#ifndef XGL_SHAPES_SECOND
 typedef struct {
     /* The texture's revision when it was examined; zero for one that has
      * not been. */
@@ -174,9 +233,11 @@ typedef struct {
      * good while `resolved` is set. */
     xgl_shape_tree_t *tree, *wall;
     int resolved;
-    /* Its colors over a division made from another texture, with that
-     * division and its own revision when they were worked out. */
+    /* Its colors over a division made from another texture, and how they
+     * run, with that division and its own revision when they were worked
+     * out. */
     byte *colors;
+    xgl_shape_shade_t *shades;
     const xgl_shape_tree_t *colors_tree;
     unsigned int colors_revision;
 } xgl_shape_entry_t;
@@ -184,6 +245,13 @@ typedef struct {
 /* Indexed by texture number less one. */
 static xgl_shape_entry_t *xgl_shape_entries;
 static int xgl_shape_examined, xgl_shape_found;
+/* How many textures are put down to be examined together: see
+ * XGL_ShapesSchedule. */
+static int xgl_shape_scheduled_count;
+#endif
+
+static int XGL_ShapeColorNodes(const xgl_shape_tree_t *tree, const byte *texels,
+                               byte *colors, xgl_shape_shade_t *shades);
 
 /* The texels a repeat of a texture counts as: see xgl_shape_tree_t. */
 static int XGL_ShapeArea (int width, int height)
@@ -953,6 +1021,83 @@ static void XGL_ShapeTake (int index, int parent, int far)
     }
 }
 
+/* For one row of the texture in hand: each texel and its two neighbors
+ * along the row added together, in each color. The texture repeats. */
+static void XGL_ShapeAcross (int y, unsigned short (*sums)[3])
+{
+    const unsigned int *texel, *left, *right;
+    int x, w;
+    w = xgl_shape.width;
+    texel = XGL_SHAPE_TEXEL(0, y);
+    left = texel + 4 * (w - 1);
+    for (x = 0; x < w; ++x, left = texel, texel += 4) {
+        right = x + 1 < w ? texel + 4 : XGL_SHAPE_TEXEL(0, y);
+        sums[x][0] = (unsigned short)(left[0] + texel[0] + right[0]);
+        sums[x][1] = (unsigned short)(left[1] + texel[1] + right[1]);
+        sums[x][2] = (unsigned short)(left[2] + texel[2] + right[2]);
+    }
+}
+
+/* The grain of the texture in hand: the mean square, over its texels and
+ * the three colors, of what each texel differs by from the mean of the nine
+ * about it, itself among them. Such a mean keeps a ninth of the grain it is
+ * taken over, so what is left is eight ninths, and is scaled up for it. The
+ * texture repeats, and so do the nine. In whole numbers: nine times the
+ * texel less the sum of the nine, squared, is 81 times the square wanted. */
+static double XGL_ShapeGrain (void)
+{
+    static unsigned short across[3][XGL_SHAPE_SIDE][3];
+    unsigned short (*above)[3], (*level)[3], (*below)[3], (*spare)[3];
+    const unsigned int *texel;
+    double total;
+    unsigned int row;
+    int x, y, c, w, h, difference;
+    w = xgl_shape.width; h = xgl_shape.height;
+    above = across[0]; level = across[1]; below = across[2];
+    XGL_ShapeAcross(h - 1, above);
+    XGL_ShapeAcross(0, level);
+    total = 0;
+    for (y = 0; y < h; ++y) {
+        if ((y & 63) == 63) XGL_AudioUpdate();
+        XGL_ShapeAcross(y + 1 < h ? y + 1 : 0, below);
+        texel = XGL_SHAPE_TEXEL(0, y);
+        /* A row's squares come to under 2 to the 32nd: 256 texels, three
+         * colors, and at most 9 times 255 squared in each. */
+        row = 0;
+        for (x = 0; x < w; ++x, texel += 4)
+            for (c = 0; c < 3; ++c) {
+                difference = 9 * (int)texel[c] - (above[x][c] + level[x][c] + below[x][c]);
+                row += (unsigned int)(difference * difference);
+            }
+        total += row;
+        spare = above; above = level; level = below; below = spare;
+    }
+    return total / (81.0 * 3.0 * w * h) * (9.0 / 8.0);
+}
+
+/* Whether pieces that leave so much error describe the texture distinctly
+ * better than the smooth mesh, which leaves `smooth`: they leave under
+ * `share` of it.
+ *
+ * Grain is error that neither can show, and where there is much of it the
+ * one leaves hardly less than the other, however clear the texture's shapes
+ * are: stone blocks, tiles and planks have their joints, and failed. When
+ * textures are judged by it too, one also passes if, the grain left out of
+ * both errors, the pieces leave under the share asked for that; by as much
+ * more as `share` is more than XGL_SHAPE_BETTER. A texture that passes the
+ * first way is never failed by the second. */
+static int XGL_ShapeBetter (double pieces_error, double smooth, double share)
+{
+    double pieces2, smooth2, grain_share;
+    if (pieces_error < smooth * share) return 1;
+    if (!(xgl_shape_grain > 0)) return 0;
+    smooth2 = smooth * smooth - xgl_shape.grain;
+    if (smooth2 < XGL_SHAPE_GRAIN_LEAST) return 0;
+    pieces2 = pieces_error * pieces_error - xgl_shape.grain;
+    grain_share = xgl_shape_grain + (share - XGL_SHAPE_BETTER);
+    return (pieces2 > 0 ? pieces2 : 0) < smooth2 * grain_share * grain_share;
+}
+
 /* Divide the repeat, most telling cut first, and say whether the texture
  * has shapes. First with upright and level cuts only, as far as the verdict
  * looks: a texture nowhere near having shapes is left at that. One that may
@@ -1029,18 +1174,20 @@ static int XGL_ShapeDivide (double smooth)
             pieces_error = sqrt((rest > 0 ? rest : 0) / texels);
             if (leaves < enough) continue;
             judged = 1;
-            structured = pieces_error < smooth * XGL_SHAPE_BETTER && smooth - pieces_error >= XGL_SHAPE_MARGIN;
+            structured = XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) &&
+                         smooth - pieces_error >= XGL_SHAPE_MARGIN;
             if (tilt && pieces_error > plain_error * (1 + 1e-9)) { worse = 1; break; }
             /* Tilting may yet win a near miss, so the first pass ends here. */
             if (!pass || !structured) break;
         }
         if (!judged) {
-            structured = pieces_error < smooth * XGL_SHAPE_BETTER && smooth - pieces_error >= XGL_SHAPE_MARGIN;
+            structured = XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) &&
+                         smooth - pieces_error >= XGL_SHAPE_MARGIN;
             if (tilt && pieces_error > plain_error * (1 + 1e-9)) worse = 1;
         }
         if (!pass) {
             plain_error = pieces_error;
-            if (!(pieces_error < smooth * XGL_SHAPE_HOPE)) break;
+            if (!XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_HOPE)) break;
         } else if (!worse) break;
     }
     return structured;
@@ -1053,10 +1200,104 @@ static float XGL_ShapeWidth (const xgl_shape_part_t *part)
     return longer > 0 ? (float)part->n / longer : 0;
 }
 
+/* Whether two parts are matched: see XGL_SHAPE_MATCH_LEAST. */
+static int XGL_ShapeAlike (const xgl_shape_part_t *a, const xgl_shape_part_t *b)
+{
+    int c, size, other, slack;
+    for (c = 0; c < 2; ++c) {
+        size = c ? a->y1 - a->y0 : a->x1 - a->x0;
+        other = c ? b->y1 - b->y0 : b->x1 - b->x0;
+        slack = (size > other ? size : other) / XGL_SHAPE_MATCH_BOX;
+        if (slack < 1) slack = 1;
+        if (abs(size - other) > slack) return 0;
+    }
+    for (c = 0; c < 3; ++c)
+        if (abs((int)a->color[c] - (int)b->color[c]) > XGL_SHAPE_MATCH_COLOR) return 0;
+    return 1;
+}
+
+/* For each number of cuts, first found first, whether making just so many
+ * would show some of a set of matched pieces and not the rest: parted[k]
+ * for k cuts. A piece is shown when the cuts that bound it are all made.
+ * The parts are those of the division just made, with their colors as they
+ * will be drawn. */
+static void XGL_ShapeMatched (byte *parted)
+{
+    static short parent[XGL_SHAPE_NODES], set[XGL_SHAPE_NODES], member[XGL_SHAPE_NODES];
+    static byte shown[XGL_SHAPE_NODES];
+    const xgl_shape_part_t *part, *from;
+    int cuts, count, sets, members, i, j, k, m, c, apart, nested, seen, most, made;
+    cuts = (xgl_shape.count - 1) / 2;
+    if (cuts > XGL_SHAPE_PIECES - 1) cuts = XGL_SHAPE_PIECES - 1;
+    /* The parts that so many cuts can make. */
+    count = 2 * cuts + 1;
+    memset(parted, 0, XGL_SHAPE_PIECES);
+    parent[0] = -1;
+    for (i = 0; i < count; ++i) {
+        part = &xgl_shape.part[i];
+        if (part->child[0] < 0 || part->child[1] >= count) continue;
+        parent[part->child[0]] = parent[part->child[1]] = (short)i;
+    }
+    /* set: 0 for a part that may be one of a set, -1 for one that may not,
+     * and then the number of its set. */
+    set[0] = -1;
+    for (i = 1; i < count; ++i) {
+        part = &xgl_shape.part[i]; from = &xgl_shape.part[parent[i]];
+        apart = 0;
+        for (c = 0; c < 3; ++c)
+            if (abs((int)part->color[c] - (int)from->color[c]) >= XGL_SHAPE_MATCH_APART) apart = 1;
+        set[i] = (short)(apart && part->n >= XGL_SHAPE_MATCH_LEAST &&
+            part->n >= XGL_SHAPE_MATCH_SHARE * xgl_shape.width * xgl_shape.height &&
+            part->n * XGL_SHAPE_MATCH_MOST < xgl_shape.width * xgl_shape.height ? 0 : -1);
+    }
+    sets = 0;
+    for (i = 1; i < count; ++i) {
+        if (set[i]) continue;
+        members = 0;
+        member[members++] = (short)i;
+        for (j = i + 1; j < count; ++j) {
+            if (set[j] || !XGL_ShapeAlike(&xgl_shape.part[i], &xgl_shape.part[j])) continue;
+            /* Not one inside another: those are one thing seen twice. */
+            nested = 0;
+            for (m = 0; m < members && !nested; ++m) {
+                for (k = j; k > 0 && k != member[m]; k = parent[k]) {}
+                if (k == member[m]) nested = 1;
+                for (k = member[m]; k > 0 && k != j; k = parent[k]) {}
+                if (k == j) nested = 1;
+            }
+            if (!nested) member[members++] = (short)j;
+        }
+        if (members < 2) continue;
+        ++sets;
+        for (m = 0; m < members; ++m) set[member[m]] = (short)sets;
+    }
+    if (!sets) return;
+    for (k = 1; k < cuts; ++k) {
+        most = 2 * k;
+        shown[0] = 1;
+        for (i = 1; i < count; ++i) {
+            /* Its parent is there and cut: a band's two cuts are made
+             * together or not at all. */
+            from = &xgl_shape.part[parent[i]];
+            made = from->child[1] <= most &&
+                (!from->paired || xgl_shape.part[from->child[1]].child[1] <= most);
+            shown[i] = (byte)(shown[parent[i]] && made);
+        }
+        for (j = 1; j <= sets && !parted[k]; ++j) {
+            seen = members = 0;
+            for (i = 1; i < count; ++i)
+                if (set[i] == j) { ++members; seen += shown[i]; }
+            if (seen && seen < members) parted[k] = 1;
+        }
+    }
+}
+
 /* Examine one texture. Returns its division, or NULL when it has no shapes
- * worth following or there was no memory to look. */
+ * worth following or there was no memory to look. parted, for
+ * XGL_SHAPE_PIECES numbers of cuts, says where a step of detail may not
+ * end: see XGL_ShapeMatched. */
 static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int height,
-                                           int *origin, int *count, byte **colors)
+                                           int *origin, int *count, byte **colors, byte *parted)
 {
     xgl_shape_part_t *part;
     xgl_shape_node_t *nodes, *node;
@@ -1115,6 +1356,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     part->x1 = width; part->y1 = height; part->rect = 1;
     part->child[0] = part->child[1] = -1;
     for (c = 0; c < 3; ++c) part->color[c] = (byte)(part->sum[c] / part->n + .5);
+    xgl_shape.grain = xgl_shape_grain > 0 ? XGL_ShapeGrain() : 0;
     nodes = NULL;
     if (XGL_ShapeDivide(XGL_ShapeSmooth()) && xgl_shape.count >= 3) {
         nodes = (xgl_shape_node_t *)malloc((size_t)xgl_shape.count * sizeof(*nodes));
@@ -1143,44 +1385,30 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
             if (far_width < near_width) { node->flags |= XGL_SHAPE_THIN_FAR; node->width = far_width; }
             else node->width = near_width;
         }
+        XGL_ShapeMatched(parted);
     }
     free(memory);
     xgl_shape.table = NULL; xgl_shape.texel = NULL; xgl_shape.row = NULL; xgl_shape.span = NULL;
     return nodes;
 }
 
-/* Where the steps of detail may end among a division's cuts: see `cuts` in
- * xgl_shape_tree_t. A number of cuts is a place to stop when the least
- * telling of them is worth XGL_SHAPE_RUN times the most telling of the
- * rest; a step that pays for n pieces stops at the place whose pieces are
- * nearest n in proportion, and no more than XGL_SHAPE_RUN_OVER times n.
- * The two sides of a band are worth the same and so are never parted. */
-static void XGL_ShapeRuns (xgl_shape_tree_t *tree)
+/* Where the steps of detail end among a division's cuts: see `cuts` in
+ * xgl_shape_tree_t. A step may end after any number of cuts but one that
+ * would part a set of matched pieces; one that pays for n pieces ends at
+ * the place whose pieces are nearest n in proportion, and no more than
+ * XGL_SHAPE_RUN_OVER times n. With no cut made, and with every cut, nothing
+ * is parted. */
+static void XGL_ShapeRuns (xgl_shape_tree_t *tree, const byte *parted)
 {
-    float gain[XGL_SHAPE_PIECES], rest[XGL_SHAPE_PIECES + 1], least, off, nearest;
-    byte stop[XGL_SHAPE_PIECES + 1];
-    int cuts, i, k, pieces, best;
+    float off, nearest;
+    int cuts, k, pieces, best;
     cuts = (tree->count - 1) / 2;
     if (cuts > XGL_SHAPE_PIECES - 1) cuts = XGL_SHAPE_PIECES - 1;
-    memset(gain, 0, sizeof(gain));
-    /* A node's cut is the k-th made when its children are nodes 2k - 1
-     * and 2k. */
-    for (i = 0; i < tree->count; ++i) {
-        k = (tree->nodes[i].child[0] - 1) / 2;
-        if (tree->nodes[i].child[0] > 0 && k < cuts) gain[k] = tree->nodes[i].gain;
-    }
-    rest[cuts] = 0;
-    for (k = cuts - 1; k >= 0; --k) rest[k] = gain[k] > rest[k + 1] ? gain[k] : rest[k + 1];
-    stop[0] = 1; least = 0;
-    for (k = 1; k <= cuts; ++k) {
-        if (k == 1 || gain[k - 1] < least) least = gain[k - 1];
-        stop[k] = (byte)(k == cuts || least >= XGL_SHAPE_RUN * rest[k]);
-    }
     tree->cuts[0] = 0;
     for (pieces = 1; pieces <= XGL_SHAPE_PIECES; ++pieces) {
         best = 0; nearest = 0;
         for (k = 0; k <= cuts && k + 1 <= XGL_SHAPE_RUN_OVER * pieces; ++k) {
-            if (!stop[k]) continue;
+            if (k && k < cuts && parted[k]) continue;
             /* How far from the pieces paid for, as a proportion either way. */
             off = k + 1 > pieces ? (float)(k + 1) / pieces : (float)pieces / (k + 1);
             if (!k || off < nearest) { nearest = off; best = k; }
@@ -1189,47 +1417,71 @@ static void XGL_ShapeRuns (xgl_shape_tree_t *tree)
     }
 }
 
+#ifndef XGL_SHAPES_SECOND
+static xgl_shape_tree_t *XGL_ShapeMakeTree(const byte *texels, int width, int height);
+
 /* A division is going away: nothing may point at it any longer. Which
  * division each animated texture is cut along is worked out again. */
 static void XGL_ShapeForget (xgl_shape_entry_t *entry)
 {
     xgl_shape_entry_t *other;
     int i;
+    /* The worker may be cutting a wall along it. */
+    if (entry->tree) XGL_WorldBuildsStop();
     for (i = 0, other = xgl_shape_entries; i < XGL_SHAPE_TEXTURES; ++i, ++other) {
         other->resolved = 0;
         other->wall = NULL;
         if (entry->tree && other->colors_tree == entry->tree) {
-            free(other->colors);
-            other->colors = NULL; other->colors_tree = NULL;
+            free(other->colors); free(other->shades);
+            other->colors = NULL; other->shades = NULL; other->colors_tree = NULL;
         }
     }
     if (entry->tree) {
         free(entry->tree->colors);
+        free(entry->tree->shades);
         free(entry->tree->nodes);
         free(entry->tree);
         entry->tree = NULL;
     }
     /* Its own colors over another division are of its old texels. */
-    free(entry->colors);
-    entry->colors = NULL; entry->colors_tree = NULL;
+    free(entry->colors); free(entry->shades);
+    entry->colors = NULL; entry->shades = NULL; entry->colors_tree = NULL;
 }
 
 void XGL_ShapesClear (void)
 {
     xgl_shape_entry_t *entry;
     int i;
+    /* The worker may be cutting a wall along one of them. */
+    XGL_WorldBuildsStop();
     if (xgl_shape_entries)
         for (i = 0, entry = xgl_shape_entries; i < XGL_SHAPE_TEXTURES; ++i, ++entry) {
             if (entry->tree) {
                 free(entry->tree->colors);
+                free(entry->tree->shades);
                 free(entry->tree->nodes);
                 free(entry->tree);
             }
             free(entry->colors);
+            free(entry->shades);
         }
     free(xgl_shape_entries);
     xgl_shape_entries = NULL;
     xgl_shape_examined = xgl_shape_found = 0;
+    /* What was put down to be examined named those records. */
+    xgl_shape_scheduled_count = 0;
+}
+
+/* How textures with grain are judged from now on: see XGL_ShapeBetter. At
+ * zero or less, none is judged with its grain left out. */
+void XGL_ShapesJudge (float grain)
+{
+    if (!(grain > 0)) grain = 0;
+    if (grain > XGL_SHAPE_GRAIN_MOST) grain = XGL_SHAPE_GRAIN_MOST;
+    if (grain == xgl_shape_grain) return;
+    /* Which textures have shapes was settled under the other judgement. */
+    XGL_ShapesClear();
+    xgl_shape_grain = grain;
 }
 
 /* The textures of a new map are loaded. What is known of a texture that
@@ -1260,16 +1512,26 @@ void XGL_ShapesCount (int *examined, int *shaped)
     if (shaped) *shaped = xgl_shape_found;
 }
 
-/* A texture's record with its own division up to date, examining it if it
- * has not been or has been loaded again since; NULL for one that is no
+/* A texture that is to be examined: its record, its texels, and the
+ * division when that has been made. */
+typedef struct {
+    xgl_shape_entry_t *entry;
+    const byte *texels;
+    int width, height;
+    xgl_shape_tree_t *tree;
+} xgl_shape_work_t;
+
+/* A texture's record, up to date but for its own division if it has not
+ * been examined, or has been loaded again since: `work` then says what is
+ * to be examined, and has no record otherwise. NULL for one that is no
  * texture. */
-static xgl_shape_entry_t *XGL_ShapeEntry (texture_t *texture)
+static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, xgl_shape_work_t *work)
 {
     xgl_shape_entry_t *entry;
-    xgl_shape_tree_t *tree;
     const byte *texels;
     unsigned int revision;
     int id, width, height;
+    memset(work, 0, sizeof(*work));
     if (!texture) return NULL;
     id = texture->gl_texturenum;
     if (id <= 0 || id > XGL_SHAPE_TEXTURES) return NULL;
@@ -1288,18 +1550,31 @@ static xgl_shape_entry_t *XGL_ShapeEntry (texture_t *texture)
     if (!texels || width > XGL_SHAPE_SIDE || height > XGL_SHAPE_SIDE ||
         width < 4 * XGL_SHAPE_LEAST || height < 4 * XGL_SHAPE_LEAST) return entry;
     ++xgl_shape_examined;
-    tree = (xgl_shape_tree_t *)calloc(1, sizeof(*tree));
-    if (!tree) return entry;
-    tree->nodes = XGL_ShapeAnalyse(texels, width, height, tree->origin, &tree->count, &tree->colors);
-    if (!tree->nodes) {
-        free(tree);
-        return entry;
-    }
-    tree->width = width; tree->height = height;
-    tree->area = XGL_ShapeArea(width, height);
-    XGL_ShapeRuns(tree);
-    entry->tree = tree;
+    work->entry = entry;
+    work->texels = texels; work->width = width; work->height = height;
+    return entry;
+}
+
+/* The division made for it, if any, is the texture's from now. */
+static void XGL_ShapeEntryEnd (xgl_shape_work_t *work)
+{
+    if (!work->entry || !work->tree) return;
+    work->entry->tree = work->tree;
     ++xgl_shape_found;
+}
+
+/* A texture's record with its own division up to date, examining it if it
+ * has not been or has been loaded again since; NULL for one that is no
+ * texture. */
+static xgl_shape_entry_t *XGL_ShapeEntry (texture_t *texture)
+{
+    xgl_shape_work_t work;
+    xgl_shape_entry_t *entry;
+    entry = XGL_ShapeEntryBegin(texture, &work);
+    if (work.entry) {
+        work.tree = XGL_ShapeMakeTree(work.texels, work.width, work.height);
+        XGL_ShapeEntryEnd(&work);
+    }
     return entry;
 }
 
@@ -1359,69 +1634,282 @@ xgl_shape_tree_t *XGL_TextureShapes (texture_t *texture)
     return entry->wall;
 }
 
-const byte *XGL_ShapeColors (const xgl_shape_tree_t *tree, texture_t *texture)
+/* The textures of a map are examined together as it loads: each is put
+ * down here first, with every frame of its animation, and then all that
+ * have not been examined are, on the main thread and on the worker at once
+ * where there is one, each taking the next texture in turn. What comes of
+ * it is exactly what examining them one after another gives; a texture put
+ * down twice, or known already, costs nothing. */
+#define XGL_SHAPE_SCHEDULED 512
+static xgl_shape_work_t xgl_shape_scheduled[XGL_SHAPE_SCHEDULED];
+
+void XGL_ShapesSchedule (texture_t *texture)
+{
+    texture_t *frames[XGL_SHAPE_FRAMES];
+    xgl_shape_work_t *work;
+    int i, count;
+    if (!texture) return;
+    frames[0] = texture; count = 1;
+    if (texture->anim_total) {
+        count = XGL_ShapeSequence(texture, frames, 0);
+        if (texture->alternate_anims) count = XGL_ShapeSequence(texture->alternate_anims, frames, count);
+    }
+    for (i = 0; i < count; ++i) {
+        /* With no room to put more down they are examined when asked for. */
+        if (xgl_shape_scheduled_count == XGL_SHAPE_SCHEDULED) return;
+        work = &xgl_shape_scheduled[xgl_shape_scheduled_count];
+        XGL_ShapeEntryBegin(frames[i], work);
+        if (work->entry) ++xgl_shape_scheduled_count;
+    }
+}
+
+static void XGL_ShapeExamineOne (void *context, int index, int second)
+{
+    xgl_shape_work_t *work = (xgl_shape_work_t *)context + index;
+    work->tree = second ? XGL_ShapeMakeTreeSecond(work->texels, work->width, work->height) :
+                          XGL_ShapeMakeTree(work->texels, work->width, work->height);
+}
+
+void XGL_ShapesExamineScheduled (void)
+{
+    int i;
+    XGL_SMPShare(XGL_ShapeExamineOne, xgl_shape_scheduled, xgl_shape_scheduled_count);
+    for (i = 0; i < xgl_shape_scheduled_count; ++i) XGL_ShapeEntryEnd(&xgl_shape_scheduled[i]);
+    xgl_shape_scheduled_count = 0;
+}
+#endif /* !XGL_SHAPES_SECOND */
+
+/* Which side of a node's cut a texel lies on. */
+static int XGL_ShapeTexelSide (const xgl_shape_node_t *node, int tx, int ty)
+{
+    return node->a * (tx + .5f) + node->b * (ty + .5f) >= node->d;
+}
+
+/* What a texture laid over a division gives each of its nodes: the color
+ * its part is drawn in, as the division's own are worked out, and how the
+ * color runs across the part. A texel's part is found by going down the
+ * cuts. colors, three bytes a node, may be NULL when only the runs are
+ * wanted; shades may be NULL likewise. Returns 0 without memory.
+ *
+ * The run is the slope, in each of red, green and blue, of the plane that
+ * lies nearest the part's texels. A piece is drawn in its color at the
+ * middle of its texels, and lighter or darker from there as the plane
+ * slopes, as far as the part's first and last column and row: the color
+ * itself is still that of what mostly fills the part, see
+ * XGL_ShapeBodyColor, and not the plane's own level. */
+static int XGL_ShapeColorNodes (const xgl_shape_tree_t *tree, const byte *texels,
+                                byte *colors, xgl_shape_shade_t *shades)
+{
+    const xgl_shape_node_t *node;
+    const byte *rgb, *row;
+    unsigned int (*bins)[256][4], *bin, n;
+    double (*moment)[19], *m, *up, x, y, sx, sxx, sxy, syy, sxc, syc, determinant;
+    short *parent;
+    int width, height, tx, ty, end, limit, column, side, level, index, i, c, count, sum[3], along[3];
+    width = tree->width; height = tree->height;
+    bins = NULL; moment = NULL;
+    parent = (short *)malloc((size_t)tree->count * sizeof(*parent));
+    if (colors) bins = (unsigned int (*)[256][4])calloc((size_t)tree->count, sizeof(*bins));
+    if (shades) moment = (double (*)[19])calloc((size_t)tree->count, sizeof(*moment));
+    if (!parent || (colors && !bins) || (shades && !moment)) {
+        free(bins); free(parent); free(moment);
+        return 0;
+    }
+    parent[0] = 0;
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] >= 0) parent[node->child[0]] = parent[node->child[1]] = (short)i;
+        if (moment) { moment[i][15] = width; moment[i][17] = height; }
+    }
+    /* Row by row, in runs: the texels of the row from one cut to the next,
+     * which lie in one part that is cut no further. What they come to is
+     * added there, and afterwards to every part that part was cut out of. */
+    for (ty = 0; ty < height; ++ty) {
+        if ((ty & 15) == 15) XGL_AudioUpdate();
+        row = texels + (size_t)((ty + tree->origin[1]) % height) * width;
+        y = ty + .5;
+        for (tx = 0; tx < width; tx = end) {
+            end = width;
+            for (index = 0; (node = &tree->nodes[index])->child[0] >= 0; index = node->child[side]) {
+                side = XGL_ShapeTexelSide(node, tx, ty);
+                /* Farther along the row the texels are on this side still,
+                 * unless the cut is yet to be crossed. */
+                if (node->a == 0 || (node->a > 0) == side) continue;
+                /* About where it is crossed, and then exactly: by the
+                 * texels either side, as every texel is judged. */
+                x = ceil((node->d - node->b * (ty + .5f)) / node->a - .5f);
+                limit = x >= end ? end : (x <= tx + 1 ? tx + 1 : (int)x);
+                while (limit > tx + 1 && XGL_ShapeTexelSide(node, limit - 1, ty) != side) --limit;
+                while (limit < end && XGL_ShapeTexelSide(node, limit, ty) == side) ++limit;
+                end = limit;
+            }
+            column = (tx + tree->origin[0]) % width;
+            sum[0] = sum[1] = sum[2] = along[0] = along[1] = along[2] = 0;
+            for (i = tx; i < end; ++i) {
+                rgb = xgl_palette + 3 * row[column];
+                if (++column == width) column = 0;
+                if (bins) {
+                    level = (rgb[0] * 77 + rgb[1] * 150 + rgb[2] * 29) >> 8;
+                    bin = bins[index][level];
+                    bin[0] += rgb[0]; bin[1] += rgb[1]; bin[2] += rgb[2]; ++bin[3];
+                }
+                /* Whole numbers, and small: a row has at most
+                 * XGL_SHAPE_SIDE texels. */
+                sum[0] += rgb[0]; sum[1] += rgb[1]; sum[2] += rgb[2];
+                along[0] += rgb[0] * i; along[1] += rgb[1] * i; along[2] += rgb[2] * i;
+            }
+            if (!moment) continue;
+            /* The sums of 1, x, y, xx, xy and yy over the run, x and y at
+             * the middles of the texels, and then of each color and of it
+             * times x and times y; and the first and last column and row. */
+            count = end - tx;
+            sx = count * (tx + end) * .5;
+            sxx = ((end - 1) * (double)end * (2 * end - 1) - (tx - 1) * (double)tx * (2 * tx - 1)) / 6 +
+                  count * (tx + end - 1) * .5 + count * .25;
+            m = moment[index];
+            m[0] += count; m[1] += sx; m[2] += y * count;
+            m[3] += sxx; m[4] += sx * y; m[5] += y * y * count;
+            for (c = 0; c < 3; ++c) {
+                m[6 + 3 * c] += sum[c];
+                m[7 + 3 * c] += along[c] + .5 * sum[c];
+                m[8 + 3 * c] += sum[c] * y;
+            }
+            if (tx < m[15]) m[15] = tx;
+            if (end > m[16]) m[16] = end;
+            if (ty < m[17]) m[17] = ty;
+            if (ty + 1 > m[18]) m[18] = ty + 1;
+        }
+    }
+    /* A part is cut into parts numbered after it. */
+    for (i = tree->count - 1; i > 0; --i) {
+        if (bins)
+            for (level = 0; level < 256; ++level)
+                for (c = 0; c < 4; ++c) bins[parent[i]][level][c] += bins[i][level][c];
+        if (!moment) continue;
+        m = moment[i]; up = moment[parent[i]];
+        for (c = 0; c < 15; ++c) up[c] += m[c];
+        if (m[15] < up[15]) up[15] = m[15];
+        if (m[16] > up[16]) up[16] = m[16];
+        if (m[17] < up[17]) up[17] = m[17];
+        if (m[18] > up[18]) up[18] = m[18];
+    }
+    if (colors) {
+        for (i = 0; i < tree->count; ++i) {
+            /* A node with no texel of its own is as the part it was cut from. */
+            if (i) memcpy(colors + 3 * i, colors + 3 * parent[i], 3);
+            else colors[0] = colors[1] = colors[2] = 0;
+            n = 0;
+            for (level = 0; level < 256; ++level) n += bins[i][level][3];
+            XGL_ShapeTrimmedColor(bins[i], n, colors + 3 * i);
+        }
+    }
+    for (i = 0; shades && i < tree->count; ++i) {
+        m = moment[i];
+        memset(&shades[i], 0, sizeof(shades[i]));
+        if (!(m[0] >= XGL_SHAPE_SHADE_LEAST)) continue;
+        x = m[1] / m[0]; y = m[2] / m[0];
+        shades[i].center[0] = (float)x; shades[i].center[1] = (float)y;
+        shades[i].low[0] = (float)m[15]; shades[i].high[0] = (float)m[16];
+        shades[i].low[1] = (float)m[17]; shades[i].high[1] = (float)m[18];
+        sxx = m[3] - m[1] * x + XGL_SHAPE_SHADE_SPREAD * m[0];
+        sxy = m[4] - m[1] * y;
+        syy = m[5] - m[2] * y + XGL_SHAPE_SHADE_SPREAD * m[0];
+        determinant = sxx * syy - sxy * sxy;
+        if (!(determinant > 0)) continue;
+        for (c = 0; c < 3; ++c) {
+            sxc = m[7 + 3 * c] - m[6 + 3 * c] * x;
+            syc = m[8 + 3 * c] - m[6 + 3 * c] * y;
+            shades[i].along[c] = (float)((sxc * syy - syc * sxy) / determinant);
+            shades[i].down[c] = (float)((syc * sxx - sxc * sxy) / determinant);
+        }
+    }
+    free(bins); free(parent); free(moment);
+    return 1;
+}
+
+/* The whole examination of one texture: its division, where the steps of
+ * detail may end among the cuts, and how each part's color runs. Nothing
+ * of it is kept anywhere but in what is returned. */
+XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height)
+{
+    xgl_shape_tree_t *tree;
+    byte parted[XGL_SHAPE_PIECES];
+    tree = (xgl_shape_tree_t *)calloc(1, sizeof(*tree));
+    if (!tree) return NULL;
+    tree->nodes = XGL_ShapeAnalyse(texels, width, height, tree->origin, &tree->count, &tree->colors, parted);
+    if (!tree->nodes) {
+        free(tree);
+        return NULL;
+    }
+    tree->width = width; tree->height = height;
+    tree->area = XGL_ShapeArea(width, height);
+    XGL_ShapeRuns(tree, parted);
+    /* How each piece's color runs across it. Without memory for that the
+     * pieces are each of one color. */
+    tree->shades = (xgl_shape_shade_t *)malloc((size_t)tree->count * sizeof(*tree->shades));
+    if (tree->shades && !XGL_ShapeColorNodes(tree, texels, NULL, tree->shades)) {
+        free(tree->shades);
+        tree->shades = NULL;
+    }
+    return tree;
+}
+
+#ifndef XGL_SHAPES_SECOND
+/* A texture's record for a division, with the texture's colors over that
+ * division worked out if they can be: NULL where the texture does not fit
+ * the division. own says whether the division was made from this texture
+ * itself, whose colors and runs are then the division's. */
+static xgl_shape_entry_t *XGL_ShapeColored (const xgl_shape_tree_t *tree, texture_t *texture, int *own)
 {
     xgl_shape_entry_t *entry;
-    const xgl_shape_node_t *node;
-    const byte *texels, *rgb;
-    unsigned int (*bins)[256][4], *bin, n;
-    short *parent;
+    const byte *texels;
     byte *colors;
+    xgl_shape_shade_t *shades;
     unsigned int revision;
-    int id, width, height, x, y, sx, sy, level, index, i;
+    int id, width, height;
     if (!tree || !texture || !xgl_shape_entries) return NULL;
     id = texture->gl_texturenum;
     if (id <= 0 || id > XGL_SHAPE_TEXTURES) return NULL;
     revision = XGL_TextureRevision(id);
     if (!revision) return NULL;
     entry = &xgl_shape_entries[id - 1];
-    if (entry->tree == tree && entry->revision == revision) return tree->colors;
+    *own = entry->tree == tree && entry->revision == revision;
+    if (*own) return entry;
     if (entry->colors && entry->colors_tree == tree && entry->colors_revision == revision)
-        return entry->colors;
-    /* Another texture laid over the division: each node's texels are found
-     * by going down the cuts, and colored as the division's own are. */
+        return entry;
+    /* Another texture laid over the division. */
     texels = XGL_TextureTexels(id, &width, &height);
     if (!texels || width != tree->width || height != tree->height) return NULL;
     colors = (byte *)malloc((size_t)tree->count * 3);
-    bins = (unsigned int (*)[256][4])calloc((size_t)tree->count, sizeof(*bins));
-    parent = (short *)malloc((size_t)tree->count * sizeof(*parent));
-    if (!colors || !bins || !parent) {
-        free(colors); free(bins); free(parent);
+    shades = (xgl_shape_shade_t *)malloc((size_t)tree->count * sizeof(*shades));
+    if (!colors || !XGL_ShapeColorNodes(tree, texels, colors, shades)) {
+        free(colors); free(shades);
         return NULL;
     }
-    for (y = 0; y < height; ++y) {
-        if ((y & 15) == 15) XGL_AudioUpdate();
-        sy = (y + tree->origin[1]) % height;
-        for (x = 0; x < width; ++x) {
-            sx = (x + tree->origin[0]) % width;
-            rgb = xgl_palette + 3 * texels[sy * width + sx];
-            level = (rgb[0] * 77 + rgb[1] * 150 + rgb[2] * 29) >> 8;
-            for (index = 0;;) {
-                bin = bins[index][level];
-                bin[0] += rgb[0]; bin[1] += rgb[1]; bin[2] += rgb[2]; ++bin[3];
-                node = &tree->nodes[index];
-                if (node->child[0] < 0) break;
-                index = node->child[node->a * (x + .5f) + node->b * (y + .5f) >= node->d];
-            }
-        }
-    }
-    parent[0] = 0;
-    for (i = 0; i < tree->count; ++i) {
-        node = &tree->nodes[i];
-        if (node->child[0] >= 0) parent[node->child[0]] = parent[node->child[1]] = (short)i;
-        /* A node with no texel of its own is as the part it was cut from. */
-        if (i) memcpy(colors + 3 * i, colors + 3 * parent[i], 3);
-        else colors[0] = colors[1] = colors[2] = 0;
-        n = 0;
-        for (level = 0; level < 256; ++level) n += bins[i][level][3];
-        XGL_ShapeTrimmedColor(bins[i], n, colors + 3 * i);
-    }
-    free(bins); free(parent);
-    free(entry->colors);
+    free(entry->colors); free(entry->shades);
     entry->colors = colors;
+    entry->shades = shades;
     entry->colors_tree = tree;
     entry->colors_revision = revision;
-    return colors;
+    return entry;
+}
+
+const byte *XGL_ShapeColors (const xgl_shape_tree_t *tree, texture_t *texture)
+{
+    xgl_shape_entry_t *entry;
+    int own;
+    entry = XGL_ShapeColored(tree, texture, &own);
+    if (!entry) return NULL;
+    return own ? tree->colors : entry->colors;
+}
+
+const xgl_shape_shade_t *XGL_ShapeShades (const xgl_shape_tree_t *tree, texture_t *texture)
+{
+    xgl_shape_entry_t *entry;
+    int own;
+    entry = XGL_ShapeColored(tree, texture, &own);
+    if (!entry) return NULL;
+    return own ? tree->shades : entry->shades;
 }
 
 /* ---- A face cut along a division ----------------------------------------
@@ -1957,5 +2445,12 @@ int XGL_ShapePiece (int index, xgl_shape_piece_t *piece)
     piece->width = longer > 0 ? XGL_CutArea(item->first, item->count) / longer : 1;
     if (piece->width < 1) piece->width = 1;
     piece->node = item->node;
+    piece->across = 0;
+    for (i = 0; i < 2; ++i) {
+        piece->begin[i] = (float)tree->origin[i];
+        if (item->free_axis[i]) piece->across |= 1 << i;
+        else piece->begin[i] += item->base[i];
+    }
     return 1;
 }
+#endif /* !XGL_SHAPES_SECOND */

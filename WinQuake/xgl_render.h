@@ -143,7 +143,7 @@ const byte *XGL_TextureTexels(int id, int *width, int *height);
  * repeat of the texture, and every node that is not a leaf has one straight
  * cut and a child either side of it. Nodes are in the order their cuts were
  * found, most telling first, so the first n - 1 cuts give n pieces. */
-#define XGL_SHAPE_PIECES 48
+#define XGL_SHAPE_PIECES 96
 #define XGL_SHAPE_AXIS 3      /* flags & this: 0 a cut at s = d, 1 at t = d, 2 tilted */
 #define XGL_SHAPE_PAIRED 4    /* this cut and child[1]'s take out a thin band: both or neither */
 #define XGL_SHAPE_SECOND 8    /* the other cut of such a pair */
@@ -166,6 +166,13 @@ typedef struct {
  * texels square has as much to show as one of 64, in a quarter of the
  * texels. This is the side of the square a small one is taken up to. */
 #define XGL_SHAPE_FULL 64
+/* How the color of a node's part runs across it: for each of red, green and
+ * blue, the levels it gains in a texel along s and in a texel along t. The
+ * part has its color at `center`, in texels from the tree's origin, and
+ * lies between `low` and `high` each way. */
+typedef struct {
+    float along[3], down[3], center[2], low[2], high[2];
+} xgl_shape_shade_t;
 typedef struct {
     int width, height;
     /* The texels a repeat counts as: its own, or those of a square of
@@ -180,18 +187,22 @@ typedef struct {
     /* What each node's part of the texture is drawn in when it is a piece:
      * three bytes for each node. */
     byte *colors;
+    /* And how that color runs across the part; NULL where there was no
+     * memory for it, and the pieces are each of one color. */
+    xgl_shape_shade_t *shades;
     /* How many of the cuts, first found first, a step of detail makes that
      * pays for a number of pieces: cuts[n] for n pieces. Not always n - 1.
-     * Like details, the bars of one light, are found one after another and
-     * are worth about the same, and a step that stopped among them would
-     * show some of them and not the rest; it stops before them all or
-     * after them all, whichever is nearer what it pays for. */
+     * Matched pieces, the bars of one light, are cut out one after another,
+     * and a step that stopped among them would show some of them and not
+     * the rest; it stops before them all or after them all, whichever is
+     * nearer what it pays for. */
     byte cuts[XGL_SHAPE_PIECES + 1];
     /* Not the division's own: what the code that cuts walls along it has
-     * worked out about its steps of detail, kept here to be found again.
-     * steps_key is zero when the division is made. */
-    int steps_key;
-    byte steps[XGL_SHAPE_STEPS];
+     * worked out about its steps of detail, kept here to be found again,
+     * for each of the two kinds of thing it cuts. steps_key is zero when
+     * the division is made. */
+    int steps_key[2];
+    byte steps[2][XGL_SHAPE_STEPS];
 } xgl_shape_tree_t;
 /* The division that walls of a texture are cut along, worked out the first
  * time it is asked for; NULL for a texture with no shapes worth following.
@@ -203,8 +214,41 @@ xgl_shape_tree_t *XGL_TextureShapes(texture_t *texture);
  * size laid over it, as the other frames of an animated texture are. NULL
  * when the texture does not fit the division or there is no memory. */
 const byte *XGL_ShapeColors(const xgl_shape_tree_t *tree, texture_t *texture);
+/* How each of those colors runs across its node's part, for the same
+ * texture; NULL when there are no colors or there was no memory. */
+const xgl_shape_shade_t *XGL_ShapeShades(const xgl_shape_tree_t *tree, texture_t *texture);
+/* xgl_rmain.c: whether the commands of startup, the saved configuration and
+ * the command line among them, have all run. */
+int XGL_StartupDone(void);
+/* Say once, in one line, which saved settings are not at their defaults
+ * and were not given on the command line. */
+void XGL_NoteSavedSettings(void);
+/* xgl_world.c: have the worker build no more meshes, and wait until it is
+ * building none. Whatever is about to change or free something a mesh is
+ * built from calls this first: the map, a texture's texels or its reduced
+ * images, the division of a texture. Main thread only; costs nothing when
+ * the worker has none to build. */
+void XGL_WorldBuildsStop(void);
+/* xgl_texture.c: make a material's reduced images now, if they are to be
+ * had and have not been made, so that sampling it afterward changes
+ * nothing of it. */
+void XGL_TexturePrepare(int id);
+/* Put a texture down to be examined, with the frames of its animation, and
+ * then examine all that were put down and are not known yet: on the main
+ * thread and the worker together where there is a worker. For a map as it
+ * loads; XGL_TextureShapes examines one that was not foreseen. Nothing else
+ * may be asked of the divisions between the two. */
+void XGL_ShapesSchedule(texture_t *texture);
+void XGL_ShapesExamineScheduled(void);
 /* Forget every division. */
 void XGL_ShapesClear(void);
+/* How textures with grain are judged from now on: `grain` above zero is the
+ * share of a smooth mesh's error that the pieces of such a texture may
+ * leave, the grain left out of both, for it to have shapes; at zero, and
+ * to begin with, no texture is judged that way. Kept to .95 at most. When
+ * it changes, every division is forgotten: which textures have shapes was
+ * settled under the other judgement. */
+void XGL_ShapesJudge(float grain);
 /* A new map's textures are loaded: forget the divisions of those that have
  * gone or changed, and keep the rest. */
 void XGL_ShapesSweep(void);
@@ -245,6 +289,13 @@ typedef struct {
     int count, center;
     /* The node of the division it is: its color is that node's. */
     int node;
+    /* Where the repeat of the texture that the piece lies in begins, in
+     * texture coordinates: a corner less this is where the corner is in the
+     * division. across: bit 0 set for a piece that runs across every
+     * repeat along s, bit 1 along t; its color cannot run along that way,
+     * and `begin` is then where any repeat begins. */
+    float begin[2];
+    int across;
 } xgl_shape_piece_t;
 /* Returns 0 when there is no such piece. */
 int XGL_ShapePiece(int index, xgl_shape_piece_t *piece);
@@ -274,6 +325,17 @@ int XGL_BrushEntityLights(entity_t *entity);
 void XGL_DrawWater(void);
 void XGL_AliasPrepareFrame(void);
 void XGL_AliasFinishFrame(void);
+/* When a map and its models have loaded: the colors that fit each model's
+ * skin best are worked out here, so that no frame waits for them. */
+void XGL_AliasNewMap(void);
+/* xgl_aliasfit.c: three palette indices for each triangle a model's
+ * commands come to at a depth of subdivision, in drawing order: the corner
+ * colors whose run between the corners is nearest the skin. Returns 0,
+ * having written nothing, if none can be made. */
+int XGL_AliasFit(const int *commands, int vertices, int depth,
+                 const byte *texels, int width, int height,
+                 const byte *translation, const byte *palette,
+                 byte *indices, int faces);
 /* Entity drawing is split by native state so that R_RenderView can order
  * the frame with as few lit/unlit changes as possible. */
 void XGL_DrawBrushEntities(int lit);

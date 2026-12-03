@@ -72,6 +72,18 @@ static struct {
 
 int XGL_SMPActive(void) { return smp_active; }
 
+/* Shared work is done here in turn: as the main thread's, or as the
+ * worker's where the test says so. */
+static int share_calls, share_second;
+void XGL_SMPShare(void (*function)(void *context, int index, int second), void *context, int count)
+{
+    int i;
+    for (i = 0; i < count; ++i) {
+        ++share_calls;
+        function(context, i, share_second);
+    }
+}
+
 int XGL_SMPSubmit(void (*run)(void *), void *arg)
 {
     assert(!worker_running && run);
@@ -323,6 +335,68 @@ qboolean XGL_SampleTextureIndex(int material, float s, float t, int *result)
     return true;
 }
 
+/* A skin's texels, for fitting a model's colors to: none of a skin with
+ * holes. */
+/* The skins whose texels were handed out and have not had a fit made of
+ * them yet, oldest first: a map's fits are asked for together and then
+ * made together, in the same order. */
+#define TEXEL_QUEUE 1024
+static int texel_calls, texel_queue[TEXEL_QUEUE], texel_asked, texel_fitted;
+const byte *XGL_TextureTexels(int material, int *width, int *height)
+{
+    ++texel_calls;
+    if (material <= 0 || !material_revision || coverage_mode) return NULL;
+    texel_queue[texel_asked++ % TEXEL_QUEUE] = material;
+    *width = *height = 16;
+    return material_pixels;
+}
+
+/* Stands in for xgl_aliasfit.c, which has tests of its own: every corner
+ * is given an index that tells its depth, its triangle and which corner of
+ * that it is, and none that the fixture's texels have under a vertex. */
+#define FIT_LOG 600
+static int fit_calls, fit_fail, fit_vertices;
+static struct { int material, depth, faces, translated; } fit_log[FIT_LOG];
+static byte fit_translation[256];
+static const byte *fit_other_storage;
+static int fit_index(int depth, int face, int corner)
+{
+    return 130 + depth * 40 + (face % 8) * 3 + corner;
+}
+int XGL_AliasFit(const int *commands, int vertices, int depth,
+                 const byte *texels, int width, int height,
+                 const byte *translation, const byte *palette, byte *indices, int faces)
+{
+    int i;
+    assert(commands && texels == material_pixels && width == 16 && height == 16);
+    assert(palette == xgl_palette && indices && vertices == fit_vertices);
+    assert(depth >= 0 && depth <= 2 && faces > 0);
+    /* While a map loads, sound is serviced as the fits are made, and may
+     * move a model: by then the commands must be a copy of the model's. */
+    if (!audio_lock_depth) {
+        assert((const byte *)commands < alias_storage.bytes ||
+               (const byte *)commands >= alias_storage.bytes + sizeof(alias_storage.bytes));
+        assert(!fit_other_storage || (const byte *)commands < fit_other_storage ||
+               (const byte *)commands >= fit_other_storage + sizeof(alias_storage.bytes));
+    }
+    if (fit_calls < FIT_LOG) {
+        assert(texel_fitted < texel_asked);
+        fit_log[fit_calls].material = texel_queue[texel_fitted % TEXEL_QUEUE];
+        fit_log[fit_calls].depth = depth;
+        fit_log[fit_calls].faces = faces;
+        fit_log[fit_calls].translated = translation != NULL;
+    }
+    ++texel_fitted;
+    if (translation) memcpy(fit_translation, translation, 256);
+    ++fit_calls;
+    if (fit_fail) return 0;
+    for (i = 0; i < faces * 3; ++i) indices[i] = (byte)fit_index(depth, i / 3, i % 3);
+    return 1;
+}
+double Sys_FloatTime(void) { return 0; }
+static int console_lines;
+void Con_Printf(char *format, ...) { (void)format; ++console_lines; }
+
 void XGL_DrawNativeTriangles(const xgl_native_vertex_t *vertices, int count,
                              int lit, float opacity, int zwrite)
 {
@@ -403,6 +477,15 @@ static void reset_test(void)
     r_fullbright.value = chase_active.value = 0;
     r_drawentities.value = r_drawviewmodel.value = 1;
     xgl_alias_subdivide.value = 0;
+    xgl_weapon_subdivide.value = 0;
+    /* A flame is divided as any model is, except in the test of that. */
+    xgl_flame_subdivide.value = 2;
+    /* Corners have the texels under them except in the test of fitting. */
+    xgl_alias_fit.value = 0;
+    texel_calls = texel_asked = texel_fitted = fit_calls = fit_fail = console_lines = 0;
+    share_calls = share_second = 0;
+    fit_vertices = 3;
+    fit_other_storage = NULL;
     xgl_sprite_cells.value = 2;
     xgl_entity_triangles.value = 2048;
     xgl_playercolors.value = 1;
@@ -672,6 +755,402 @@ static void test_view_weapon_scope(void)
     assert(!captured_count);
     assert(profile_draw_calls[XGL_PROFILE_DRAW_WEAPON_DRAW] == 2);
     assert(!profile_draw_active);
+}
+
+/* The view weapon is subdivided as its own setting says and no otherwise:
+ * not by the other models' setting, not for want of their allowance, and
+ * without taking any of it. */
+static void test_weapon_subdivision(void)
+{
+    aliashdr_t *header;
+    int pass;
+    reset_test();
+    header = make_alias(3);
+    header->frames[0].numposes = 1;
+    cl.viewent = cl_entities[1];
+    cl.viewent.colormap = vid.colormap;
+    cl.stats[STAT_HEALTH] = 100;
+    /* The other models are divided twice, with allowance to spare: the
+     * weapon keeps its one triangle, first drawn and from its caches. */
+    xgl_alias_subdivide.value = 2;
+    xgl_entity_triangles.value = 2048;
+    for (pass = 0; pass < 2; ++pass) {
+        captured_count = 0;
+        XGL_DrawViewModel();
+        assert(captured_count == 3 && !xgl_entity_extra_used);
+    }
+    /* Asked for, it is divided with no allowance at all, and whatever the
+     * other models' setting. */
+    xgl_alias_subdivide.value = 0;
+    xgl_entity_triangles.value = 0;
+    xgl_weapon_subdivide.value = 1;
+    for (pass = 0; pass < 2; ++pass) {
+        captured_count = 0;
+        XGL_DrawViewModel();
+        assert(captured_count == 12 && !xgl_entity_extra_used);
+    }
+    xgl_weapon_subdivide.value = 2;
+    captured_count = 0;
+    XGL_DrawViewModel();
+    assert(captured_count == 48);
+    xgl_weapon_subdivide.value = 7; /* No deeper than twice. */
+    captured_count = 0;
+    XGL_DrawViewModel();
+    assert(captured_count == 48);
+    /* With allowance for just one model divided once, a model in view has
+     * it, and the weapon drawn after it is divided all the same. */
+    xgl_weapon_subdivide.value = 1;
+    xgl_alias_subdivide.value = 1;
+    xgl_entity_triangles.value = 3;
+    cl_entities[1].origin[1] = 40;
+    cl_visedicts[0] = &cl_entities[1];
+    cl_numvisedicts = 1;
+    captured_count = 0;
+    draw_entities();
+    assert(captured_count == 12 && xgl_entity_extra_used == 3);
+    captured_count = 0;
+    XGL_DrawViewModel();
+    assert(captured_count == 12 && xgl_entity_extra_used == 3);
+    cl_numvisedicts = 0;
+    XGL_EntitiesShutdown();
+}
+
+/* The map's list of models: the fixture among models of other kinds, and
+ * perhaps one more like it. */
+static void fit_models(model_t *second)
+{
+    static model_t brush, sprite;
+    memset(&brush, 0, sizeof(brush));
+    memset(&sprite, 0, sizeof(sprite));
+    brush.type = mod_brush;
+    sprite.type = mod_sprite;
+    memset(cl.model_precache, 0, sizeof(cl.model_precache));
+    cl.model_precache[1] = &brush;
+    cl.model_precache[2] = &alias_model;
+    cl.model_precache[3] = &sprite;
+    cl.model_precache[4] = second;
+}
+
+/* The fixture's skins all the one material. */
+static void fit_material(aliashdr_t *header, int material)
+{
+    int i;
+    for (i = 0; i < 4; ++i) header->gl_texturenum[0][i] = material;
+}
+
+/* What was last drawn: `faces` triangles with the fit's colors for that
+ * depth, each corner its own. */
+static void fit_drawn(int depth, int faces)
+{
+    int face, corner;
+    assert(captured_count == faces * 3);
+    for (face = 0; face < faces; ++face)
+        for (corner = 0; corner < 3; ++corner)
+            assert(fabs(captured[face * 3 + corner].color[2] -
+                        fit_index(depth, face, corner) / 255.0f) < .0001);
+}
+
+static void fit_draw(void)
+{
+    captured_count = 0;
+    XGL_DrawAlias(&cl_entities[1]);
+}
+
+/* Whether a fit of this skin at this depth is being kept. */
+static int fit_kept(int material, int depth)
+{
+    int i;
+    for (i = 0; i < xgl_alias_fit_count; ++i)
+        if (xgl_alias_fits[i].material == material && xgl_alias_fits[i].depth == depth) return 1;
+    return 0;
+}
+
+static void test_alias_fit(void)
+{
+    static union { double alignment; byte bytes[sizeof(alias_storage)]; } other;
+    model_t second;
+    aliashdr_t *header, *more;
+    int i, j, pass, commands[8];
+    reset_test();
+    header = make_alias(3);
+    header->frames[0].numposes = 1;
+    fit_material(header, 10);
+    cl_entities[1].colormap = vid.colormap; /* no player's colors */
+    fit_models(NULL);
+
+    /* Switched off, nothing is fitted when a map loads or a model is
+     * drawn: corners have the texels under them. */
+    XGL_AliasNewMap();
+    assert(!fit_calls && !texel_calls && !console_lines && !audio_locks);
+    fit_draw();
+    assert(!fit_calls && sample_calls == 3 && captured_count == 3);
+    assert(fabs(captured[0].color[2] - TOP_RANGE / 255.0f) < .0001);
+    XGL_EntitiesShutdown();
+
+    /* Switched on, a map's loading fits each of its models at each depth
+     * the settings allow it, and says so once. The model's block is read
+     * with sound held off, and the fits made from a copy with it let go. */
+    xgl_alias_fit.value = 1;
+    xgl_alias_subdivide.value = 1;
+    evict_on_audio_lock = &alias_model;
+    audio_locks = audio_unlocks = 0;
+    XGL_AliasNewMap();
+    assert(!evict_on_audio_lock && !evicted_data);
+    assert(fit_calls == 2 && console_lines == 1 && xgl_alias_fit_count == 2);
+    assert(audio_locks == 1 && audio_unlocks == 1);
+    assert(fit_log[0].material == 10 && fit_log[0].depth == 0 && fit_log[0].faces == 1);
+    assert(fit_log[1].material == 10 && fit_log[1].depth == 1 && fit_log[1].faces == 4);
+    assert(!fit_log[0].translated && !fit_log[1].translated);
+    /* They are made as work that a second processor may share: each is put
+     * down first, after the texels of its skin are had, and all are made
+     * together. Whichever thread makes one, it is the same fit. */
+    assert(share_calls == 2 && texel_calls == 2 && texel_asked == 2 && texel_fitted == 2);
+    XGL_EntitiesShutdown();
+    fit_calls = share_calls = 0;
+    share_second = 1;
+    XGL_AliasNewMap();
+    share_second = 0;
+    assert(fit_calls == 2 && share_calls == 2 && xgl_alias_fit_count == 2);
+    assert(fit_log[0].depth == 0 && fit_log[1].depth == 1);
+    /* Loaded again, the map finds them made: nothing is put down. */
+    XGL_AliasNewMap();
+    assert(fit_calls == 2 && share_calls == 2 && xgl_alias_fit_count == 2);
+
+    /* A model then drawn has those colors, corner for corner, with no
+     * texel read and nothing fitted: when its colors are first kept, and
+     * from then on. */
+    fit_calls = sample_calls = 0;
+    for (pass = 0; pass < 2; ++pass) {
+        xgl_alias_subdivide.value = 0;
+        fit_draw();
+        fit_drawn(0, 1);
+        xgl_alias_subdivide.value = 1;
+        fit_draw();
+        fit_drawn(1, 4);
+    }
+    assert(!fit_calls && !sample_calls);
+    /* A worker preparing the model has them too. */
+    for (i = 0; i < 256; ++i) gamma_output[i] = i / 255.0f;
+    cl_visedicts[0] = &cl_entities[1];
+    cl_numvisedicts = 1;
+    smp_active = 1;
+    captured_count = 0;
+    XGL_AliasPrepareFrame();
+    assert(pending_jobs == 1);
+    draw_entities();
+    XGL_AliasFinishFrame();
+    fit_drawn(1, 4);
+    smp_active = 0;
+    cl_numvisedicts = 0;
+    assert(!fit_calls && !sample_calls);
+
+    /* A depth the settings did not allow for when the map loaded is fitted
+     * when first drawn, once. */
+    xgl_alias_subdivide.value = 2;
+    fit_draw();
+    assert(fit_calls == 1 && fit_log[0].depth == 2 && fit_log[0].faces == 16);
+    fit_drawn(2, 16);
+    fit_draw();
+    fit_drawn(2, 16);
+    assert(fit_calls == 1 && !sample_calls);
+
+    /* The few kept sets of colors come and go; the fits stay. A model
+     * whose colors were dropped has them back with nothing fitted anew. */
+    xgl_alias_subdivide.value = 0;
+    for (i = 0; i < XGL_ALIAS_CACHE_SLOTS + 2; ++i) {
+        fit_material(header, 100 + i);
+        fit_draw();
+        fit_drawn(0, 1);
+    }
+    assert(fit_calls == 1 + XGL_ALIAS_CACHE_SLOTS + 2);
+    fit_calls = 0;
+    fit_material(header, 10);
+    fit_draw();
+    fit_drawn(0, 1);
+    assert(!fit_calls && !sample_calls);
+    assert(xgl_alias_fit_count == 3 + XGL_ALIAS_CACHE_SLOTS + 2);
+
+    /* The next map has the same model with the same skin: nothing is made
+     * and nothing said. Fits of skins since loaded anew are of no use and
+     * go; the model's is made again. */
+    console_lines = 0;
+    XGL_AliasNewMap();
+    assert(!fit_calls && !console_lines);
+    assert(xgl_alias_fit_count == 3 + XGL_ALIAS_CACHE_SLOTS + 2);
+    ++material_revision;
+    XGL_AliasNewMap();
+    assert(fit_calls == 1 && console_lines == 1 && xgl_alias_fit_count == 1);
+    assert(fit_log[0].material == 10 && fit_log[0].depth == 0 && fit_log[0].faces == 1);
+
+    /* A weapon in hand is fitted at its own depth alone; another model at
+     * every depth that the triangle allowance could give it. */
+    strcpy(alias_model.name, "progs/v_shot.mdl");
+    xgl_weapon_subdivide.value = 2;
+    xgl_alias_subdivide.value = 1;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 1 && fit_log[0].depth == 2 && fit_log[0].faces == 16);
+    strcpy(alias_model.name, "progs/player.mdl");
+    xgl_weapon_subdivide.value = 0;
+    xgl_alias_subdivide.value = 2;
+    xgl_entity_triangles.value = 3; /* its one triangle divided once, not twice */
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 2 && fit_log[0].depth == 0 && fit_log[1].depth == 1);
+    xgl_entity_triangles.value = 2;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 1 && fit_log[0].depth == 0);
+    /* A flame is fitted only as deep as its own setting lets it be
+     * divided, and never deeper than the other models' setting. */
+    strcpy(alias_model.name, "progs/flame.mdl");
+    xgl_entity_triangles.value = 2048;
+    xgl_flame_subdivide.value = 0;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 1 && fit_log[0].depth == 0);
+    xgl_flame_subdivide.value = 1;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 2 && fit_log[0].depth == 0 && fit_log[1].depth == 1);
+    xgl_flame_subdivide.value = 2;
+    xgl_alias_subdivide.value = 1;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 2 && fit_log[1].depth == 1);
+    strcpy(alias_model.name, "progs/player.mdl");
+    xgl_alias_subdivide.value = 2;
+    xgl_entity_triangles.value = 2;
+
+    /* Every skin of a model, and every frame of a skin that has several. */
+    xgl_alias_subdivide.value = 0;
+    header->numskins = 2;
+    header->gl_texturenum[1][0] = header->gl_texturenum[1][2] = 20;
+    header->gl_texturenum[1][1] = header->gl_texturenum[1][3] = 21;
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 3 && fit_log[0].material == 10 && fit_log[1].material == 20 &&
+           fit_log[2].material == 21);
+    header->numskins = 1;
+
+    /* Where no fit can be made, that is kept too: it is not tried again,
+     * and the corners have the texels under them. */
+    fit_fail = 1;
+    ++material_revision; fit_calls = console_lines = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == 1 && !console_lines);
+    fit_draw();
+    fit_draw();
+    assert(fit_calls == 1 && sample_calls == 3 && captured_count == 3);
+    assert(fabs(captured[0].color[2] - TOP_RANGE / 255.0f) < .0001);
+    fit_fail = 0;
+    /* A skin with holes has no fit and none is attempted. */
+    coverage_mode = 2;
+    ++material_revision; fit_calls = sample_calls = 0;
+    XGL_AliasNewMap();
+    fit_draw();
+    assert(!fit_calls && sample_calls);
+    coverage_mode = 0;
+
+    /* The setting may change while colors of both kinds are kept: each
+     * draw has the kind then asked for, and neither is made twice. */
+    ++material_revision; fit_calls = 0;
+    XGL_AliasNewMap();
+    fit_draw();
+    fit_drawn(0, 1);
+    xgl_alias_fit.value = 0;
+    sample_calls = 0;
+    fit_draw();
+    assert(sample_calls == 3 && fabs(captured[0].color[2] - TOP_RANGE / 255.0f) < .0001);
+    xgl_alias_fit.value = 1;
+    sample_calls = 0;
+    fit_draw();
+    fit_drawn(0, 1);
+    xgl_alias_fit.value = 0;
+    fit_draw();
+    assert(!sample_calls && fabs(captured[0].color[2] - TOP_RANGE / 255.0f) < .0001);
+    xgl_alias_fit.value = 1;
+    assert(fit_calls == 1);
+
+    /* A player's colors are part of what is fitted, and are not foreseen
+     * when the map loads: each set is fitted when first drawn, and kept. */
+    cl_entities[1].colormap = player_colormap;
+    scores[0].colors = 0x21;
+    fit_calls = 0;
+    fit_draw();
+    fit_drawn(0, 1);
+    assert(fit_calls == 1 && fit_log[0].translated);
+    assert(!memcmp(fit_translation, xgl_player_translation[0], 256));
+    fit_draw();
+    assert(fit_calls == 1);
+    scores[0].colors = 0x41;
+    fit_draw();
+    fit_drawn(0, 1);
+    assert(fit_calls == 2 && !memcmp(fit_translation, xgl_player_translation[0], 256));
+    scores[0].colors = 0x21;
+    fit_draw();
+    fit_draw();
+    assert(fit_calls == 2 && !sample_calls);
+    cl_entities[1].colormap = vid.colormap;
+    XGL_EntitiesShutdown();
+    assert(!xgl_alias_fit_count && !xgl_alias_fit_bytes);
+
+    /* There is room for so many fits and no more. While a map's are being
+     * made, none of them gives way to another: a model too many has none
+     * made, and is fitted when drawn, when the least lately used goes. */
+    header->numskins = MAX_SKINS;
+    for (i = 0; i < MAX_SKINS; ++i)
+        for (j = 0; j < 4; ++j) header->gl_texturenum[i][j] = 300 + i * 4 + j;
+    memcpy(other.bytes, alias_storage.bytes, sizeof(other.bytes));
+    more = (aliashdr_t *)other.bytes;
+    for (i = 0; i < MAX_SKINS; ++i)
+        for (j = 0; j < 4; ++j) more->gl_texturenum[i][j] = 600 + i * 4 + j;
+    second = alias_model;
+    second.cache.data = more;
+    fit_other_storage = other.bytes;
+    fit_models(&second);
+    xgl_alias_subdivide.value = 1;
+    xgl_entity_triangles.value = 2048;
+    assert(MAX_SKINS * 4 * 2 == XGL_ALIAS_FIT_SLOTS);
+    fit_calls = 0;
+    XGL_AliasNewMap();
+    assert(fit_calls == XGL_ALIAS_FIT_SLOTS && xgl_alias_fit_count == XGL_ALIAS_FIT_SLOTS);
+    for (i = 0; i < fit_calls; ++i) assert(fit_log[i].material < 600);
+    /* The first made is drawn, and so is no longer the least lately used:
+     * the second made is the one that goes. */
+    xgl_alias_subdivide.value = 0;
+    fit_material(header, 300);
+    fit_draw();
+    fit_drawn(0, 1);
+    assert(fit_calls == XGL_ALIAS_FIT_SLOTS);
+    fit_material(header, 900);
+    fit_draw();
+    fit_drawn(0, 1);
+    assert(fit_calls == XGL_ALIAS_FIT_SLOTS + 1 && xgl_alias_fit_count == XGL_ALIAS_FIT_SLOTS);
+    assert(fit_kept(900, 0) && fit_kept(300, 0) && !fit_kept(301, 0) && fit_kept(302, 0));
+    fit_material(header, 301);
+    fit_draw();
+    assert(fit_calls == XGL_ALIAS_FIT_SLOTS + 2 && fit_kept(301, 0) && !fit_kept(302, 0));
+    XGL_EntitiesShutdown();
+
+    /* And for so many bytes of them, of which large models have many. */
+    memset(commands, 0, sizeof(commands));
+    fit_calls = 0;
+    for (i = 0; i < 60; ++i) {
+        assert(XGL_AliasFitted(commands, 3, 200 + i, material_revision, 2, 77, 8,
+                               MAXALIASTRIS * 16, NULL));
+        assert(xgl_alias_fit_bytes <= XGL_ALIAS_FIT_BYTES);
+    }
+    assert(fit_calls == 60 && xgl_alias_fit_count < 60 && xgl_alias_fit_count > 0);
+    /* One that could never fit is not attempted, and costs no other its
+     * place. */
+    i = xgl_alias_fit_count;
+    assert(!XGL_AliasFitted(commands, 3, 500, material_revision, 2, 77, 8,
+                            (int)(XGL_ALIAS_FIT_BYTES / 3) + 1, NULL));
+    assert(fit_calls == 60 && xgl_alias_fit_count == i);
+    XGL_EntitiesShutdown();
+    assert(!xgl_alias_fit_count && !xgl_alias_fit_bytes);
+    memset(cl.model_precache, 0, sizeof(cl.model_precache));
 }
 
 static void test_entity_profile_categories(void)
@@ -1691,7 +2170,8 @@ static void test_alias_state_order(void)
         draw_entities();
         /* Both unlit flames are drawn first, then both lit models: one
          * illumination change, not three. The detail allowance still goes
-         * to the first model in the visible list, although it now draws third. */
+         * to the nearest model, the first in the visible list, although it
+         * now draws third. */
         assert(draw_calls == 4 && captured_count == 21);
         assert(draw_log_lit[0] == 0 && draw_log_lit[1] == 0);
         assert(draw_log_lit[2] == 2 && draw_log_lit[3] == 2);
@@ -1734,6 +2214,236 @@ static void test_alias_state_order(void)
         XGL_AliasFinishFrame();
     }
     smp_active = take_jobs = 0;
+    cl_numvisedicts = 0;
+    XGL_EntitiesShutdown();
+}
+
+/* The allowance for subdividing models goes to the nearest of them first,
+ * whatever their order in the visible list: in list order it was chance
+ * which of two alike was the finer. Each model here is one triangle, or
+ * two; divided once it is four times as many, three or six of them from
+ * the allowance. Models are drawn in list order as before. */
+static int allowance_base[4];
+
+/* One frame of four models with so much allowance: how many times each is
+ * divided, in list order, and what was taken of the allowance. On the
+ * serial path, and planned ahead as for a worker. */
+static void allowance_frame(float allowance, int d0, int d1, int d2, int d3, int used)
+{
+    int depth[4], i, pass, drawn, smp, vertices, serial_vertices;
+    depth[0] = d0; depth[1] = d1; depth[2] = d2; depth[3] = d3;
+    xgl_entity_triangles.value = allowance;
+    serial_vertices = 0;
+    for (smp = 0; smp < 2; ++smp) {
+        smp_active = smp;
+        captured_count = draw_calls = 0;
+        if (smp) XGL_AliasPrepareFrame();
+        draw_entities();
+        assert(xgl_entity_extra_used == used);
+        vertices = drawn = 0;
+        /* Flames are drawn before the other models, each in list order. */
+        for (pass = 0; pass < 2; ++pass)
+            for (i = 0; i < 4; ++i) {
+                if (((xgl_alias_plan[i] & XGL_ALIAS_FLAME) != 0) == pass) continue;
+                assert((xgl_alias_plan[i] & 3) == depth[i]);
+                vertices += 3 * allowance_base[i] << (2 * depth[i]);
+                if (!smp) assert(draw_log_count[drawn] == 3 * allowance_base[i] << (2 * depth[i]));
+                ++drawn;
+            }
+        assert(drawn == 4);
+        assert(captured_count == vertices);
+        if (!smp) { assert(draw_calls == 4); serial_vertices = vertices; }
+        else { assert(vertices == serial_vertices); XGL_AliasFinishFrame(); }
+    }
+    smp_active = 0;
+}
+
+static void test_alias_allowance_nearest_first(void)
+{
+    static union { double alignment; byte bytes[32768]; } large_storage;
+    static model_t large_model;
+    static const float x[4] = {300, 100, 200, 400};
+    int i;
+    reset_test();
+    /* A model of two triangles, kept aside, and then the one of one. */
+    make_alias(4);
+    memcpy(&large_storage, &alias_storage, sizeof(large_storage));
+    large_model = alias_model;
+    large_model.cache.data = large_storage.bytes;
+    strcpy(large_model.name, "progs/ogre.mdl");
+    make_alias(3);
+    strcpy(alias_model.name, "progs/soldier.mdl");
+    for (i = 2; i <= 4; ++i) cl_entities[i] = cl_entities[1];
+    for (i = 0; i < 4; ++i) {
+        cl_entities[i + 1].origin[0] = x[i];
+        cl_visedicts[i] = &cl_entities[i + 1];
+        allowance_base[i] = 1;
+    }
+    cl_numvisedicts = 4;
+    xgl_alias_subdivide.value = 1;
+    test_gamma = 1;
+    for (i = 0; i < 256; ++i) gamma_output[i] = (float)(255 - i) / 255.0f;
+    /* For one: the second in the list, which is nearest. */
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    /* For two: that one and the third, the next nearest. */
+    allowance_frame(8, 0, 1, 1, 0, 6);
+    /* For three, and for all. */
+    allowance_frame(9, 1, 1, 1, 0, 9);
+    allowance_frame(12, 1, 1, 1, 1, 12);
+    /* A model too large for what is left is passed over, and a farther one
+     * that fits has it: the nearest is now of two triangles, and five are
+     * not enough for it. With six it has them, and none is left over. */
+    cl_entities[2].model = &large_model;
+    allowance_base[1] = 2;
+    allowance_frame(5, 0, 0, 1, 0, 3);
+    allowance_frame(6, 0, 1, 0, 0, 6);
+    cl_entities[2].model = &alias_model;
+    allowance_base[1] = 1;
+    /* Equally far, the earlier in the list has it. */
+    cl_entities[1].origin[0] = 0; cl_entities[1].origin[1] = 150;
+    cl_entities[2].origin[0] = 300;
+    cl_entities[3].origin[0] = 150;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    allowance_frame(6, 1, 0, 1, 0, 6);
+    /* Nearest is nearest the viewer, wherever the viewer stands: from
+     * beside the first in the list, the order is first, fourth, third. */
+    for (i = 0; i < 4; ++i) {
+        cl_entities[i + 1].origin[0] = x[i]; cl_entities[i + 1].origin[1] = 0;
+    }
+    r_origin[0] = 320;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    allowance_frame(6, 1, 0, 0, 1, 6);
+    allowance_frame(9, 1, 0, 1, 1, 9);
+    r_origin[0] = 0;
+    /* Two about as far off do not change places as the viewer moves: the
+     * one that has the allowance keeps it until the other is half as near
+     * again. The first is at 100 and has it; the second comes from 140 to
+     * 90 and to 70, and takes it only past two thirds of 100. Then the
+     * first, at 100 against 70, does not take it back, and does at 45. */
+    cl_entities[1].origin[0] = 100; cl_entities[2].origin[0] = 140;
+    cl_entities[3].origin[0] = 400; cl_entities[4].origin[0] = 450;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    cl_entities[2].origin[0] = 90;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    cl_entities[2].origin[0] = 70;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    cl_entities[2].origin[0] = 64;
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    cl_entities[2].origin[0] = 70;
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    cl_entities[1].origin[0] = 48;
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    cl_entities[1].origin[0] = 45;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    /* A new start forgets who had it: the nearer has it at once. */
+    cl_entities[1].origin[0] = 100; cl_entities[2].origin[0] = 140;
+    allowance_frame(3, 1, 0, 0, 0, 3);
+    cl_entities[2].origin[0] = 90;
+    XGL_EntitiesShutdown();
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    /* Each of those that had it keeps it so, not the nearest alone. With
+     * enough for two, the first two have it, at 100 and 110; the third,
+     * come to 90, takes it from neither, and at 70 from the farther. */
+    XGL_EntitiesShutdown();
+    cl_entities[1].origin[0] = 100; cl_entities[2].origin[0] = 110;
+    allowance_frame(6, 1, 1, 0, 0, 6);
+    cl_entities[3].origin[0] = 90;
+    allowance_frame(6, 1, 1, 0, 0, 6);
+    cl_entities[3].origin[0] = 70;
+    allowance_frame(6, 1, 0, 1, 0, 6);
+    /* How far is reckoned every way: a model overhead, 60 along and 120
+     * up, is farther off than one 100 along. */
+    XGL_EntitiesShutdown();
+    cl_entities[1].origin[0] = 60; cl_entities[1].origin[2] = 120;
+    cl_entities[2].origin[0] = 100; cl_entities[3].origin[0] = 400;
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    cl_entities[1].origin[2] = 0;
+    cl_numvisedicts = 0;
+    XGL_EntitiesShutdown();
+}
+
+/* The flames of torches. They keep their own triangles unless their setting
+ * says otherwise, and take nothing of the allowance then; where they are
+ * divided it is after every other model in view, however near they are. */
+static void test_flame_subdivision(void)
+{
+    static union { double alignment; byte bytes[32768]; } flame_storage;
+    static model_t flames[2];
+    static const float x[4] = {100, 200, 300, 400};
+    int i;
+    reset_test();
+    make_alias(3);
+    memcpy(&flame_storage, &alias_storage, sizeof(flame_storage));
+    flames[0] = alias_model;
+    flames[0].cache.data = flame_storage.bytes;
+    flames[1] = flames[0];
+    strcpy(flames[0].name, "progs/flame.mdl");
+    strcpy(flames[1].name, "progs/flame2.mdl");
+    strcpy(alias_model.name, "progs/soldier.mdl");
+    for (i = 2; i <= 4; ++i) cl_entities[i] = cl_entities[1];
+    for (i = 0; i < 4; ++i) {
+        cl_entities[i + 1].origin[0] = x[i];
+        cl_visedicts[i] = &cl_entities[i + 1];
+        allowance_base[i] = 1;
+    }
+    cl_numvisedicts = 4;
+    /* The nearest and the third are flames, one of each kind. */
+    cl_entities[1].model = &flames[0];
+    cl_entities[3].model = &flames[1];
+    xgl_alias_subdivide.value = 1;
+    test_gamma = 1;
+    for (i = 0; i < 256; ++i) gamma_output[i] = (float)(255 - i) / 255.0f;
+    /* Not asked: neither flame is divided, though there is allowance for
+     * all four, and none of it is counted for them. They are flames to the
+     * drawing all the same. */
+    xgl_flame_subdivide.value = 0;
+    allowance_frame(12, 0, 1, 0, 1, 6);
+    assert((xgl_alias_plan[0] & XGL_ALIAS_FLAME) && (xgl_alias_plan[2] & XGL_ALIAS_FLAME));
+    assert(!(xgl_alias_plan[1] & XGL_ALIAS_FLAME) && !(xgl_alias_plan[3] & XGL_ALIAS_FLAME));
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    /* Less than nothing is nothing. */
+    xgl_flame_subdivide.value = -1;
+    allowance_frame(12, 0, 1, 0, 1, 6);
+    /* Asked: the flames come after the others. With allowance for one it
+     * is the nearer soldier, at 200, though a flame is at 100; for two,
+     * both soldiers, though the other flame is nearer than the second. */
+    xgl_flame_subdivide.value = 1;
+    XGL_EntitiesShutdown();
+    allowance_frame(3, 0, 1, 0, 0, 3);
+    allowance_frame(6, 0, 1, 0, 1, 6);
+    /* For three, the nearer flame as well; and for all. */
+    allowance_frame(9, 1, 1, 0, 1, 9);
+    assert((xgl_alias_plan[0] & XGL_ALIAS_FLAME) && (xgl_alias_plan[2] & XGL_ALIAS_FLAME));
+    allowance_frame(12, 1, 1, 1, 1, 12);
+    /* Among themselves the flames are as other models are: the one that
+     * has it keeps it until the other is half as near again. */
+    allowance_frame(9, 1, 1, 0, 1, 9);
+    cl_entities[3].origin[0] = 90;
+    allowance_frame(9, 1, 1, 0, 1, 9);
+    cl_entities[3].origin[0] = 60;
+    allowance_frame(9, 0, 1, 1, 1, 9);
+    /* But a flame that has it does not keep it from a soldier: with
+     * allowance for two again, the soldiers have it, at 200 and 400. */
+    allowance_frame(6, 0, 1, 0, 1, 6);
+    /* How deep: no deeper than its own setting, nor than the other
+     * models'. Within 192 units a model may be divided twice: a soldier at
+     * 150 is, for 15 more triangles, and the flame at 100 once, for 3. */
+    XGL_EntitiesShutdown();
+    cl_entities[3].origin[0] = 300;
+    cl_entities[2].origin[0] = 150;
+    xgl_alias_subdivide.value = 2;
+    xgl_flame_subdivide.value = 1;
+    allowance_frame(2048, 1, 2, 1, 1, 3 + 15 + 3 + 3);
+    xgl_flame_subdivide.value = 2;
+    allowance_frame(2048, 2, 2, 1, 1, 15 + 15 + 3 + 3);
+    /* More than can be asked is two. */
+    xgl_flame_subdivide.value = 9;
+    allowance_frame(2048, 2, 2, 1, 1, 15 + 15 + 3 + 3);
+    xgl_alias_subdivide.value = 1;
+    allowance_frame(2048, 1, 1, 1, 1, 12);
+    /* With the other models not divided, neither are flames. */
+    xgl_alias_subdivide.value = 0;
+    allowance_frame(2048, 0, 0, 0, 0, 0);
     cl_numvisedicts = 0;
     XGL_EntitiesShutdown();
 }
@@ -2237,6 +2947,8 @@ int main(void)
     test_alias_primitive_winding();
     test_sprite_groups_coverage_axes();
     test_view_weapon_scope();
+    test_weapon_subdivision();
+    test_alias_fit();
     test_entity_profile_categories();
     test_alias_lighting_selection();
     test_nested_alias_profile_paths();
@@ -2251,6 +2963,8 @@ int main(void)
     test_smp_alias_frame();
     test_alias_identity_fast_path();
     test_alias_state_order();
+    test_alias_allowance_nearest_first();
+    test_flame_subdivision();
     test_alias_cached_mesh_equivalence();
     test_alias_pose_canceling_normals();
     test_alias_seam_canceling_normals();
