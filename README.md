@@ -15,8 +15,8 @@ drawn with triangles (which we can draw with hardware). Smooth shading is used, 
 well as increasing the total number of triangles, to enable both mapping the baked
 lighting from Quake and dynamic lighting using up to 4 hardware lights. Originally
 XGLQuake used an approximation of texture mapping done with
-texture-sampled smooth-shaded triangles which was very imperfect, compared both to 
-true texture mapping and compared to the style in use as of version 0.1.31 or so.
+texture-sampled smooth-shaded triangles which yielded acceptable results on its
+own but clashed with the cut-shape style so it is disabled by default.
 
 The intent here is provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
