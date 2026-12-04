@@ -56,6 +56,11 @@ Official Quake 1.00, 1.01, and 1.06 shareware PAK directories are recognized.
 See [game data and display setup](docs/setup.md) for alternate
 locations and shareware restrictions.
 
+### config.cfg
+If you use the `+` command line options you may find them sticking in unexpected ways
+after being saved to `id1\config.cfg` which you may want to remove as it is recreated
+by quake.
+
 ### Quality
 
 `+xgl_quality` sets the renderer's detail settings together, as one of five
