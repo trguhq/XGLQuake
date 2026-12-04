@@ -18,7 +18,7 @@ does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on the test s
 
 ### Build
 
-Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
+Tested on Solaris 2.6. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
 From the repository root:
 
 ```sh
@@ -110,6 +110,7 @@ Most useful first. Everything else is in the
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
+| `+xgl_flatwall 0` | Sample the texture at each vertex of a wall that is not cut along shapes. By default such a wall is drawn in the one mean color of its texture, still lit across its triangles. |
 | `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
 | `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
 
@@ -249,7 +250,9 @@ XGLQuake 0.1.26 on the SS10 with two SM61s and the ZX, `demo1` at 320x240:
 20.7 FPS with the switch on the main thread, 23.1 FPS with the thread, about
 12% more. See
 [testing](docs/test.md#measured-xglquake-0126). With the weapon in hand
-prepared by the helper as well (0.1.27), the same run gave 24.0 FPS.
+prepared by the helper as well (0.1.27), the same run gave 24.0 FPS and,
+repeated with the same code, 23.5: single runs differ by about half a frame
+a second.
 
 ## More documentation
 

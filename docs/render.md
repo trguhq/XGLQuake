@@ -71,6 +71,7 @@ what limits `ultra`.
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
+| `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is divided into triangles as before and lit at every vertex as before; only the texture color is flat. Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
 | `xgl_weapon_subdivide` | 1 | How many times the triangles of the weapon in hand are divided in four, 0–2. It is not held to `xgl_alias_subdivide` or `xgl_entity_triangles`, and takes nothing from that allowance. See [view weapon](#view-weapon). |
 | `xgl_flame_subdivide` | 0 | How many times the triangles of a torch's flame may be divided in four, 0–2, and never more than `xgl_alias_subdivide`. At 0 flames keep their original triangles; above it they are divided after every other model in view has had its share of `xgl_entity_triangles`. See [animated models](#animated-models). |
@@ -789,8 +790,11 @@ waits for the one in progress, and submits the results to XGL in drawing
 order. The weapon in hand is prepared the same way, after the other models,
 and drawn last (from XGLQuake 0.1.27; before that the main thread prepared
 it). Measured on the SPARCstation 10 with two 60 MHz SM61s and the ZX,
-`demo1` at 320x240, one run each: 23.1 FPS with 0.1.26, 24.0 FPS with
-0.1.27, which is 1.6 ms a frame, about 4%. Models with cold caches use the serial path, and so does the weapon if
+`demo1` at 320x240: 23.1 FPS with 0.1.26 (one run); 24.0 FPS with 0.1.27
+and 23.5 FPS with 0.1.29, which is the same code. Single runs therefore
+differ by about half a frame a second, and the gain is somewhere between
+0.4 and 0.9 FPS (0.7 to 1.6 ms a frame). A difference of less than 1 FPS
+needs several runs of each to be believed. Models with cold caches use the serial path, and so does the weapon if
 its cache is cold or the frame has no room left. If the worker fails to start, the renderer reports the failure and continues
 serially.
 
