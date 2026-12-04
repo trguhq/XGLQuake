@@ -8,14 +8,15 @@ with native XGL text and geometry. A similar approach can be seen at
 specifically for the ZX graphics card, so texture mapping is not supported yet 
 but it will be added for Sun hardware that supports it.
 
-Originally XGLQuake used an approximation done with smooth-shaded polygons which was
-very imperfect, compared both to true texture mapping and compared to the style in use
-as of version 0.1.31 or so. Currently, models are done with the original method if
-no shapes are found, but walls and models are if possible cut into shapes or areas from their
-textures, so the patterns and shapes from the textures (which we can't draw with hardware)
-are drawn with triangles (which we can draw with hardware). Smooth shading is used, as well
-as increasing the total number of triangles, to enable both mapping the baked lighting
-from Quake and dynamic lighting using up to 4 hardware lights.
+
+Currently, walls are if possible cut into shapes or areas from their textures, so
+the patterns and shapes from the textures (which we can't draw with hardware) are
+drawn with triangles (which we can draw with hardware). Smooth shading is used, as
+well as increasing the total number of triangles, to enable both mapping the baked
+lighting from Quake and dynamic lighting using up to 4 hardware lights. Originally
+XGLQuake used an approximation of texture mapping done with
+texture-sampled smooth-shaded triangles which was very imperfect, compared both to 
+true texture mapping and compared to the style in use as of version 0.1.31 or so.
 
 The intent here is provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
