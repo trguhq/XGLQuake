@@ -1,13 +1,10 @@
 # XGLQuake
 
 XGLQuake is a port of WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
-10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics. It
-approximates textures with sampled-color polygons and draws the HUD and menus
-with native XGL text and geometry. A similar approach can be seen at
-[testglobe.dev](https://testglobe.dev/web). XGLQuake originated as a port
-specifically for the ZX graphics card, so texture mapping is not supported yet 
-but it will be added for Sun hardware that supports it.
-
+10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics (released July 5, 1993).
+Due to lack of hardware accelerated texture mapping, on the ZX, XGLQuake approximates textures
+with sampled-color polygons and draws the HUD and menus with native XGL text and geometry.
+A similar approach can be seen at [testglobe.dev](https://testglobe.dev/web).
 
 Currently, walls are if possible cut into shapes or areas from their textures, so
 the patterns and shapes from the textures (which we can't draw with hardware) are
@@ -16,7 +13,8 @@ well as increasing the total number of triangles, to enable both mapping the bak
 lighting from Quake and dynamic lighting using up to 4 hardware lights. Originally
 XGLQuake used an approximation of texture mapping done with
 texture-sampled smooth-shaded triangles which yielded acceptable results on its
-own but clashed with the cut-shape style so it is disabled by default.
+own but clashed with the cut-shape style so it is disabled by default for walls. It
+is still used for models to imitate the appearance of their textures.
 
 The intent here is provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
