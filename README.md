@@ -1,15 +1,21 @@
 # XGLQuake
 
-XGLQuake ports WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
-10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics. It
-approximates textures with sampled-color polygons and draws the HUD and menus
-with native XGL text and geometry. A similar approach can be seen at
-[testglobe.dev](https://testglobe.dev/web). XGLQuake originated as a port
-specifically for the ZX graphics card, so texture mapping is not supported yet 
-but it will be added for Sun hardware that supports it.
+XGLQuake is a port of WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
+10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics (released July 5, 1993).
+Due to lack of hardware accelerated texture mapping, on the ZX, XGLQuake approximates textures
+with sampled-color polygons and draws the HUD and menus with native XGL text and geometry.
+A similar approach can be seen at [testglobe.dev](https://testglobe.dev/web).
 
-The approximation done on the ZX with smooth-shaded polygons is very imperfect
-compared to true texture mapping. This is inevitable to a degree but is being refined.
+Currently, walls are if possible cut into shapes or areas from their textures, so
+the patterns and shapes from the textures (which we can't draw with hardware) are
+drawn with triangles (which we can draw with hardware). Smooth shading is used, as
+well as increasing the total number of triangles, to enable both mapping the baked
+lighting from Quake and dynamic lighting using up to 4 hardware lights. Originally
+XGLQuake used an approximation of texture mapping done with
+texture-sampled smooth-shaded triangles which yielded acceptable results on its
+own but clashed with the cut-shape style so it is disabled by default for walls. It
+is still used for models to imitate the appearance of their textures.
+
 The intent here is provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
 does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on the test system.
@@ -48,12 +54,15 @@ Official Quake 1.00, 1.01, and 1.06 shareware PAK directories are recognized.
 See [game data and display setup](docs/setup.md) for alternate
 locations and shareware restrictions.
 
+### config.cfg
+If you use the `+` command line options you may find them sticking in unexpected ways
+after being saved to `id1\config.cfg` which you may want to remove as it is recreated
+by quake.
+
 ### Quality
 
 `+xgl_quality` sets the renderer's detail settings together, as one of five
-rough tiers. Without it the renderer runs at **medium**. Only **medium** has
-been tested on real hardware (Sun ZX) and the others are pure guesses as to
-what might work, provided here as a starting point for your convenience. See [quality settings](docs/render.md).
+rough tiers. Without it the renderer runs at **medium**. See [quality settings](docs/render.md).
 
 ```sh
 ./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_quality high
@@ -61,18 +70,18 @@ what might work, provided here as a starting point for your convenience. See [qu
 
 | Tier | Also called | In short |
 | --- | --- | --- |
-| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. For a Sun CG12 (in theory if supported). |
+| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Hypothetical settings for a Sun CG12 or GT. |
 | `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
-| `high` | `creator`, `creator3d` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
-| `ultra` | `elite`, `elite3d` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory. Note that this does not take advantage of hardware texture mapping at this time. |
+| `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory, subject to tuning on real hardware. |
 
 A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
 will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
-in short the ZX, SX and Creator3D work, the Elite3D should assuming XGL support, and the
-CG12 is unknown.
+in short the ZX, SX and Creator3D work, the Elite3D should, and the
+CG12 and GT (Graphics Tower) are unknown.
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
 
@@ -152,7 +161,7 @@ to performance in some circumstances since then.
 | SS20 | 200 MHz HyperSparc | off | ZX | 25.2 | 17.6 |
 | U1 | 200 MHz UltraSparc | off | Creator3D | 38 | 29 |
 
-SMP may not make much if any difference at this time. 
+[SMP](#smp) can help with performance and does improve map load time. 
 
 ## Hardware
 
