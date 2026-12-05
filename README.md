@@ -96,7 +96,6 @@ setting before it is replaced by the tier's value:
 is `high` with a detail allowance of 4096. The same works in the console:
 `xgl_quality low`, and `xgl_quality` alone names the tiers.
 
-The tiers are first approximations and have not been timed on any machine.
 Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
 `xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
 command line are applied after `config.cfg` and override it, `+xgl_quality`
