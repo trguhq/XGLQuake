@@ -78,7 +78,7 @@ what might work, provided here as a starting point for your convenience. See [qu
 | `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory. Note that this does not take advantage of hardware texture mapping at this time. |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory, subject to tuning on real hardware. |
 
 A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
