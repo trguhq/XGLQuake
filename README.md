@@ -161,7 +161,7 @@ to performance in some circumstances since then.
 | SS20 | 200 MHz HyperSparc | off | ZX | 25.2 | 17.6 |
 | U1 | 200 MHz UltraSparc | off | Creator3D | 38 | 29 |
 
-SMP can help with performance and does improve map load time. 
+[SMP](#smp) can help with performance and does improve map load time. 
 
 ## Hardware
 
