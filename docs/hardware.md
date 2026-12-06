@@ -223,6 +223,7 @@ documentation, not from trial.
 | Elite3D | `elite` (ultra) | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx` (low) | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
+| GT (Graphics Tower)| ` ` (low)| May work at approximately the speed of the SX. |
 | CG12 (GS) | `cg12` (ultralow) | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
 | GX, TurboGX, S24, PGX | none | Will not work: no 24-bit Z-buffered 3D. |
 
