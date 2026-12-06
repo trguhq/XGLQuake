@@ -70,7 +70,7 @@ rough tiers. Without it the renderer runs at **medium**. See [quality settings](
 
 | Tier | Also called | In short |
 | --- | --- | --- |
-| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Hypothetical settings for a Sun CG12. |
+| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Originally intended for CG12 but more realistically low settings for SX or GT. CG12 and CG6 would be too slow. |
 | `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
@@ -87,7 +87,7 @@ in short the ZX, SX and Creator3D work, the Elite3D should, and the
 CG12 and GT (Graphics Tower) are unknown.
 
 For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
-with a ZX being `1.0`.
+with a ZX being `1.0`. Prior hardware such as CG12, CG6, etc. ranked below `0.10`.
 
 | Device | Rating |
 | --- | --- |
