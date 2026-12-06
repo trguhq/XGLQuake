@@ -83,8 +83,8 @@ A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
 will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
-in short the ZX, SX and Creator3D work, the Elite3D should, and the
-CG12 and GT (Graphics Tower) are unknown.
+in short the ZX, SX and Creator3D work, the Elite3D should, the GT
+(Graphics Tower) is unknown and the CG12 is not believed possible.
 
 Options take effect in the order given, and the last word wins. A setting
 after the tier changes that one setting and keeps the rest of the tier; a

@@ -210,6 +210,20 @@ What Sun's documentation says of the board:
 - With 4 MB of video memory the larger resolutions (1280x1024 and up) have
   8 bits a pixel only, and so no 24-bit visual to run in.
 
+## Boards seen
+
+What XGL reported on each board XGLQuake has run on, from the startup
+lines that begin `XGL device:` and `XGL: 24-bit TrueColor visual`. In the
+device line, 2 means hardware (startup requires it for RGB, Z and shading)
+and 1 presumably software. A dash is a value not yet recorded.
+
+| Board | Machine | Solaris, XGL | XGL device | RGB, Z, shading, lighting, transparency | 24-bit TrueColor visuals (gamma) |
+| --- | --- | --- | --- | --- | --- |
+| ZX | SPARCstation 10, 60 MHz SM61 | 2.6, 3.3 | `Sun:LEO` | 2, 2, 2, –, – | one |
+| SX | SPARCstation 20, two 125 MHz HyperSPARC | – | `Sun:SX` | 2, 2, 2, –, – | – |
+| Creator3D | Ultra 1, 200 MHz UltraSPARC | – | – | – | – |
+| Creator3D Series 3 | – | – | `Sun:FFB` | 2, 2, 2, 1, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
+
 ## Other Sun graphics hardware
 
 XGLQuake was written and measured on a Sun ZX. It has also run on an SX,
@@ -224,7 +238,7 @@ follows is from Sun's documentation, not from trial.
 | Elite3D | `elite`, `ultra` | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
-| GT (Graphics Tower) | `low` | Unknown, as for the CG12: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
+| GT (Graphics Tower) | `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
 | GS (CG12), GX (CG6), TurboGX, S24, PGX | none | Not believed to be possible due to lacking 24-bit Z-buffered 3D. |
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
