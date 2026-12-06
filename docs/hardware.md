@@ -244,7 +244,7 @@ with a ZX being `1.0`. Prior hardware such as CG12, CG6, etc. ranked below `0.10
 | ZX | 1.0 |
 | TurboZX | 1.8 |
 | Creator3D | 3.0 |
-| Creator 3D Series 2/3 | 4.0 |
+| Creator3D Series 2/3 | 4.0 |
 | E&S Freedom 3300 | 4.5 |
 | Elite3D m3 | 5.5 |
 | Elite3D m6 | 10.0 |
