@@ -218,13 +218,13 @@ documentation, not from trial.
 
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
-| ZX, TurboZX | `zx` (medium) | Works: the board the renderer was made on. |
-| Creator3D | `creator` (high) | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). A Series 3 may need its extended overlay off; see [overlay planes](#overlay-planes). |
-| Elite3D | `elite` (ultra) | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
+| ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
+| Creator3D | `creator`, `high` | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). A Series 3 may need its extended overlay off; see [overlay planes](#overlay-planes). |
+| Elite3D | `elite`, `ultra` | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
-| SX (SPARCstation 10SX, 20) | `sx` (low) | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
-| GT (Graphics Tower)| ` ` (low)| May work at approximately the speed of the SX. |
-| CG12 (GS) | `cg12` (ultralow) | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
+| SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
+| GT (Graphics Tower)| ` `, `low`| May work at approximately the speed of the SX. |
+| CG12 (GS) | `cg12`, `ultralow` | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
 | GX, TurboGX, S24, PGX | none | Will not work: no 24-bit Z-buffered 3D. |
 
 For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
