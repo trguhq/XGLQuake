@@ -48,8 +48,7 @@ The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
 triangles (30,500 a second against 125,000); the CG12, an older board in a
 slower machine, is taken as half of the SX again, with no figure behind it. The Creator3D and Elite3D are taken as roughly four and forty times
-the ZX, with much faster processors to prepare the meshes. Only the ZX has
-been run. On the faster boards the 8 MiB mesh cache, not the board, may be
+the ZX, with much faster processors to prepare the meshes. On the faster boards the 8 MiB mesh cache, not the board, may be
 what limits `ultra`.
 
 ### Renderer settings
