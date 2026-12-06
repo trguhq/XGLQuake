@@ -212,8 +212,8 @@ What Sun's documentation says of the board:
 
 ## Other Sun graphics hardware
 
-XGLQuake was written and measured on a Sun ZX. It has also run on an SX,
-as described below. For the other boards what follows is from Sun's
+XGLQuake was written and measured on a Sun ZX. It has also run on an SX and
+Creator3D, as described below. For the other boards what follows is from Sun's
 documentation, not from trial.
 
 | Hardware | `xgl_quality` | Expected |
@@ -225,6 +225,21 @@ documentation, not from trial.
 | SX (SPARCstation 10SX, 20) | `sx` (low) | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
 | CG12 (GS) | `cg12` (ultralow) | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
 | GX, TurboGX, S24, PGX | none | Will not work: no 24-bit Z-buffered 3D. |
+
+For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
+with a ZX being `1.0`. Prior hardware such as CG12, CG6, etc. ranked below `0.10`.
+
+| Device | Rating |
+| --- | --- |
+| SX | 0.33 |
+| GT | 0.35 |
+| ZX | 1.0 |
+| TurboZX | 1.8 |
+| Creator3D | 3.0 |
+| Creator 3D Series 2/3 | 4.0 |
+| E&S Freedom 3300 | 4.5 |
+| Elite3D m3 | 5.5 |
+| Elite3D m6 | 10.0 |
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
 Z-buffer and shading all in hardware, and two window buffers. The ZX and
