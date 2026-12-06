@@ -104,6 +104,12 @@ The combined full-window clear is a fast path that costs the same at 640x480.
 The others fill at about 27 million pixels per second and so grow with the
 window. The view weapon therefore no longer gets a depth clear of its own.
 
+The fast path is the ZX's fast-clear planes, which mark a whole
+double-buffered window's image and depth cleared at once. Sun's white paper
+gives them to three windows at most, so a game sharing the screen with
+other double-buffered programs might be left without one; that has not been
+seen.
+
 A region that is neither cleared nor redrawn keeps its contents on both
 buffers across buffer switches, and geometry and a clear both stay inside a
 device viewport set shorter than the window. The renderer uses this to
@@ -213,7 +219,7 @@ documentation, not from trial.
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx` (medium) | Works: the board the renderer was made on. |
-| Creator3D | `creator` (high) | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
+| Creator3D | `creator` (high) | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). A Series 3 may need its extended overlay off; see [overlay planes](#overlay-planes). |
 | Elite3D | `elite` (ultra) | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx` (low) | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
@@ -225,3 +231,54 @@ Z-buffer and shading all in hardware, and two window buffers. The ZX and
 the SX pass. `-xglanydevice` goes on with less, as long as XGL can do each of these at
 all; the status bar is then redrawn every frame, and with a single buffer
 frames are drawn in view and flicker.
+
+## Overlay planes
+
+From Sun's documentation, not from trial. XGLQuake draws only in its 24-bit
+TrueColor window, which always lies under any overlay, and uses no overlay
+itself.
+
+- **ZX.** Eight overlay planes form a separate 8-bit indexed frame buffer
+  above the 24-bit image planes; the desktop and every 8-bit window live
+  there. Each overlay pixel is solid or transparent, and drawing in the
+  overlay "does not alter the image buffer contents" (*SPARCstation 10ZX and
+  SPARCstation ZX Graphics Technology White Paper*, 1993).
+- **Creator3D.** The overlay shares one 8-bit channel with the window IDs:
+  each pixel holds either an overlay color or the ID of the window shown
+  beneath, so a 24-bit window overwrites any overlay above it. The overlay
+  has 256 less `maxwids` colors, 224 by default, and Series 1 and 2 have one
+  color table for it and the 8-bit windows (*Solaris Handbook for SMCC Frame
+  Buffers*, 1997).
+- **Creator3D Series 3.** `ffbconfig -extovl enable` moves the window IDs to
+  planes of their own and makes the overlay a full 256-color layer, shown
+  above every window wherever it is not transparent. A Series 3 has shown a
+  garbled overlay over the game where a Creator3D does not. The likely
+  cause, not confirmed, is this mode with an XGL that does not handle it. To
+  test, run `ffbconfig -extovl disable`, restart the window system and run
+  the game again. Sun lists Solaris 2.6 HW 3/98 as the board's minimum; the
+  Creator patch for 2.6 is 105360 and the XGL 3.3 patch 106395.
+- **SX.** The 1997 handbook lists an 8-bit overlay visual of at most 230
+  colors; the 1998 platform notes list none. The SX's one hardware context
+  is switched each time the X server and XGL take turns drawing, and images
+  are slow in 32-bit mode: x11perf's 500x500 PutImage runs 5.0 times a second
+  there against 88.6 in 8-bit mode (*SPARCstation 10SX System Performance*,
+  1993).
+
+### A status bar in the overlay
+
+Not tried. On the ZX the status bar could be an 8-bit overlay window over
+the bottom of the game window, showing Quake's own pictures through a
+colormap of its palette. It would be drawn once when it changes rather than
+once for each buffer, and the game window could take the fast
+[whole-window clear](#clears) every frame, saving the shortened clear in
+small windows and the bar's redraw in large ones; see
+[status bar](render.md#status-bar). Sun's 1993 x11perf figures for the ZX,
+at a pixel depth not stated, put images at about 6.4 million pixels a
+second, 2.4 ms for a 320x48 bar, and text at about 12 µs a character
+against XGL's 23.
+
+Not known: whether XGL draws in an overlay window at speed, and whether a
+window over the bar costs the fast clear. The game makes no X call while
+the switch thread is busy, and an upload would be no exception. The
+Creator3D (shared channel, 224 colors) and the SX (context switches, slow
+images) promise less.

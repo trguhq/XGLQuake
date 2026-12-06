@@ -1046,6 +1046,9 @@ every 128 frames whatever the game says. If the device's viewport is not the
 window's rows counted from the top, or the window is scaled, the bar is not
 kept at all; a line on the terminal says so.
 
+An overlay could hold the bar without either cost on the ZX; see
+[a status bar in the overlay](hardware.md#a-status-bar-in-the-overlay).
+
 ### Display mapping
 
 The 3D context uses the benchmark's automatic full-raster VDC mapping.
