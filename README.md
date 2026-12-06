@@ -2,7 +2,7 @@
 
 XGLQuake is a port of WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
 10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics (released July 5, 1993).
-Due to lack of hardware accelerated texture mapping, on the ZX, XGLQuake approximates textures
+Because the ZX lacks hardware-accelerated texture mapping, XGLQuake approximates textures
 with sampled-color polygons and draws the HUD and menus with native XGL text and geometry.
 A similar approach can be seen at [testglobe.dev](https://testglobe.dev/web).
 
@@ -16,7 +16,7 @@ texture-sampled smooth-shaded triangles which yielded acceptable results on its
 own but clashed with the cut-shape style so it is disabled by default for walls. It
 is still used for models to imitate the appearance of their textures.
 
-The intent here is provide software demonstrating 3D hardware that has very little
+The intent here is to provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
 does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on the test system.
 
@@ -56,7 +56,7 @@ locations and shareware restrictions.
 
 ### config.cfg
 If you use the `+` command line options you may find them sticking in unexpected ways
-after being saved to `id1\config.cfg` which you may want to remove as it is recreated
+after being saved to `id1/config.cfg` which you may want to remove as it is recreated
 by quake.
 
 ### Quality
@@ -169,12 +169,12 @@ to performance in some circumstances since then.
 
 | Machine | CPU | SMP | Graphics | 320x240 | 640x480 |
 | --- | --- | --- | --- | --- | --- |
-| SS20 | 2x 125 MHz HyperSparc | off | SX | 10.3 | |
-| SS20 | 2x 125 MHz HyperSparc | on | SX | 10.6 | |
-| SS20 | 200 MHz HyperSparc | off | SX | 12.6 | |
-| SS10 | 60MHz SuperSparc | off | ZX | 22.3 | 15.7 |
-| SS20 | 200 MHz HyperSparc | off | ZX | 25.2 | 17.6 |
-| U1 | 200 MHz UltraSparc | off | Creator3D | 38 | 29 |
+| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | |
+| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | |
+| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | |
+| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 |
+| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 |
+| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 |
 
 [SMP](#smp) can help with performance and does improve map load time. 
 
