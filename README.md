@@ -87,7 +87,7 @@ in short the ZX, SX and Creator3D work, the Elite3D should, and the
 CG12 and GT (Graphics Tower) are unknown.
 
 For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
-with a ZX being `1.0`.
+with a ZX being `1.0`. GS/CG12, GX/GXPlus/TurboGX/CG6, and TurboGXPlus all under 0.1x the performance of the ZX.
 
 | Device | Rating |
 | --- | --- |
