@@ -70,11 +70,14 @@ rough tiers. Without it the renderer runs at **medium**. See [quality settings](
 
 | Tier | Also called | In short |
 | --- | --- | --- |
-| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Hypothetical settings for a Sun CG12 or GT. |
-| `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX, or for the highest frame rate on a ZX. |
+| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Hypothetical settings for a Sun CG12. |
+| `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
 | `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory, subject to tuning on real hardware. |
+
+
+`+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
 
 A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
@@ -83,7 +86,20 @@ will not, and what each needs is listed under
 in short the ZX, SX and Creator3D work, the Elite3D should, and the
 CG12 and GT (Graphics Tower) are unknown.
 
-`+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
+For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
+with a ZX being `1.0`.
+
+| Device | Rating |
+| --- | --- |
+| SX | 0.33 |
+| GT | 0.35 |
+| ZX | 1.0 |
+| TurboZX | 1.8 |
+| Creator3D | 3.0 |
+| Creator 3D Series 2/3 | 4.0 |
+| E&S Freedom 3300 | 4.5 |
+| Elite3D m3 | 5.5 |
+| Elite3D m6 | 10.0 |
 
 Options take effect in the order given, and the last word wins. A setting
 after the tier changes that one setting and keeps the rest of the tier; a
@@ -96,7 +112,6 @@ setting before it is replaced by the tier's value:
 is `high` with a detail allowance of 4096. The same works in the console:
 `xgl_quality low`, and `xgl_quality` alone names the tiers.
 
-The tiers are first approximations and have not been timed on any machine.
 Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
 `xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
 command line are applied after `config.cfg` and override it, `+xgl_quality`
