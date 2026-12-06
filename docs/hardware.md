@@ -212,20 +212,27 @@ What Sun's documentation says of the board:
 
 ## Other Sun graphics hardware
 
-XGLQuake was written and measured on a Sun ZX. It has also run on an SX and
-Creator3D, as described below. For the other boards what follows is from Sun's
-documentation, not from trial.
+XGLQuake was written and measured on a Sun ZX. It has also run on an SX,
+described [above](#sx), and on a Creator3D, with results in the
+[README](../README.md#measure-performance). For the other boards what
+follows is from Sun's documentation, not from trial.
 
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
-| Creator3D | `creator`, `high` | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). A Series 3 may need its extended overlay off; see [overlay planes](#overlay-planes). |
+| Creator3D | `creator`, `high` | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
 | Elite3D | `elite`, `ultra` | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
-| SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see below. |
-| GT (Graphics Tower)| ` `, `low`| May work at approximately the speed of the SX. |
+| SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
+| GT (Graphics Tower) | `low` | Unknown, as for the CG12: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
 | CG12 (GS) | `cg12`, `ultralow` | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
 | GX, TurboGX, S24, PGX | none | Will not work: no 24-bit Z-buffered 3D. |
+
+Startup refuses a device unless XGL reports direct access, RGB color, a
+Z-buffer and shading all in hardware, and two window buffers. The ZX, the
+SX and the Creator3D pass. `-xglanydevice` goes on with less, as long as
+XGL can do each of these at all; the status bar is then redrawn every
+frame, and with a single buffer frames are drawn in view and flicker.
 
 For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
 with a ZX being `1.0`. Prior hardware such as CG12, CG6, etc. ranked below `0.10`.
@@ -241,12 +248,6 @@ with a ZX being `1.0`. Prior hardware such as CG12, CG6, etc. ranked below `0.10
 | E&S Freedom 3300 | 4.5 |
 | Elite3D m3 | 5.5 |
 | Elite3D m6 | 10.0 |
-
-Startup refuses a device unless XGL reports direct access, RGB color, a
-Z-buffer and shading all in hardware, and two window buffers. The ZX and
-the SX pass. `-xglanydevice` goes on with less, as long as XGL can do each of these at
-all; the status bar is then redrawn every frame, and with a single buffer
-frames are drawn in view and flicker.
 
 ## Overlay planes
 
@@ -266,13 +267,10 @@ itself.
   color table for it and the 8-bit windows (*Solaris Handbook for SMCC Frame
   Buffers*, 1997).
 - **Creator3D Series 3.** `ffbconfig -extovl enable` moves the window IDs to
-  planes of their own and makes the overlay a full 256-color layer, shown
-  above every window wherever it is not transparent. A Series 3 has shown a
-  garbled overlay over the game where a Creator3D does not. The likely
-  cause, not confirmed, is this mode with an XGL that does not handle it. To
-  test, run `ffbconfig -extovl disable`, restart the window system and run
-  the game again. Sun lists Solaris 2.6 HW 3/98 as the board's minimum; the
-  Creator patch for 2.6 is 105360 and the XGL 3.3 patch 106395.
+  planes of their own and makes the overlay a full 256-color layer that, as
+  on the ZX, neither disturbs the windows beneath nor is disturbed by them.
+  Sun lists Solaris 2.6 HW 3/98 as the board's minimum; the Creator patch
+  for 2.6 is 105360 and the XGL 3.3 patch 106395.
 - **SX.** The 1997 handbook lists an 8-bit overlay visual of at most 230
   colors; the 1998 platform notes list none. The SX's one hardware context
   is switched each time the X server and XGL take turns drawing, and images
