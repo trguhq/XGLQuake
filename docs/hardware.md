@@ -225,8 +225,7 @@ follows is from Sun's documentation, not from trial.
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
 | GT (Graphics Tower) | `low` | Unknown, as for the CG12: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
-| CG12 (GS) | `cg12`, `ultralow` | Unknown. Sun's Solaris 2.6 frame buffer handbook does not list it, and nothing found says whether XGL on 2.6 supports it. |
-| GX, TurboGX, S24, PGX | none | Will not work: no 24-bit Z-buffered 3D. |
+| GS (CG12), GX (CG6), TurboGX, S24, PGX | none | Not believed to be possible due to lacking 24-bit Z-buffered 3D. |
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
 Z-buffer and shading all in hardware, and two window buffers. The ZX, the
