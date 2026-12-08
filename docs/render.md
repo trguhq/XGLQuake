@@ -578,7 +578,11 @@ are made depends on a step of detail that follows the distance:
   so that they do not wait behind the walls of a room just entered, and
   drawn from one of their own, a quarter of `xgl_detailtris`, so that they
   are not left plain when the walls have spent theirs. Neither takes
-  anything from the walls. Doors and platforms are walls.
+  anything from the walls. Doors and platforms are walls. Every box of one
+  model has the same meshes, so all of them in view are cut as the nearest
+  asks: until 0.1.47 each asked for the cut of its own distance, and with
+  one near and one far the mesh was built over every few frames and the
+  near box flickered, as the shell boxes did where `demo3` begins.
 
 An animated texture keeps one division for all its frames, that of the
 frame with the most pieces, and each piece takes the color it has in the

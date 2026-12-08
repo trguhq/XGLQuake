@@ -3127,6 +3127,68 @@ static void test_shape_margin(void)
     XGL_WorldShutdown();
 }
 
+/* Two boxes of one model in view, one near and one far, share its meshes:
+ * both have the cut of the nearer, in whichever order they are drawn, and
+ * once that is built nothing is built again while neither moves. Each asking
+ * for the cut of its own distance, the far one had the mesh made coarser
+ * every few frames and the near one finer again, and the near one
+ * flickered: the shell boxes where demo3 begins. */
+static void test_boxes_share_cut(void)
+{
+    static model_t external;
+    static msurface_t external_surface;
+    xgl_surface_cache_t *face;
+    xgl_shape_tree_t *tree;
+    entity_t near_box, far_box;
+    float z;
+    int i, order, near_step, far_step, kept, drawn;
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_detaildistance.value = 2048;
+    xgl_detailbuild.value = 128;
+    external = test_model; external_surface = test_surface;
+    external.surfaces = &external_surface;
+    memset(&near_box, 0, sizeof(near_box));
+    near_box.model = &external;
+    far_box = near_box;
+    tree = XGL_SurfaceShapes(&test_surface);
+    r_origin[2] = 100;
+    near_step = XGL_ShapeStep(tree, 100.0f * 100.0f, XGL_SHAPED_BOXES);
+    /* Far enough to be cut into half the pieces or fewer, and still cut. */
+    far_step = 0;
+    for (z = 200; z < 3000; z += 10) {
+        far_step = XGL_ShapeStep(tree, z * z, XGL_SHAPED_BOXES);
+        if (far_step > 0 && xgl_shape_levels[far_step] * 2 <= xgl_shape_levels[near_step]) break;
+    }
+    assert(z < 3000 && far_step > 0 && far_step < near_step);
+    far_box.origin[2] = 100 - z;
+    for (order = 0; order < 2; ++order) {
+        kept = drawn = 0;
+        for (i = 0; i < 24; ++i) {
+            begin_frame();
+            memset(profile_counts, 0, sizeof(profile_counts));
+            captured_count = 0;
+            XGL_DrawBrushModel(order ? &far_box : &near_box);
+            XGL_DrawBrushModel(order ? &near_box : &far_box);
+            face = XGL_BrushModelFace(&external, &external_surface);
+            assert(face);
+            if (i < 4) { kept = face->shape_step; drawn = captured_count; continue; }
+            assert(XGL_SurfaceIsCut(face) && face->shape_step == kept && kept > far_step);
+            assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+            assert(captured_count == drawn);
+        }
+    }
+    /* The near one gone, the far one has its own cut in time. */
+    for (i = 0; i < 24; ++i) {
+        begin_frame();
+        XGL_DrawBrushModel(&far_box);
+    }
+    face = XGL_BrushModelFace(&external, &external_surface);
+    assert(face && XGL_SurfaceIsCut(face) && face->shape_step == far_step);
+    XGL_WorldShutdown();
+}
+
 /* A wall of a texture with shapes that is too far off for any cut is drawn
  * as a wall with no shapes is: within the ordinary range of detail, and
  * where it is large enough on the screen to be given any, it has the
@@ -5451,6 +5513,7 @@ int main(void)
     test_wall_by_position();
     test_unbuilt_shaped_first();
     test_shape_margin();
+    test_boxes_share_cut();
     test_shaped_wall_too_far();
     test_shape_settings();
     test_box_allowances();

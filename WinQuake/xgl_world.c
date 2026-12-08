@@ -134,6 +134,10 @@ typedef struct {
      * wall_frame; zero for one left plain. A face of a model that keeps
      * meshes of its own is a wall to itself. */
     short wall_step;
+    /* For a face of a box, whose meshes every box of its model shares: the
+     * finest step any of them has asked for in the frame wall_frame, and
+     * what that came to in the frame before. See XGL_BoxStep. */
+    unsigned char box_step, box_last;
     int wall, wall_next, wall_frame;
 } xgl_surface_cache_t;
 
@@ -2901,6 +2905,25 @@ static int XGL_DetailBucket (float priority)
     return bucket;
 }
 
+/* The step at which a face of a box is cut, given the step its own distance
+ * asks for. Every box of a model has the same meshes, so with one near and
+ * one far in view each would have the mesh built over for itself, the far
+ * one's turn coming every few frames and the near one's the frame after,
+ * and the near box flickered. All of them are cut as the nearest asks
+ * instead: the finest step asked for so far this frame, or in the frame
+ * before, so that the order they are drawn in makes no difference. */
+static int XGL_BoxStep (xgl_surface_cache_t *cache, int step)
+{
+    if (cache->wall_frame != r_framecount) {
+        cache->box_last = cache->wall_frame == r_framecount - 1 ? cache->box_step : 0;
+        cache->box_step = 0;
+        cache->wall_frame = r_framecount;
+    }
+    if (step > cache->box_step) cache->box_step = (unsigned char)step;
+    else step = cache->box_step;
+    return step < cache->box_last ? cache->box_last : step;
+}
+
 /* The step of detail a wall of a texture with shapes is cut at this frame,
  * given one of its faces: the finest that any face of it asks for from
  * where the viewer stands, which is what the nearest asks, whether the
@@ -3249,6 +3272,7 @@ static void XGL_DrawSurface (model_t *model, msurface_t *surface, entity_t *enti
                      * nor take from it. */
                     allowance *= XGL_BOX_TRIANGLES;
                     used = &xgl_box_used;
+                    step = XGL_BoxStep(cache, step);
                 } else if (step > 0) allowance *= XGL_SHAPE_OVER;
                 else if (cache->detail_want < XGL_DETAIL_WANT_MIN ||
                          (!step && (kind == XGL_SHAPED_BOXES ||
