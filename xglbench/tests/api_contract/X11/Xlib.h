@@ -16,6 +16,7 @@ typedef union {
     struct { int type; union { long l[5]; } data; } xclient;
     struct { int type; int state; } xvisibility;
     struct { int type; int width, height; } xconfigure;
+    struct { int type; Window event, window; } xdestroywindow;
     XKeyEvent xkey;
 } XEvent;
 typedef struct { int width, height, map_state; } XWindowAttributes;

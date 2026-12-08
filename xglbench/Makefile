@@ -148,11 +148,12 @@ build/test_native_thread: tests/test_native_thread.c xglbench_xgl.c xglbench.h \
 	    $(LDFLAGS) -o $@ $< -Wl,--gc-sections -lm -lpthread
 
 native-contract-check: build/test_native_raster build/test_native_render build/test_native_ui build/test_native_mesh \
-                       build/test_native_thread
+                       build/test_native_window build/test_native_thread
 	./build/test_native_raster
 	./build/test_native_render
 	./build/test_native_ui
 	./build/test_native_mesh
+	./build/test_native_window
 	./build/test_native_thread
 
 clean:

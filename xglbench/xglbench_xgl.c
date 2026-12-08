@@ -777,7 +777,10 @@ static int wait_window(int width, int height)
             XNextEvent(b.display, &event);
             if (event.type == VisibilityNotify)
                 b.obscured = event.xvisibility.state != VisibilityUnobscured;
-            if (event.type == DestroyNotify) {
+            /* The windows tried for the other visuals were destroyed while
+             * one was chosen, and their notices are still in the queue:
+             * only this window's own counts. */
+            if (event.type == DestroyNotify && event.xdestroywindow.window == b.window) {
                 b.window = 0;
                 b.quit = 1;
                 fail("window destroyed while waiting for resize");
@@ -2465,7 +2468,7 @@ int xb_backend_events(void)
                 b.failure = XB_FAILURE_NONE;
             }
         }
-        if (event.type == DestroyNotify) {
+        if (event.type == DestroyNotify && event.xdestroywindow.window == b.window) {
             b.quit = 1; b.window = 0;
             if (!b.errors) {
                 b.error[0] = '\0';

@@ -85,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-Version 0.9.7 defaults to the **quick** profile at **320x240**, with a one-minute
+Version 0.9.8 defaults to the **quick** profile at **320x240**, with a one-minute
 elapsed-time limit:
 
 ```sh
