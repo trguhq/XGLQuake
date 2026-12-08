@@ -123,7 +123,7 @@ than leaving it out.
 | --- | --- |
 | `1` | Opaque water. The default, at every quality tier. |
 | `0.7` | A strong tint: the water still looks like water and what is under it shows faintly. The value id's GLQuake notes give as an example. |
-| `0.4` | What is under the water shows clearly. The value this was tried with on the hardware. |
+| `0.4` | What is under the water shows clearly. The value this was tried with, on an Elite3D m6 in an Ultra 60, where it works. |
 | `0.3` | Very faint, "almost like fog" in id's words. |
 | `0` | Water is not drawn at all. |
 
@@ -134,8 +134,9 @@ than leaving it out.
 - It may only work well on the higher-end boards. The water is blended by
   the board, and while water is in view more of the map is drawn to show
   what is behind it. The Creator3D and Elite3D report blending in hardware
-  (`transparency=2` in the `XGL device:` line printed at startup); for the
-  ZX and SX that has not been recorded.
+  (`transparency=2` in the `XGL device:` line printed at startup), and the
+  Elite3D m6 is the one board it has been seen working on; for the ZX and
+  SX the line has not been recorded and it has not been tried.
 - Slime, lava and teleporters take the same opacity as water.
 - Unlike GLQuake it needs neither specially processed maps nor `r_novis 1`.
   Monsters and items under water still do not show from above it.

@@ -182,14 +182,16 @@ nothing changes and nothing is spent.
 
 Useful values: 0.7 is a strong tint through which what is under the water
 shows faintly, the example in id's GLQuake notes; 0.4 shows it clearly and
-is the value this was tried with on the hardware; 0.3 is very faint,
+is the value this was tried with, on an Elite3D m6 in an Ultra 60, where
+it works; 0.3 is very faint,
 "almost like fog" in id's words; 0 does not draw the water at all. It is
 not saved in `config.cfg`, and no quality tier sets it, `ultra` included:
 give `+r_wateralpha 0.4` on the command line, with or without
 `+xgl_quality`, or type it in the console. It may only work well on the
 higher-end boards: the Creator3D and Elite3D report blending in hardware
-(`transparency=2` in the `XGL device:` line), and for the ZX and SX that
-has not been recorded.
+(`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
+one board it has been seen working on; for the ZX and SX the line has not
+been recorded and it has not been tried.
 
 It reaches one surface deep: seen through water, a second water surface
 has nothing drawn beyond it unless that was in view anyway. And the server
