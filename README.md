@@ -69,14 +69,6 @@ rough tiers. Without it the renderer picks the tier from the graphics board
 XGL reports, and says so in one line at startup
 (`XGL: quality ultra chosen for Sun:AFB; +xgl_quality overrides`):
 
-| XGL device | Board | Tier |
-| --- | --- | --- |
-| `Sun:SX` | SX | `low` |
-| `Sun:LEO` | ZX | `medium` |
-| `Sun:FFB` | Creator3D | `high` |
-| `Sun:AFB` | Elite3D | `ultra` |
-| anything else | | `medium` |
-
 `+xgl_quality` on the command line always wins, and a single setting on the
 command line (`+xgl_detailtris 4096`, `+r_wateralpha 1`) replaces that one
 setting of the tier chosen. See [quality settings](docs/render.md).
@@ -106,21 +98,6 @@ will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
 in short the ZX, SX, Creator3D and Elite3D work, and the
 CG12 and GT (Graphics Tower) are unknown.
-
-For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
-with a ZX being `1.0`. GS/CG12, GX/GXPlus/TurboGX/CG6, and TurboGXPlus all under 0.1x the performance of the ZX.
-
-| Device | Rating |
-| --- | --- |
-| SX | 0.33 |
-| GT | 0.35 |
-| ZX | 1.0 |
-| TurboZX | 1.8 |
-| Creator3D | 3.0 |
-| Creator 3D Series 2/3 | 4.0 |
-| E&S Freedom 3300 | 4.5 |
-| Elite3D m3 | 5.5 |
-| Elite3D m6 | 10.0 |
 
 Options take effect in the order given, and the last word wins. A setting
 after the tier changes that one setting and keeps the rest of the tier; a
