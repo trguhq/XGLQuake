@@ -18,7 +18,10 @@ is still used for models to imitate the appearance of their textures.
 
 The intent here is to provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
-does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on the test system.
+does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on a Sun SPARCStation 10
+with 60MHz SM61 processor and ZX graphics. For comparison, a Sun Ultra 60 with 2x 450MHz
+UltraSPARC II and Elite3D-m6 graphics gets about 40 FPS at 800x600 with `ultra` graphics
+settings, might higher detail than the default `medium`.
 
 ## Quick start
 
