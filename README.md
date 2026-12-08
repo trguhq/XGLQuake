@@ -77,13 +77,14 @@ rough tiers. Without it the renderer runs at **medium**. See [quality settings](
 | `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D in theory, subject to tuning on real hardware. |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D in theory, subject to tuning on real hardware. Water is translucent (`r_wateralpha 0.4`). |
 
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
 
-No tier turns on [translucent water](#translucent-water), `ultra` included:
-it is asked for by itself with `+r_wateralpha`.
+`ultra` also turns on [translucent water](#translucent-water)
+(`r_wateralpha 0.4`); at the other tiers water is opaque unless
+`+r_wateralpha` asks otherwise.
 
 A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
@@ -113,30 +114,34 @@ than leaving it out.
 
 ### Translucent water
 
-`+r_wateralpha` makes water translucent, so that what is under it shows:
+`r_wateralpha` makes water translucent, so that what is under it shows.
+`ultra` sets it to 0.4; at every other tier, and without `+xgl_quality`,
+water is opaque until it is asked for:
 
 ```sh
-./xglquake -winsize 640 480 +xgl_quality ultra +r_wateralpha 0.4
+./xglquake -winsize 640 480 +xgl_quality high +r_wateralpha 0.4
 ```
 
 | Value | What it gives |
 | --- | --- |
-| `1` | Opaque water. The default, at every quality tier. |
+| `1` | Opaque water. The default, and what every tier but `ultra` sets. |
 | `0.7` | A strong tint: the water still looks like water and what is under it shows faintly. The value id's GLQuake notes give as an example. |
-| `0.4` | What is under the water shows clearly. The value this was tried with, on an Elite3D m6 in an Ultra 60, where it works. |
+| `0.4` | What is under the water shows clearly. What `ultra` sets, and the value this was tried with, on an Elite3D m6 in an Ultra 60, where it works. |
 | `0.3` | Very faint, "almost like fog" in id's words. |
 | `0` | Water is not drawn at all. |
 
-- It is off by default and no quality tier turns it on, **not even
-  `ultra`**. Give it on the command line, after `+xgl_quality` or without
-  it, or type `r_wateralpha 0.4` in the console. It is not saved in
-  `config.cfg`, so it is given again each run.
-- It may only work well on the higher-end boards. The water is blended by
-  the board, and while water is in view more of the map is drawn to show
-  what is behind it. The Creator3D and Elite3D report blending in hardware
-  (`transparency=2` in the `XGL device:` line printed at startup), and the
-  Elite3D m6 is the one board it has been seen working on; for the ZX and
-  SX the line has not been recorded and it has not been tried.
+- Like the other tier settings it follows the order of the command line:
+  `+xgl_quality ultra +r_wateralpha 1` is `ultra` with opaque water, and
+  any `+xgl_quality` after a `+r_wateralpha` replaces it. It can also be
+  typed in the console, `r_wateralpha 0.4`. It is not saved in
+  `config.cfg`.
+- It may only work well on the higher-end boards, which is why only `ultra`
+  has it. The water is blended by the board, and while water is in view
+  more of the map is drawn to show what is behind it. On the Elite3D m6 it
+  was not a large cost. The Creator3D and Elite3D report blending in
+  hardware (`transparency=2` in the `XGL device:` line printed at startup),
+  and the Elite3D m6 is the one board it has been seen working on; for the
+  ZX and SX the line has not been recorded and it has not been tried.
 - Slime, lava and teleporters take the same opacity as water.
 - Unlike GLQuake it needs neither specially processed maps nor `r_novis 1`.
   Monsters and items under water still do not show from above it.
@@ -157,7 +162,7 @@ Most useful first. Everything else is in the
 | `+xgl_detailcache 16` | Set the memory for wall meshes, in MiB, 8 to 64. The default is 8; `high` sets 12 and `ultra` 16. When it is full, detailed walls not drawn lately are dropped and built again when next seen, so more helps where the detail allowance is large. Given after `+xgl_quality`, it replaces the tier's figure. |
 | `+xgl_shapeface 1024` | Set the most triangles one wall face cut along texture shapes may have, 256 to 1024. The default is 256; `high` sets 512 and `ultra` 1024. A face that would need more is cut more coarsely. Given after `+xgl_quality`, it replaces the tier's figure. |
 | `+xgl_shapefigures 1` | Look wall textures over for closed figures (discs, stars, runes, signs) and cut walls along their outlines. It is on at `high` and `ultra` and off by default: maps take longer to load with it, and that has not been timed on a SPARCstation 10 yet. `+xgl_shapefigures 0` turns it off at any tier. Given after `+xgl_quality`, it replaces the tier's setting. |
-| `+r_wateralpha 0.4` | Make water translucent; 1, the default, is opaque. No quality tier sets it, and it may only work well on the higher-end boards. See [translucent water](#translucent-water). |
+| `+r_wateralpha 0.4` | Make water translucent; 1 is opaque. `ultra` sets 0.4 and every other tier 1; it may only work well on the higher-end boards. Given after `+xgl_quality`, it replaces the tier's value. See [translucent water](#translucent-water). |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
@@ -234,6 +239,8 @@ on, which costs some speed, so unprofiled runs should be a little faster.
 About 11,500 triangles a frame are drawn in the first two. Where the time went is in
 [Measured on the Ultra 60](docs/test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
 The Creator3D has not been run at `high` or `ultra`.
+From 0.1.42 `ultra` also draws [translucent water](#translucent-water),
+which the runs in this table did not have.
 
 [SMP](#smp) can help with performance and does improve map load time. 
 

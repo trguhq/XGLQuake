@@ -46,9 +46,12 @@ What each tier sets:
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
 | `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
+| `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
 
-No tier sets `r_wateralpha`: [translucent water](#translucent-water) is
-off at every one of them, `ultra` included, and is asked for by itself.
+The last row is Quake's own setting: only `ultra` has
+[translucent water](#translucent-water), since 0.1.42. It may only work
+well on the higher-end boards, and on the Elite3D m6 it was not a large
+cost.
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -106,7 +109,7 @@ fared.
 | `xgl_swapthread` | 1 | Make the buffer switch on a thread of its own, so that the next frame's computing overlaps the wait for the retrace; 0 makes it on the main thread, as before 0.1.26. See [the buffer switch thread](#the-buffer-switch-thread). |
 | `xgl_profile` | 0 | 1 reports graphics timings and native call counts; 2 adds preparation and cache detail. Output goes to the terminal once per second. |
 | `_snd_mixahead` | 0.3 | Audio lookahead in seconds for XGL; an existing archived value overrides this default. |
-| `r_wateralpha` | 1 | Opacity of water, slime, lava and teleporter surfaces; values below 1 request native blending and show what is behind the surface, also on maps made for opaque water. See [translucent water](#translucent-water). |
+| `r_wateralpha` | 1 | Opacity of water, slime, lava and teleporter surfaces; values below 1 request native blending and show what is behind the surface, also on maps made for opaque water. `ultra` sets .4, the other tiers 1. See [translucent water](#translucent-water). |
 
 Changing `xgl_subdivide`, `xgl_detailerror`, `xgl_detailedge`,
 `xgl_detailface`, `xgl_detaildensity`, `xgl_shapes`, `xgl_shapeworth`,
@@ -184,11 +187,13 @@ Useful values: 0.7 is a strong tint through which what is under the water
 shows faintly, the example in id's GLQuake notes; 0.4 shows it clearly and
 is the value this was tried with, on an Elite3D m6 in an Ultra 60, where
 it works; 0.3 is very faint,
-"almost like fog" in id's words; 0 does not draw the water at all. It is
-not saved in `config.cfg`, and no quality tier sets it, `ultra` included:
-give `+r_wateralpha 0.4` on the command line, with or without
-`+xgl_quality`, or type it in the console. It may only work well on the
-higher-end boards: the Creator3D and Elite3D report blending in hardware
+"almost like fog" in id's words; 0 does not draw the water at all. From
+0.1.42 the `ultra` tier sets 0.4 and every other tier 1; given after
+`+xgl_quality` on the command line, `+r_wateralpha` replaces the tier's
+value, and it can be typed in the console. It is not saved in
+`config.cfg`. It may only work well on the higher-end boards, which is why
+only `ultra` has it; on the Elite3D m6 it was not a large cost. The
+Creator3D and Elite3D report blending in hardware
 (`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
 one board it has been seen working on; for the ZX and SX the line has not
 been recorded and it has not been tried.
