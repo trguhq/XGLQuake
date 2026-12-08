@@ -1,5 +1,20 @@
 # Hardware specifics
 
+## Boards seen
+
+What XGL reported on each board XGLQuake has run on, from the startup
+lines that begin `XGL device:` and `XGL: 24-bit TrueColor visual`. In the
+device line, 2 means hardware (startup requires it for RGB, Z and shading)
+and 1 presumably software. A dash is a value not yet recorded.
+
+| Board | Machine | Solaris, XGL | XGL device | RGB, Z, shading, lighting, transparency | 24-bit TrueColor visuals (gamma) |
+| --- | --- | --- | --- | --- | --- |
+| ZX | SPARCstation 10, 60 MHz SM61 | 2.6, 3.3 | `Sun:LEO` | 2, 2, 2, –, – | one |
+| SX | SPARCstation 20, two 125 MHz HyperSPARC | – | `Sun:SX` | 2, 2, 2, –, – | – |
+| Creator3D | Ultra 1, 200 MHz UltraSPARC | – | – | – | – |
+| Creator3D Series 3 | – | – | `Sun:FFB` | 2, 2, 2, 1, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
+| Elite3D m6 | Ultra 60, two 450 MHz UltraSPARC-II | 7, – | `Sun:AFB` | 2, 2, 2, 2, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
+
 ## Sun ZX
 
 These figures come from [xglbench](../xglbench/README.md) runs in November
@@ -209,21 +224,6 @@ What Sun's documentation says of the board:
   memory reserved is not known.
 - With 4 MB of video memory the larger resolutions (1280x1024 and up) have
   8 bits a pixel only, and so no 24-bit visual to run in.
-
-## Boards seen
-
-What XGL reported on each board XGLQuake has run on, from the startup
-lines that begin `XGL device:` and `XGL: 24-bit TrueColor visual`. In the
-device line, 2 means hardware (startup requires it for RGB, Z and shading)
-and 1 presumably software. A dash is a value not yet recorded.
-
-| Board | Machine | Solaris, XGL | XGL device | RGB, Z, shading, lighting, transparency | 24-bit TrueColor visuals (gamma) |
-| --- | --- | --- | --- | --- | --- |
-| ZX | SPARCstation 10, 60 MHz SM61 | 2.6, 3.3 | `Sun:LEO` | 2, 2, 2, –, – | one |
-| SX | SPARCstation 20, two 125 MHz HyperSPARC | – | `Sun:SX` | 2, 2, 2, –, – | – |
-| Creator3D | Ultra 1, 200 MHz UltraSPARC | – | – | – | – |
-| Creator3D Series 3 | – | – | `Sun:FFB` | 2, 2, 2, 1, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
-| Elite3D m6 | Ultra 60, two 450 MHz UltraSPARC-II | 7, – | `Sun:AFB` | 2, 2, 2, 2, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
 
 ## Other Sun graphics hardware
 
