@@ -196,7 +196,7 @@ static int *xgl_world_order, *xgl_detail_order, *xgl_detail_sorted, xgl_world_co
 static int xgl_hidden_count;
 static model_t *xgl_pvs_world;
 static mleaf_t *xgl_pvs_leaf;
-static int xgl_pvs_novis;
+static int xgl_pvs_novis, xgl_pvs_water;
 /* The settings the cached meshes were built with. */
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
@@ -3371,20 +3371,85 @@ void XGL_DrawWater (void)
     xgl_water_count = 0;
 }
 
+/* What the view's leaf can see when water does not hide what is behind it.
+ * The standard maps were made for opaque water: what a leaf can see stops
+ * at every water surface, and translucent water would show nothing through
+ * it. So for each water face of each leaf in view, what the leaves just
+ * across it can see is added, one surface deep. Those leaves are looked for
+ * a unit either side of the face, at its middle and at points a quarter of
+ * the way in from its corners, and are the ones in another medium than the
+ * leaf the face was found in: water under air, air over water. A leaf
+ * across that is in view already shows that the map was made for
+ * translucent water there, and adds nothing. */
+#define XGL_WATER_VIS_INSET .25f
+static byte *XGL_WaterVis (const byte *vis)
+{
+    static byte seen[MAX_MAP_LEAFS / 8], all[MAX_MAP_LEAFS / 8], crossed[MAX_MAP_LEAFS / 8];
+    model_t *world = cl.worldmodel;
+    mleaf_t *leaf, *other;
+    msurface_t *surface;
+    const byte *more;
+    vec3_t middle, corner, point;
+    int bytes, i, j, k, m, side, index;
+    bytes = (world->numleafs + 7) >> 3;
+    if (bytes > (int)sizeof(seen)) bytes = (int)sizeof(seen);
+    /* A copy: asking what another leaf sees writes over what was given. */
+    memcpy(seen, vis, (size_t)bytes);
+    memcpy(all, vis, (size_t)bytes);
+    memset(crossed, 0, (size_t)bytes);
+    for (i = 0; i < world->numleafs && i < 8 * bytes; ++i) {
+        if (!(seen[i >> 3] & (1 << (i & 7)))) continue;
+        leaf = &world->leafs[i + 1];
+        for (j = 0; j < leaf->nummarksurfaces; ++j) {
+            surface = leaf->firstmarksurface[j];
+            if (!(surface->flags & SURF_DRAWTURB) || surface->numedges < 3) continue;
+            middle[0] = middle[1] = middle[2] = 0;
+            for (k = 0; k < surface->numedges; ++k) {
+                XGL_SurfacePoint(world, surface, k, corner);
+                VectorAdd(middle, corner, middle);
+            }
+            VectorScale(middle, 1.0f / surface->numedges, middle);
+            for (k = 0; k <= surface->numedges; ++k) {
+                if (k < surface->numedges) {
+                    XGL_SurfacePoint(world, surface, k, corner);
+                    for (m = 0; m < 3; ++m) corner[m] += (middle[m] - corner[m]) * XGL_WATER_VIS_INSET;
+                } else VectorCopy(middle, corner);
+                for (side = -1; side <= 1; side += 2) {
+                    for (m = 0; m < 3; ++m) point[m] = corner[m] + side * surface->plane->normal[m];
+                    other = Mod_PointInLeaf(point, world);
+                    index = (int)(other - world->leafs) - 1;
+                    if (index < 0 || index >= world->numleafs || index >= 8 * bytes ||
+                        other->contents == CONTENTS_SOLID || other->contents == leaf->contents) continue;
+                    if ((seen[index >> 3] | crossed[index >> 3]) & (1 << (index & 7))) continue;
+                    crossed[index >> 3] |= (byte)(1 << (index & 7));
+                    more = Mod_LeafPVS(other, world);
+                    for (m = 0; m < bytes; ++m) all[m] |= more[m];
+                }
+            }
+        }
+    }
+    return all;
+}
+
 static void XGL_MarkLeaves (void)
 {
     byte *vis;
     mnode_t *node;
-    int i;
+    int i, water;
     /* Retain the PVS inside a leaf, but invalidate it on r_novis changes and
-     * map/cache transitions. Surface visibility is still marked each frame. */
+     * map/cache transitions, and when water becomes translucent or stops
+     * being. Surface visibility is still marked each frame. */
+    water = r_wateralpha.value < 1;
     if (xgl_pvs_world == cl.worldmodel && xgl_pvs_leaf == r_viewleaf &&
-        xgl_pvs_novis == (r_novis.value != 0)) return;
+        xgl_pvs_novis == (r_novis.value != 0) && xgl_pvs_water == water) return;
     xgl_pvs_world = cl.worldmodel;
     xgl_pvs_leaf = r_viewleaf;
     xgl_pvs_novis = r_novis.value != 0;
+    xgl_pvs_water = water;
     ++r_visframecount;
     vis = r_novis.value ? NULL : Mod_LeafPVS(r_viewleaf, cl.worldmodel);
+    /* Outside the map everything is in view already. */
+    if (vis && water && r_viewleaf != cl.worldmodel->leafs) vis = XGL_WaterVis(vis);
     for (i = 0; i < cl.worldmodel->numleafs; ++i) {
         if (vis && !(vis[i >> 3] & (1 << (i & 7)))) continue;
         node = (mnode_t *)&cl.worldmodel->leafs[i + 1];

@@ -103,7 +103,7 @@ fared.
 | `xgl_swapthread` | 1 | Make the buffer switch on a thread of its own, so that the next frame's computing overlaps the wait for the retrace; 0 makes it on the main thread, as before 0.1.26. See [the buffer switch thread](#the-buffer-switch-thread). |
 | `xgl_profile` | 0 | 1 reports graphics timings and native call counts; 2 adds preparation and cache detail. Output goes to the terminal once per second. |
 | `_snd_mixahead` | 0.3 | Audio lookahead in seconds for XGL; an existing archived value overrides this default. |
-| `r_wateralpha` | 1 | Water opacity; values below 1 request native blending. |
+| `r_wateralpha` | 1 | Opacity of water, slime, lava and teleporter surfaces; values below 1 request native blending and show what is behind the surface, also on maps made for opaque water. See [translucent water](#translucent-water). |
 
 Changing `xgl_subdivide`, `xgl_detailerror`, `xgl_detailedge`,
 `xgl_detailface`, `xgl_detaildensity`, `xgl_shapes`, `xgl_shapeworth`,
@@ -163,6 +163,35 @@ illuminated.
 
 Translucent water and screen color effects use native blending; palette
 effects appear as native overlay geometry.
+
+### Translucent water
+
+`r_wateralpha` below 1 blends water, slime, lava and teleporter surfaces
+over what is behind them; they are drawn last, farthest first. The standard
+maps were made for opaque water: what can be seen from a place stops at
+every water surface, and GLQuake shows nothing through water on them
+unless `r_novis 1` has it draw the whole map. Here, while `r_wateralpha` is
+below 1, what is in view is widened instead: for each water face in view,
+whatever can be seen from just across it is in view too, looking down into
+water and up out of it. A map made for translucent water already has that
+in view, and nothing is added for it. At `r_wateralpha 1`, the default,
+nothing changes and nothing is spent.
+
+It reaches one surface deep: seen through water, a second water surface
+has nothing drawn beyond it unless that was in view anyway. And the server
+decides which monsters and items a client is told of by the map's own
+visibility, so those under water do not show from above it, nor those
+above from under it, as in GLQuake.
+
+The cost is the extra drawing. Replayed off the machine with
+`r_wateralpha 0.4`, walks of `e1m1`, `e1m5` and `start` draw 5%, 2% and 2%
+more world triangles over the whole walk, and 9%, 8% and 5% more in the
+frames that have such a surface in view; the most in one frame is under
+water in `e1m1`, 1663 triangles where the pool alone was 372. Working out
+what is across the water is done once each time the view moves into
+another leaf of the map. None of this is timed on the machine, and whether
+each board blends in hardware is in the `XGL device:` line it prints at
+startup.
 
 ### World detail
 

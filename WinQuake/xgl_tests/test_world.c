@@ -330,11 +330,23 @@ qboolean R_CullBox(vec3_t mins, vec3_t maxs)
     (void)mins; (void)maxs;
     return reject_box;
 }
+/* When set, what each leaf of the model sees: one byte for each leaf. As
+ * with the real one, what is returned is written over by the next call. */
+static const byte *test_vis_rows;
 byte *Mod_LeafPVS(mleaf_t *leaf, model_t *model)
 {
-    (void)leaf; (void)model;
+    static byte row;
     ++pvs_calls;
-    return &test_vis;
+    if (!test_vis_rows) return &test_vis;
+    row = test_vis_rows[leaf - model->leafs];
+    return &row;
+}
+mleaf_t *Mod_PointInLeaf(float *point, model_t *model)
+{
+    mnode_t *node = model->nodes;
+    while (node->contents >= 0)
+        node = node->children[DotProduct(point, node->plane->normal) - node->plane->dist > 0 ? 0 : 1];
+    return (mleaf_t *)node;
 }
 void R_StoreEfrags(efrag_t **efrags)
 {
@@ -680,6 +692,7 @@ static void setup_world(void)
         xgl_palette[i * 3] = xgl_palette[i * 3 + 1] = xgl_palette[i * 3 + 2] = (byte)i;
     realtime = 0;
     test_vis = 1;
+    test_vis_rows = NULL;
     view_planes = 0;
     XGL_WorldNewMap();
 }
@@ -1002,6 +1015,161 @@ static void test_brush_water_and_point_light(void)
     assert(captured_count == 24 && captured_lit == 0);
     assert(captured_opacity == .5f && captured_zwrite == 0);
     assert(xgl_water_count == 0);
+}
+
+/* Translucent water shows what is behind it on a map made for opaque
+ * water, whose leaves see nothing past a water surface: what the leaves
+ * just across each water face in view can see is in view too. */
+static void test_water_visibility(void)
+{
+    static mleaf_t leaves[5];
+    static mnode_t nodes[2];
+    static mplane_t planes[2];
+    static byte rows[5];
+    static msurface_t side_face, *pool_marks[2];
+    static mvertex_t vertices[8];
+    static medge_t edges[8];
+    static int surfedges[8];
+    int i, calls, marked;
+    setup_world();
+    /* Air above z = 0 and a pool below it, whose surface is the test face.
+     * The pool is two leaves, parted at x = 64, and past y = 1000 is a
+     * cave that only one of them sees. */
+    memset(leaves, 0, sizeof(leaves)); memset(nodes, 0, sizeof(nodes)); memset(planes, 0, sizeof(planes));
+    planes[0].normal[0] = 1; planes[0].dist = 64; planes[0].type = PLANE_X;
+    planes[1].normal[1] = 1; planes[1].dist = 1000; planes[1].type = PLANE_Y;
+    test_node.children[0] = (mnode_t *)&leaves[1];
+    test_node.children[1] = &nodes[0];
+    nodes[0].plane = &planes[0]; nodes[0].parent = &test_node;
+    nodes[0].children[0] = (mnode_t *)&leaves[2]; nodes[0].children[1] = &nodes[1];
+    nodes[1].plane = &planes[1]; nodes[1].parent = &nodes[0];
+    nodes[1].children[0] = (mnode_t *)&leaves[4]; nodes[1].children[1] = (mnode_t *)&leaves[3];
+    leaves[0].contents = CONTENTS_SOLID;
+    leaves[1].contents = leaves[4].contents = CONTENTS_EMPTY;
+    leaves[2].contents = leaves[3].contents = CONTENTS_WATER;
+    leaves[1].parent = &test_node; leaves[2].parent = &nodes[0];
+    leaves[3].parent = leaves[4].parent = &nodes[1];
+    for (i = 1; i <= 3; ++i) { leaves[i].firstmarksurface = test_marks; leaves[i].nummarksurfaces = 1; }
+    test_surface.flags = SURF_DRAWTURB;
+    test_surface.extents[0] = test_surface.extents[1] = 16384;
+    /* The pool's leaf under x < 64 has a second water face, where the
+     * cave's air meets it at y = 1000. */
+    memset(vertices, 0, sizeof(vertices)); memset(edges, 0, sizeof(edges));
+    memcpy(vertices, test_vertices, sizeof(test_vertices));
+    for (i = 4; i < 8; ++i) {
+        vertices[i].position[0] = i == 5 || i == 6 ? 48 : 16;
+        vertices[i].position[1] = 1000;
+        vertices[i].position[2] = i >= 6 ? -16 : -112;
+    }
+    for (i = 0; i < 8; ++i) {
+        edges[i].v[0] = i; edges[i].v[1] = (i & 4) + ((i + 1) & 3);
+        surfedges[i] = i;
+    }
+    test_model.vertexes = vertices; test_model.edges = edges; test_model.surfedges = surfedges;
+    side_face = test_surface;
+    side_face.plane = &planes[1];
+    side_face.firstedge = 4;
+    pool_marks[0] = &test_surface; pool_marks[1] = &side_face;
+    leaves[3].firstmarksurface = pool_marks; leaves[3].nummarksurfaces = 2;
+    test_model.leafs = leaves; test_model.numleafs = 4;
+    /* The air sees itself; the pool's leaves see each other, and the one
+     * under x < 64 the cave; the cave sees that one. */
+    rows[1] = 1; rows[2] = 2 | 4; rows[3] = 2 | 4 | 8; rows[4] = 4 | 8;
+    test_vis_rows = rows;
+    r_viewleaf = &leaves[1];
+#define MARKED(leaf) ((leaf).visframe == r_visframecount)
+
+    /* Opaque water: the air alone. */
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1);
+    assert(MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]) && !MARKED(leaves[4]));
+    /* Translucent: asked again for the same leaf, and both leaves under
+     * the face are found, by its middle and by its corners, and what they
+     * see is added, the cave with it. The air on the near side of the face
+     * is no other medium and is not asked about; and it goes one surface
+     * deep: the pool's own face on the cave is not looked across. */
+    r_wateralpha.value = .4f;
+    marked = r_visframecount;
+    begin_frame();
+    assert(r_visframecount == marked + 1 && pvs_calls == calls + 4);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    assert(MARKED(test_node) && MARKED(nodes[0]) && MARKED(nodes[1]));
+    /* Kept while the view stays in its leaf and water stays translucent. */
+    r_wateralpha.value = .7f;
+    begin_frame();
+    r_wateralpha.value = 0;
+    begin_frame();
+    assert(r_visframecount == marked + 1 && pvs_calls == calls + 4);
+    /* Opaque again: the air alone again. */
+    r_wateralpha.value = 1;
+    begin_frame();
+    assert(pvs_calls == calls + 5);
+    assert(MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]) && !MARKED(leaves[4]));
+
+    /* From under water, looking up: the air is across the face. */
+    r_wateralpha.value = .4f;
+    r_viewleaf = &leaves[3];
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 2);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    r_wateralpha.value = 1;
+    begin_frame();
+    assert(!MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+
+    /* A map made for translucent water: the air sees the pool, so there
+     * is nothing to add across the pool's surface, and what the pool sees
+     * is not asked for. */
+    rows[1] = 1 | 2 | 4;
+    leaves[3].nummarksurfaces = 1;
+    r_wateralpha.value = .4f;
+    r_viewleaf = &leaves[1];
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && !MARKED(leaves[4]));
+    /* But the pool is in view now, and so is its face on the cave: that
+     * one is looked across, from the water into the cave's air. */
+    leaves[3].nummarksurfaces = 2;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 2 && MARKED(leaves[4]));
+    rows[1] = 1;
+
+    /* Only a water face is looked across, */
+    test_surface.flags = 0;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    test_surface.flags = SURF_DRAWTURB;
+    /* only into another medium, */
+    leaves[2].contents = leaves[3].contents = CONTENTS_EMPTY;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    /* and never into rock. */
+    leaves[2].contents = leaves[3].contents = CONTENTS_SOLID;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    leaves[2].contents = leaves[3].contents = CONTENTS_WATER;
+    /* With r_novis everything is in view and nothing is asked. */
+    r_novis.value = 1;
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    r_novis.value = 0;
+#undef MARKED
+    XGL_DrawWater();
+    test_vis_rows = NULL;
+    XGL_WorldShutdown();
 }
 
 static void test_projected_detail_priority(void)
@@ -5261,6 +5429,7 @@ int main(void)
     test_cache_and_styles();
     test_projected_detail_priority();
     test_pvs_and_fallback();
+    test_water_visibility();
     test_profile_cache_events();
     test_brush_water_and_point_light();
     test_animated_water_and_sky();
