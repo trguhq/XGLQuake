@@ -91,7 +91,8 @@ headers are not changed, and `clean` removes the copy. `xglbench` takes the
 same option: `gmake XGL_FIXED_HEADERS=1` in its directory.
 
 ### Target platform
-The target uses the native compiler's 32-bit SPARC default. Use a compiler
+The target uses the native compiler's 32-bit SPARC default. `-msupersparc` is
+set and offers some improvement if used with an appropriate CPU. Use a compiler
 configured for that ABI; a 64-bit build is not supported by the original
 engine or the XGL renderer. The build enables `-ffast-math`, matching the
 original Solaris release recipe, and omits `-ansi`. `CC`, `CPPFLAGS`, `CFLAGS`,
