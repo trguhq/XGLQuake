@@ -1079,6 +1079,8 @@ The mode is reported in one `XGL buffer switch:` line.
 - A frame that has less computing to do than the wait is long gains only
   that much, and a frame still lasts a whole number of retrace periods. The
   gain is in the frames that the saving carries across a period boundary.
+  `-xglnowait` leaves the switch out altogether, for timing; see
+  [timing without the retrace](#timing-without-the-retrace).
 - X input is read just before the switch is handed over, and acted on at the
   start of the next frame as before: reading it is an X call. The pointer is
   put back at the center of the window at the same moment. Input that

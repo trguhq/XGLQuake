@@ -72,6 +72,10 @@ A saving that does not carry a frame across one of these boundaries changes
 its profile but not its duration. An average such as a timedemo result mixes
 frames of different lengths.
 
+`-xglnowait`, from XGLQuake 0.1.51, times a demo with no buffer switch and so
+without this wait; the picture flickers. It has not been run on the ZX. See
+[timing without the retrace](render.md#timing-without-the-retrace).
+
 ### The buffer switch from a second thread
 
 Measured on 3 December 2026 with xglbench 0.9.6 (`probe/swap`, built with
@@ -296,6 +300,11 @@ window's size (64.8, 62.1 and 59.5 FPS at 320x240, 640x480 and 800x600; see
 [measured performance](../README.md#measured-performance)): an average just
 under 66 is what most frames of one period and a few of two give.
 
+With `-xglnowait`, which makes no buffer switch, the same machine passed
+that rate: `timedemo demo3` at `medium` gave 128.7 FPS at 320x240 and 69.0
+at 1024x768. See
+[timing without the retrace](render.md#timing-without-the-retrace).
+
 The switch sleeps: the process used under 0.6 ms of processor time for each
 15.1 ms switch. The switch from a second thread (`probe/swap/thread`) has
 not been run on this board.
@@ -469,7 +478,7 @@ more than four lights and translucent water cost on them is still open.
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
 | Creator3D | `creator`, `high` | Works, and has been run at `high`. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
-| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures are held by the buffer switch, which waits for retrace and came 66.1 times a second on this display; see [Elite3D m6](#elite3d-m6). [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
+| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures are held by the buffer switch, which waits for retrace and came 66.1 times a second on this display; see [Elite3D m6](#elite3d-m6). `-xglnowait` times a demo without that wait; see [timing without the retrace](render.md#timing-without-the-retrace). [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
 | GT (Graphics Tower) | `gt`, `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |

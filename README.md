@@ -211,6 +211,7 @@ See [profiling details](docs/profile.md#profiling-details) for interpreting the
 results. According to AI analysis, in the Sun ZX the frame rate moves in
 steps of whole retrace periods (12.7, 15.2, 19.1 FPS), so small savings may not
 change the result, however this stepped behavior is not observed directly in real results.
+`-xglnowait`, above, measures without the buffer switch and so without these steps.
 
 ### Measured performance
 
