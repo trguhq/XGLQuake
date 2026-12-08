@@ -184,7 +184,8 @@ Measured during a game on the SPARCstation 10 with the ZX (one reading,
 3 December 2026): **about 28 MiB in RAM**, and 95 MiB of address space.
 
 The game's own storage is limited to **about 40 MiB**, the sum of the table
-below, with up to 8 MiB more for a moment while a map loads. RAM in use is
+below, with up to 8 MiB more for a moment while a map loads; `high` allows
+4 MiB more for world meshes and `ultra` 8 MiB more. RAM in use is
 less than that until the caches fill, and Quake's heap takes RAM only as it
 is used. The address space is larger because it also counts the XGL and X
 libraries and whatever the ZX maps into the process; how that 95 MiB divides
@@ -194,7 +195,7 @@ the current test machine's 512 MB of memory.
 | What | At most |
 | --- | ---: |
 | Quake's own heap, taken whole at startup | 16 MiB |
-| World meshes | 8 MiB |
+| World meshes (12 MiB at `high`, 16 MiB at `ultra`) | 8 MiB |
 | Texture pixels | 8 MiB |
 | Model colors and model meshes, 1 MiB each | 2 MiB |
 | Program and fixed work space (estimated from a build on another machine) | about 4 MiB |

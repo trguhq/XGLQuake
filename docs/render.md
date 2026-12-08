@@ -43,13 +43,18 @@ What each tier sets:
 | `xgl_entity_triangles` | 0 | 0 | 512 | 2048 | 16384 |
 | `xgl_sprite_cells` | 2 | 4 | 8 | 12 | 16 |
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
+| `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
 triangles (30,500 a second against 125,000); the CG12, an older board in a
 slower machine, is taken as half of the SX again, with no figure behind it. The Creator3D and Elite3D are taken as roughly four and forty times
-the ZX, with much faster processors to prepare the meshes. On the faster boards the 8 MiB mesh cache, not the board, may be
-what limits `ultra`.
+the ZX, with much faster processors to prepare the meshes. On the faster boards the mesh cache, not the board, may be
+what limits `ultra`: 8 MiB did on the Elite3D, where in `demo3` up to eight
+detailed meshes a frame were dropped for want of room and as many built
+again, so `high` has 12 MiB and `ultra` 16 (`xgl_detailcache`) from 0.1.35.
+Whether 16 is enough has not been measured; the `detail meshes evicted`
+figure of `xgl_profile 2` says.
 
 ### Renderer settings
 
@@ -63,6 +68,7 @@ what limits `ultra`.
 | `xgl_detaildensity` | 160 | Triangles a face may have for its apparent size: this times its area over its squared distance, up to `xgl_detailface`. Larger gives near faces their limit sooner; 0 gives every face `xgl_detailface`. |
 | `xgl_detailtris` | 3072 | Detailed wall and brush-entity triangles per frame; faces beyond the allowance draw their coarse mesh. |
 | `xgl_detaildistance` | 512 | Distance within which faces are considered for detail and water uses its finer grid. |
+| `xgl_detailcache` | 8 | Megabytes the world's meshes may take in all, 8 to 64. When they are full, the detailed meshes longest undrawn are dropped, and built again if they come back into view. |
 | `xgl_detailbuild` | 192 | Detailed-mesh triangles built per frame; one mesh is always allowed, 0 removes the limit. It does not apply while a worker on a second processor builds them: see [multiprocessor rendering](#multiprocessor-rendering). |
 | `xgl_shapes` | 1 | Cut walls along the shapes of their textures where a texture has them; 0 draws every wall as a smooth mesh. See [texture shapes](#texture-shapes). |
 | `xgl_shapeworth` | .5 | What a cut along a texture's shapes must gain, as a share of what `xgl_detailerror` and `xgl_detailedge` ask of a split in a smooth mesh, clamped to 1/16–4; smaller makes more cuts, and 1 asks the same of both. |
@@ -85,7 +91,7 @@ what limits `ultra`.
 | `xgl_lightrange` | 4 | Distance, in light radii, beyond which geometry is not illuminated by a dynamic light; 0 removes the limit. |
 | `xgl_alias_shade` | 1 | Shade models on the CPU and submit them unlit; 0 uses native illumination. |
 | `xgl_hudpieces` | 16 | Rectangles of color a status-bar picture is drawn in, besides those its outline takes; 0 draws labelled stand-ins instead. |
-| `xgl_keepbar` | -1 | Leave an unchanged status bar in place instead of clearing and redrawing it: -1 in small windows only, 0 never, 1 whenever possible. |
+| `xgl_keepbar` | -1 | Leave an unchanged status bar in place instead of clearing and redrawing it: -1 where that pays (in small windows only on most boards; in any window on the Elite3D and Creator3D), 0 never, 1 whenever possible. |
 | `xgl_smp` | -1 | Worker thread on a second processor, which prepares models, shares the work of loading a map and builds wall meshes: -1 or `auto` automatic, 0 or `off`, 1 or `on`. See [multiprocessor rendering](#multiprocessor-rendering). |
 | `xgl_swapthread` | 1 | Make the buffer switch on a thread of its own, so that the next frame's computing overlaps the wait for the retrace; 0 makes it on the main thread, as before 0.1.26. See [the buffer switch thread](#the-buffer-switch-thread). |
 | `xgl_profile` | 0 | 1 reports graphics timings and native call counts; 2 adds preparation and cache detail. Output goes to the terminal once per second. |
@@ -231,8 +237,9 @@ with clear shapes are therefore drawn another way, described under
   colored, lit or animated and takes nothing from `xgl_detailtris`. It is
   still built, after the faces in view and as far as the same allowance
   would reach, so that turning toward it finds its detailed mesh ready.
-- When the 8 MiB world cache is full, detailed meshes that have not been
-  drawn recently are released to make room. Coarse meshes are kept.
+- When the world cache is full (8 MiB, or what `xgl_detailcache` says),
+  detailed meshes that have not been drawn recently are released to make
+  room. Coarse meshes are kept.
 - External brush models such as ammo and health boxes keep meshes of their
   own for the length of the map: up to 16 models of at most 64 faces each.
   Larger or further ones are streamed.
@@ -656,6 +663,22 @@ instead of the model's command list. All of this is bounded: 1 MiB for
 colors and 1 MiB for meshes, normal tables and work space. A model whose
 caches cannot be built is drawn by direct recursion instead.
 
+A mesh has room for 8192 points: the model's vertices and the middles of
+its divided edges. A model is held to the most its triangles could come to,
+its own vertices and 3 more a triangle divided once, 12 divided twice, so
+one of up to about 600 triangles has a mesh at either depth. The largest in
+the shareware episode, of 555, comes to 7,519 by that count and has 4,480
+points; all 61 of the episode's models have a mesh at both depths. Until
+0.1.35 the room was 4096 and was counted in vertices as the triangles name
+them, 15 a triangle divided twice, which left every model of more than
+about 250 triangles without a mesh at that depth: ten of the 61, the
+soldier, dog, ogre, zombie, demon, shambler and player among them. Only
+`ultra` allows such a model to be divided twice. On the Elite3D at `ultra`
+an ogre close by, 326 triangles made 5,216, cost about 16 ms a frame drawn
+by recursion. A twice-divided mesh of one of these takes 65 to 206 KiB of
+the 1 MiB; the allowance of `xgl_entity_triangles` lets about three be in
+use in one frame.
+
 `xgl_alias_subdivide` and `xgl_entity_triangles` bound the extra triangles.
 The allowance goes to the nearest models first. It is shared out among all
 the models in view before any is drawn, so the drawing order and a worker
@@ -1036,6 +1059,14 @@ everything, by about 2 ms at 320x240 and in proportion to the view beyond
 that, so `xgl_keepbar` -1 does this only where the view above the bar is at
 most 100,000 pixels; 1 does it at any size and 0 never.
 
+That is the ZX, whose clear of a whole window is a fast path of the board's.
+On the Elite3D the bar kept at 800x600 was the faster (`xgl_keepbar 1`
+against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
+the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
+`Sun:FFB` (Creator3D). The Creator3D is taken to be like the Elite3D and has
+not been measured: if it proves slower there, `+xgl_keepbar 0` is as
+before.
+
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line
 or a center message clears and draws everything as before, and so do the two
@@ -1068,7 +1099,8 @@ The [README](../README.md#memory-limits) has the summary and an approximate
 total.
 
 The existing Solaris main allocates a 16 MiB engine heap. World geometry
-cache storage is capped at another 8 MiB, CPU material pixels and optional
+cache storage is capped at another 8 MiB (12 at `high` and 16 at `ultra`:
+`xgl_detailcache`, up to 64), CPU material pixels and optional
 filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias
 mesh cache, its fixed entry table, the normal tables and the reusable work
 array together are capped at another 1 MiB. The XGL audio ring is 32 KiB,

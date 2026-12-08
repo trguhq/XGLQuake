@@ -69,6 +69,9 @@ void XGL_SetFrameKeep(int lines);
 /* For the frame begun last: 0 if everything was cleared; else the number
  * of frames running, this one included, whose clears left the same rows. */
 int XGL_FrameKeepStreak(void);
+/* Whether, on the board in use, a status bar left in place pays at any
+ * size of window, and not only in a small one. */
+int XGL_DeviceKeepsBar(void);
 void XGL_SetConsoleClip(int lines);
 void XGL_BeginScene(void);
 /* Positions and unit normals are in Quake world coordinates. */

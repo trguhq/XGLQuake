@@ -24,7 +24,8 @@ cvar_t r_fullbright, r_drawentities, r_drawviewmodel, chase_active, r_dynamic;
 dlight_t cl_dlights[MAX_DLIGHTS];
 byte xgl_palette[768];
 
-static xgl_vertex_t captured[4096];
+#define TEST_CAPTURE 16384
+static xgl_vertex_t captured[TEST_CAPTURE];
 static int captured_count, native_lit, material_seen, coverage_mode;
 static int sample_calls, test_light, draw_calls, normalizations;
 static int draw_log_lit[64], draw_log_count[64];
@@ -36,7 +37,7 @@ static int reserved_count, reserved_lit, reserve_calls, prepare_calls;
 /* Records submitted without normals are captured with a zero normal and
  * flagged; plain_capture marks the capture in progress as such. */
 static xgl_color_vertex_t reserved_plain[XGL_ENTITY_BATCH_VERTICES];
-static byte captured_plain[4096];
+static byte captured_plain[TEST_CAPTURE];
 static int reserved_plain_count, plain_capture, plain_submissions;
 /* Triangle strips as submitted: how many, their points, and each one's. */
 static int strip_calls, strip_points, strip_log[64];
@@ -231,7 +232,7 @@ void XGL_DrawTriangles(const xgl_vertex_t *vertices, int count, int lit,
     int i;
     if (expect_alias_lock) assert(audio_lock_depth > 0);
     assert(count > 0 && count % 3 == 0);
-    assert(captured_count + count <= 4096);
+    assert(captured_count + count <= TEST_CAPTURE);
     assert(opacity == 1 && zwrite == 1);
     native_lit = lit;
     if (draw_calls < 64) {
@@ -404,7 +405,7 @@ void XGL_DrawNativeTriangles(const xgl_native_vertex_t *vertices, int count,
     assert(!worker_running && count > 0 && count % 3 == 0);
     assert(opacity == 1 && zwrite == 1);
     capture_reserved();
-    assert(captured_count + count <= 4096);
+    assert(captured_count + count <= TEST_CAPTURE);
     for (i = 0; i < count; ++i) {
         VectorCopy(vertices[i].position, captured[captured_count].position);
         VectorCopy(vertices[i].normal, captured[captured_count].normal);
@@ -422,7 +423,7 @@ void XGL_DrawColorTriangles(const xgl_color_vertex_t *vertices, int count,
     assert(!worker_running && count > 0 && count % 3 == 0);
     assert(opacity == 1 && zwrite == 1);
     capture_reserved();
-    assert(captured_count + count <= 4096);
+    assert(captured_count + count <= TEST_CAPTURE);
     for (i = 0; i < count; ++i) {
         memset(&captured[captured_count], 0, sizeof(captured[0]));
         VectorCopy(vertices[i].position, captured[captured_count].position);
@@ -442,7 +443,7 @@ void XGL_DrawColorStrip(const xgl_color_vertex_t *points, int count,
     assert(!worker_running && count >= 3 && count <= XGL_ALIAS_STRIP_POINTS);
     assert(opacity == 1 && zwrite == 1);
     capture_reserved();
-    assert(captured_count + 3 * (count - 2) <= 4096);
+    assert(captured_count + 3 * (count - 2) <= TEST_CAPTURE);
     for (i = 0; i + 2 < count; ++i)
         for (j = 0; j < 3; ++j) {
             memset(&captured[captured_count], 0, sizeof(captured[0]));
@@ -1803,6 +1804,7 @@ static void test_alias_mesh_batching_and_limits(void)
     trivertx_t *pose;
     xgl_alias_topology_t *topology;
     xgl_alias_cache_t *colors;
+    xgl_vertex_t *expected;
     size_t bytes;
     int i, calls, count, middles;
     reset_test();
@@ -1842,12 +1844,53 @@ static void test_alias_mesh_batching_and_limits(void)
     assert(profile_counts[XGL_PROFILE_ALIAS_TOPOLOGY_MISSES] == 1);
     assert(!profile_counts[XGL_PROFILE_ALIAS_TOPOLOGY_EVICTIONS]);
 
-    /* A valid larger subdivision exceeds the fixed workspace. Decline it
-     * without touching old cache storage; rendering uses its batched fallback. */
+    /* Divided twice, the triangles name 5090 vertices between them, but at
+     * 3185 points: there is room for those, so the mesh is kept, and what
+     * it draws is what the long way drew while the colors were made. */
+    XGL_EntitiesShutdown();
+    expected = (xgl_vertex_t *)malloc(sizeof(captured));
+    assert(expected);
+    xgl_alias_subdivide.value = 2; xgl_entity_triangles.value = 32768;
+    captured_count = 0; xgl_entity_extra_used = 0;
+    XGL_DrawAlias(&cl_entities[1]);
+    count = captured_count;
+    assert(count == 318 * 48 && !only_topology());
+    memcpy(expected, captured, (size_t)count * sizeof(*expected));
+    captured_count = 0; xgl_entity_extra_used = 0;
+    XGL_DrawAlias(&cl_entities[1]);
+    compare_capture(expected, count);
+    topology = only_topology();
+    assert(topology && topology->depth == 2 && topology->vertex_count == 320 + 318 * 15);
+    assert(topology->point_count == 320 + 637 + 2 * 637 + 3 * 318);
+    captured_count = normalizations = 0; xgl_entity_extra_used = 0;
+    XGL_DrawAlias(&cl_entities[1]);
+    compare_capture(expected, count);
+    assert(normalizations == topology->point_count - topology->base_points);
+    assert(only_topology() == topology);
+    free(expected);
+
+    /* The room is for points, and a model is held to the most its
+     * triangles could have: twelve each, divided twice, and its own
+     * vertices. The largest strip that leaves room has a mesh; one
+     * triangle more has none, and nothing kept is disturbed. */
+    XGL_EntitiesShutdown();
+    header = make_alias(632);
+    assert(header->poseverts + header->numtris * 12 == XGL_ALIAS_POSE_POINTS);
+    colors = XGL_AliasColors(header, 10, 2, NULL);
+    assert(colors);
+    topology = XGL_AliasTopology(header, colors, 1);
+    assert(topology && topology == only_topology());
+    assert(topology->point_count <= XGL_ALIAS_POSE_POINTS &&
+           topology->triangle_count == 630 * 16);
+    bytes = xgl_alias_topology_bytes;
+    header = make_alias(633);
     colors = XGL_AliasColors(header, 10, 2, NULL);
     assert(colors);
     assert(!XGL_AliasTopology(header, colors, 1));
     assert(only_topology() == topology && xgl_alias_topology_bytes == bytes);
+    /* Divided once, the same model has room to spare. */
+    colors = XGL_AliasColors(header, 10, 1, NULL);
+    assert(colors && XGL_AliasTopology(header, colors, 1));
     XGL_EntitiesShutdown();
     assert(xgl_alias_topology_bytes == XGL_ALIAS_FIXED_BYTES);
 }

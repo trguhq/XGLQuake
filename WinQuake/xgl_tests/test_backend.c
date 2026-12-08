@@ -859,6 +859,15 @@ static void test_frame_keep(void)
     int i;
     reset_backend();
     memset(raw, 0, sizeof(raw));
+    /* Which boards have the bar kept in any window: the Elite3D and the
+     * Creator3D, by the names XGL gives them, and no other. */
+    assert(device_keeps_bar("Sun:AFB") && device_keeps_bar("Sun:FFB"));
+    assert(device_keeps_bar("Sun:FFB2"));
+    assert(!device_keeps_bar("Sun:LEO") && !device_keeps_bar("Sun:SX"));
+    assert(!device_keeps_bar("Sun:GT") && !device_keeps_bar("Sun:CG12"));
+    assert(!device_keeps_bar("") && !device_keeps_bar(NULL) && !device_keeps_bar("AFB"));
+    assert(!XGL_DeviceKeepsBar());
+    xb.keeps_bar = 1; assert(XGL_DeviceKeepsBar()); xb.keeps_bar = 0;
     /* Unasked, a frame clears the whole window and touches no viewport. */
     XGL_BeginFrame();
     assert(clear_calls == 1 && !viewport_sets && !viewport_gets);

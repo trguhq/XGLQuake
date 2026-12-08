@@ -9,7 +9,12 @@
 #include "xgl_profile.h"
 #include "xgl_smp.h"
 
-#define XGL_WORLD_CACHE_BYTES (8UL * 1024UL * 1024UL)
+/* What the world's meshes may take in all: so much unless xgl_detailcache
+ * gives them more, and never more than the most. */
+#define XGL_WORLD_CACHE_LEAST (8UL * 1024UL * 1024UL)
+#define XGL_WORLD_CACHE_MOST (64UL * 1024UL * 1024UL)
+#define XGL_WORLD_CACHE_BYTES XGL_WorldCacheBytes()
+static size_t XGL_WorldCacheBytes (void);
 #define XGL_WATER_QUEUE 4096
 #define XGL_WORLD_BATCH 384
 /* External brush models (ammo and health boxes) keep their own small mesh
@@ -210,7 +215,7 @@ static xgl_sky_filter_t xgl_sky;
 static int xgl_world_prebuild = 1;
 /* Load-time building stops here, leaving the rest of the cache for detail
  * meshes and for the faces of a very large map, which then build on demand. */
-static size_t xgl_prebuild_bytes = XGL_WORLD_CACHE_BYTES / 8 * 5;
+static size_t xgl_prebuild_bytes = XGL_WORLD_CACHE_LEAST / 8 * 5;
 /* The backend's gamma table, copied when its revision changes. */
 static float xgl_gamma[256];
 static unsigned int xgl_gamma_revision;
@@ -233,6 +238,13 @@ cvar_t xgl_detailtris = {"xgl_detailtris", "3072", false, false, 0, NULL};
 cvar_t xgl_detaildistance = {"xgl_detaildistance", "512", false, false, 0, NULL};
 cvar_t xgl_detailbuild = {"xgl_detailbuild", "192", false, false, 0, NULL};
 cvar_t xgl_detailerror = {"xgl_detailerror", "16", false, false, 0, NULL};
+/* How many megabytes the world's meshes may take in all, 8 to 64. Every
+ * face's coarse mesh is kept, and the detailed and cut meshes have the
+ * rest: when it is full, those longest undrawn are dropped, and built again
+ * if they come back into view. Where many detailed triangles are allowed
+ * in a frame, 8 megabytes is too little to keep what a level shows from one
+ * room to the next. It is 8 from medium down, 12 at high and 16 at ultra. */
+cvar_t xgl_detailcache = {"xgl_detailcache", "8", false, false, 0, NULL};
 cvar_t xgl_detailface = {"xgl_detailface", "192", false, false, 0, NULL};
 cvar_t xgl_detailedge = {"xgl_detailedge", "16", false, false, 0, NULL};
 cvar_t xgl_detaildensity = {"xgl_detaildensity", "160", false, false, 0, NULL};
@@ -404,6 +416,17 @@ texture_t *R_TextureAnimation (texture_t *base)
     return XGL_SurfaceTexture(base, currententity);
 }
 
+static size_t XGL_WorldCacheBytes (void)
+{
+    float megabytes;
+    megabytes = xgl_detailcache.value;
+    if (!(megabytes >= XGL_WORLD_CACHE_LEAST / (1024UL * 1024UL))) return XGL_WORLD_CACHE_LEAST;
+    if (megabytes >= XGL_WORLD_CACHE_MOST / (1024UL * 1024UL)) return XGL_WORLD_CACHE_MOST;
+    return (size_t)megabytes * 1024UL * 1024UL;
+}
+
+/* A limit made smaller than what is kept leaves no room until enough of
+ * the detailed meshes have been dropped. */
 static int XGL_CacheFits (size_t bytes)
 {
     return xgl_cache_bytes <= XGL_WORLD_CACHE_BYTES &&
@@ -2800,7 +2823,8 @@ static void XGL_WorldSetup (void)
     }
     if (xgl_surfaces) XGL_FindWalls();
     if (xgl_surfaces && xgl_world_prebuild) XGL_PrebuildWorld();
-    Con_Printf("XGL: sampled BSP cache limited to 8 MiB; detail follows texture and light contrast; complete coarse fallback\n");
+    Con_Printf("XGL: sampled BSP cache limited to %d MiB; detail follows texture and light contrast; complete coarse fallback\n",
+               (int)(XGL_WORLD_CACHE_BYTES / (1024UL * 1024UL)));
     XGL_ExamineShapes();
 }
 

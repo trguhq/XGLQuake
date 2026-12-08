@@ -873,6 +873,42 @@ static void test_pvs_and_fallback(void)
     assert(captured_count == 0);
 }
 
+/* xgl_detailcache gives the meshes more than their 8 megabytes, never less,
+ * and no more than 64. A face that has no room at one limit has it at a
+ * larger; and a limit brought below what is kept leaves no room at all. */
+static void test_cache_limit(void)
+{
+    const size_t mb = 1024UL * 1024UL;
+    xgl_detailcache.value = 0;
+    assert(XGL_WORLD_CACHE_BYTES == 8 * mb);
+    xgl_detailcache.value = 4;
+    assert(XGL_WORLD_CACHE_BYTES == 8 * mb);
+    xgl_detailcache.value = 12;
+    assert(XGL_WORLD_CACHE_BYTES == 12 * mb);
+    xgl_detailcache.value = 16.9f;
+    assert(XGL_WORLD_CACHE_BYTES == 16 * mb);
+    xgl_detailcache.value = 4096;
+    assert(XGL_WORLD_CACHE_BYTES == 64 * mb);
+    xgl_detailcache.value = 8;
+    setup_world();
+    xgl_cache_bytes = 8 * mb;
+    begin_frame();
+    assert(captured_count == 6 && xgl_surfaces[0].coarse.vertices == NULL);
+    xgl_detailcache.value = 16;
+    setup_world();
+    xgl_cache_bytes = 8 * mb;
+    begin_frame();
+    /* Its coarse mesh, and a detailed one to draw. */
+    assert(xgl_surfaces[0].coarse.vertices && xgl_surfaces[0].detail.vertices);
+    assert(captured_count > 6);
+    assert(xgl_cache_bytes > 8 * mb && xgl_cache_bytes <= 16 * mb);
+    assert(XGL_CacheFits(1) && !XGL_CacheFits(8 * mb));
+    xgl_detailcache.value = 8;
+    assert(!XGL_CacheFits(0));
+    xgl_detailcache.value = 0;
+    setup_world();
+}
+
 static void test_profile_cache_events(void)
 {
     setup_world();
@@ -5179,6 +5215,7 @@ int main(void)
     test_illuminated_copies();
     test_map_load_prebuild();
     test_flat_walls();
+    test_cache_limit();
     test_detail_build_limit();
     test_detail_hysteresis();
     test_detail_eviction();
