@@ -222,8 +222,7 @@ SPARCstation 10.
 
 Approximate XGLQuake 0.1.8 - 0.1.32 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
-current performance on the latest build and is for rough comparison only. There have been modest improvements
-to performance in some circumstances since then.
+current performance on the latest build and is for rough comparison only.
 
 | Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 | 1024x768 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: |
