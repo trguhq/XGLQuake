@@ -69,14 +69,6 @@ rough tiers. Without it the renderer picks the tier from the graphics board
 XGL reports, and says so in one line at startup
 (`XGL: quality ultra chosen for Sun:AFB; +xgl_quality overrides`):
 
-| XGL device | Board | Tier |
-| --- | --- | --- |
-| `Sun:SX` | SX | `low` |
-| `Sun:LEO` | ZX | `medium` |
-| `Sun:FFB` | Creator3D | `high` |
-| `Sun:AFB` | Elite3D | `ultra` |
-| anything else | | `medium` |
-
 `+xgl_quality` on the command line always wins, and a single setting on the
 command line (`+xgl_detailtris 4096`, `+r_wateralpha 1`) replaces that one
 setting of the tier chosen. See [quality settings](docs/render.md).
