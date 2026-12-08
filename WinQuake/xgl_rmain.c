@@ -102,11 +102,12 @@ static const struct {
  * and may be asked for by that hardware's name. Medium is the ZX the
  * renderer was made on. Sun's GBench figures give the SX about a quarter
  * of the ZX's shaded triangles, and the CG12, in a slower machine, is taken
- * as half of that again; the
+ * as half of that again; the GT (Graphics Tower), which has not been run,
+ * is taken as about the SX; the
  * Creator3D and Elite3D are taken as some four and some forty times the ZX,
  * on far faster processors. Only the ZX figures have been measured here. */
 static const struct { const char *name, *tier; } xgl_quality_names[] = {
-    {"cg", "ultralow"}, {"cg12", "ultralow"}, {"sx", "low"}, {"zx", "medium"},
+    {"cg", "ultralow"}, {"cg12", "ultralow"}, {"sx", "low"}, {"gt", "low"}, {"zx", "medium"},
     {"creator", "high"}, {"creator3d", "high"}, {"elite", "ultra"}, {"elite3d", "ultra"}
 };
 static const char *xgl_quality_last = "medium";
@@ -128,7 +129,7 @@ static void XGL_Quality_f (void)
         }
     }
     Con_Printf("usage: xgl_quality ultralow | low | medium | high | ultra\n");
-    Con_Printf("or by hardware: cg12 (ultralow), sx (low), zx (medium), creator (high), elite (ultra)\n");
+    Con_Printf("or by hardware: cg12 (ultralow), sx or gt (low), zx (medium), creator (high), elite (ultra)\n");
     Con_Printf("last chosen: %s; settings given since may have changed it\n", xgl_quality_last);
 }
 

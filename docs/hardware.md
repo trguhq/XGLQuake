@@ -239,7 +239,7 @@ follows is from Sun's documentation, not from trial.
 | Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS, both at 800x600. The `medium` figures seem to be limited by something, perhaps the display's refresh rate. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
-| GT (Graphics Tower) | `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
+| GT (Graphics Tower) | `gt`, `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
 | GS (CG12), GX (CG6), TurboGX, S24, PGX | none | Not believed to be possible due to lacking 24-bit Z-buffered 3D. |
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
