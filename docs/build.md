@@ -1,7 +1,7 @@
 ## Build details
 
 The native target requires 32-bit SPARC Solaris. Development and hardware
-testing use Solaris 2.6 and the [tgcware](https://jupiterrise.com/tgcware/)
+testing use Solaris 2.6 and Solaris 7 and the [tgcware](https://jupiterrise.com/tgcware/)
 GNU utilities. The current target is the single-SM61 SPARCstation 10
 described in the [README](../README.md). Since 3 December 2026 the test
 machine has a second SM61 fitted, for the two-processor measurements in
