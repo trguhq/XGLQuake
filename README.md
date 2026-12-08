@@ -229,20 +229,22 @@ to performance in some circumstances since then.
 #### Ultra quality on the Ultra 60, `timedemo demo3`
 
 Two 450 MHz UltraSPARC-II, Elite3D m6, Solaris 7, 800x600, `+xgl_quality
-ultra`, registered game data, SMP automatic. All runs had `+xgl_profile 2`
-on, which costs some speed, so unprofiled runs should be a little faster.
+ultra`, registered game data, SMP automatic. The runs up to 0.1.36 had
+`+xgl_profile 2` on, which costs some speed, so unprofiled runs should be a
+little faster; for 0.1.42 neither that nor the water setting was recorded.
 
 | Version | FPS | Average frame | What changed |
 | --- | ---: | ---: | --- |
 | 0.1.32 | 33.3 | 30.0 ms | |
 | 0.1.35 | 40.6 | 24.6 ms | Large models kept as meshes when divided twice; 16 MiB for wall meshes instead of 8; status bar left in place between frames. |
 | 0.1.36 | 40.0 | 25.0 ms | Large faces of tiled floors cut along the tiles instead of left plain (up to 1024 triangles a face, was 256): about 12,000 triangles a frame, 3% more. One run; the difference from 0.1.35 is within what single runs vary by. |
+| 0.1.42 | 45.7 | 21.9 ms | `ultra` builds wall meshes half as fine (`xgl_subdivide` 64, was 32), for 2 to 15% fewer wall triangles in replays (0.1.37); closed figures cut into walls (0.1.39); translucent water, which `ultra` sets from 0.1.42. One run. |
 
 About 11,500 triangles a frame are drawn in the first two. Where the time went is in
 [Measured on the Ultra 60](docs/test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
 The Creator3D has not been run at `high` or `ultra`.
 From 0.1.42 `ultra` also draws [translucent water](#translucent-water),
-which the runs in this table did not have.
+which the runs up to 0.1.36 did not have.
 
 #### Translucent water on the Ultra 60, `timedemo demo2`
 
