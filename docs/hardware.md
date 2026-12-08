@@ -32,6 +32,16 @@ with a ZX being `1.0`. GS/CG12, GX/GXPlus/TurboGX/CG6, and TurboGXPlus all under
 | Elite3D m3 | 5.5 |
 | Elite3D m6 | 10.0 |
 
+## Automatic settings
+
+| XGL device | Board | Tier |
+| --- | --- | --- |
+| `Sun:SX` | SX | `low` |
+| `Sun:LEO` | ZX | `medium` |
+| `Sun:FFB` | Creator3D | `high` |
+| `Sun:AFB` | Elite3D | `ultra` |
+| anything else | | `medium` |
+
 ## Sun ZX
 
 These figures come from [xglbench](../xglbench/README.md) runs in November
