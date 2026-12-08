@@ -30,10 +30,13 @@ cd xglbench
 gmake
 ```
 
-The default paths follow the XGL Programmer's Guide:
+XGL's headers are taken from `/usr/openwin/include/xgl`, where Solaris 2.6
+and 7 install them, and its libraries from
+`/opt/SUNWits/Graphics-sw/xgl/lib`, as for the game. `OPENWINHOME` and
+`XGLHOME` change those two places:
 
 ```sh
-gmake XGLHOME=/opt/SUNWits/Graphics-sw/xgl OPENWINHOME=/usr/openwin
+gmake XGLHOME=/path/to/xgl OPENWINHOME=/path/to/openwin
 ```
 
 On Solaris 7, whose `xgl.h` GCC cannot use as it stands, build with the
@@ -48,9 +51,7 @@ followed only by spaces at the end of a line, searches the copy first and
 defines `SUNXGL_WARNING_DISABLE`; see
 [Solaris 7's XGL header](../docs/build.md#solaris-7s-xgl-header). The
 system's headers are not changed, and `clean` removes the copy. Without the
-option the build stops at its first check when it finds such a header. The
-headers are looked for under `XGLHOME/include/xgl` and then under
-`OPENWINHOME/include/xgl`.
+option the build stops at its first check when it finds such a header.
 
 `CC`, `CFLAGS`, `CPPFLAGS`, `LANGFLAGS`, `WARNFLAGS`, `LDFLAGS`, `XGL_LIBS`,
 and `XGL_RPATH` can be overridden. For example, a compiler that does not

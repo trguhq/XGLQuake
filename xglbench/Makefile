@@ -23,8 +23,8 @@ ifdef XB_THREADS
 API_CPPFLAGS += -DXB_THREADS -D_REENTRANT
 THREAD_LIBS = -lpthread -lthread
 endif
-# Where XGL's headers are: under XGLHOME, or with OpenWindows' own.
-XGL_HEADER_DIR ?= $(firstword $(wildcard $(XGLHOME)/include/xgl $(OPENWINHOME)/include/xgl))
+# XGL's headers are in $(OPENWINHOME)/include/xgl, where Solaris 2.6 and 7
+# install them, and its libraries in $(XGLHOME)/lib, as for the game.
 # Solaris 7's xgl.h stops with an #error unless SUNXGL_WARNING_DISABLE is
 # defined, and a line of that block ends in a backslash and a space, which GCC,
 # unlike Sun's compiler, joins to the next line, losing the block's #endif.
@@ -35,7 +35,7 @@ XGL_HEADER_DIR ?= $(firstword $(wildcard $(XGLHOME)/include/xgl $(OPENWINHOME)/i
 XGL_FIXED_HEADERS ?=
 FIXED_INCLUDE = build/include
 XGL_FIXED_CPPFLAGS = $(if $(filter 1,$(XGL_FIXED_HEADERS)),-DSUNXGL_WARNING_DISABLE -I$(FIXED_INCLUDE))
-XGL_CPPFLAGS = $(XGL_FIXED_CPPFLAGS) -I$(XGLHOME)/include -I$(OPENWINHOME)/include
+XGL_CPPFLAGS = $(XGL_FIXED_CPPFLAGS) -I$(OPENWINHOME)/include
 XGL_LDFLAGS = -L$(XGLHOME)/lib -L$(OPENWINHOME)/lib
 XGL_LIBS ?= -lxgl -lX11 -lXext -ldga -ldl -lm
 
@@ -55,13 +55,12 @@ native: sdk-check
 	$(MAKE) xglbench
 
 sdk-check:
-	@test -n "$(XGL_HEADER_DIR)" && test -f "$(XGL_HEADER_DIR)/xgl.h" || { \
-	    echo "XGL SDK header missing: neither $(XGLHOME)/include/xgl/xgl.h" >&2; \
-	    echo "nor $(OPENWINHOME)/include/xgl/xgl.h is there." >&2; \
-	    echo "Set XGLHOME to the Solaris XGL SDK. Use 'make check' for portable tests." >&2; \
+	@test -f "$(OPENWINHOME)/include/xgl/xgl.h" || { \
+	    echo "Missing XGL header $(OPENWINHOME)/include/xgl/xgl.h; set OPENWINHOME to the OpenWindows installation." >&2; \
+	    echo "Use 'make check' for portable tests." >&2; \
 	    exit 1; }
 	@if test "$(XGL_FIXED_HEADERS)" != 1 && \
-	    grep SUNXGL_WARNING_DISABLE "$(XGL_HEADER_DIR)/xgl.h" >/dev/null 2>&1; then \
+	    grep SUNXGL_WARNING_DISABLE "$(OPENWINHOME)/include/xgl/xgl.h" >/dev/null 2>&1; then \
 	    echo "This xgl.h needs XGL_FIXED_HEADERS=1 to build with GCC; see README.md." >&2; exit 1; fi
 	@test -f "$(OPENWINHOME)/include/X11/Xlib.h" || { \
 	    echo "X11 header missing: $(OPENWINHOME)/include/X11/Xlib.h" >&2; \
@@ -69,9 +68,9 @@ sdk-check:
 	    exit 1; }
 
 ifeq ($(XGL_FIXED_HEADERS),1)
-$(FIXED_INCLUDE)/xgl/xgl.h: $(XGL_HEADER_DIR)/xgl.h Makefile
+$(FIXED_INCLUDE)/xgl/xgl.h: $(OPENWINHOME)/include/xgl/xgl.h Makefile
 	@mkdir -p $(FIXED_INCLUDE)/xgl
-	cd $(XGL_HEADER_DIR) && for f in *.h; do \
+	cd $(OPENWINHOME)/include/xgl && for f in *.h; do \
 	    sed 's/\\[ ][ ]*$$//' "$$f" > "$(abspath $(FIXED_INCLUDE))/xgl/$$f" || exit 1; done
 
 $(NATIVE_OBJS): | $(FIXED_INCLUDE)/xgl/xgl.h
