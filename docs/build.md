@@ -33,8 +33,11 @@ holds only what the original Quake sources need. The renderer's own
 interface is in `xgl_render.h`, which only the `xgl_` sources include, so
 renderer work normally rebuilds those alone.
 
-The SDK paths default to `/opt/SUNWits/Graphics-sw/xgl` and `/usr/openwin`.
-Override them if necessary:
+XGL's headers are in `/usr/openwin/include/xgl`, where Solaris 2.6 and 7
+install them, and its libraries in `/opt/SUNWits/Graphics-sw/xgl/lib`. The
+build finds them through `OPENWINHOME` and `XGLHOME`, which default to
+`/usr/openwin` and `/opt/SUNWits/Graphics-sw/xgl` when not set. Either can
+be set in the environment or on the command line:
 
 ```sh
 make -f Makefile.XGL XGLHOME=/path/to/xgl OPENWINHOME=/path/to/openwin

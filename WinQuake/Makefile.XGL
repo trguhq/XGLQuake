@@ -7,6 +7,9 @@ CPPFLAGS ?=
 LDFLAGS ?=
 LANGFLAGS ?=
 WARNFLAGS ?= -Wall -W
+# XGL's libraries are in $(XGLHOME)/lib and its headers in
+# $(OPENWINHOME)/include/xgl. Either may be set in the environment or on the
+# command line; when not set, these defaults are used.
 XGLHOME ?= /opt/SUNWits/Graphics-sw/xgl
 OPENWINHOME ?= /usr/openwin
 BUILD_DIR ?= build/xgl
@@ -15,7 +18,7 @@ HOST_X11_INCLUDE ?=
 HOST_CFLAGS ?= -O2 -ffast-math -std=gnu89 -Wall -Wextra
 TEST_BUILD_DIR ?= build/xgl-tests
 
-XGL_CPPFLAGS = -DXGLQUAKE -D__EXTENSIONS__ -D_REENTRANT -I$(XGLHOME)/include -I$(OPENWINHOME)/include
+XGL_CPPFLAGS = -DXGLQUAKE -D__EXTENSIONS__ -D_REENTRANT -I$(OPENWINHOME)/include
 XGL_LDFLAGS = -L$(XGLHOME)/lib -L$(OPENWINHOME)/lib -R$(XGLHOME)/lib:$(OPENWINHOME)/lib
 XGL_LIBS ?= -lxgl -lX11 -lXext -ldga -ldl -lsocket -lnsl -lpthread -lthread -lm
 
@@ -46,8 +49,8 @@ native: sdk-check
 	$(MAKE) -f Makefile.XGL xglquake
 
 sdk-check:
-	@test -f "$(XGLHOME)/include/xgl/xgl.h" || { \
-	    echo "Missing XGL SDK header; set XGLHOME to the native SDK installation." >&2; exit 1; }
+	@test -f "$(OPENWINHOME)/include/xgl/xgl.h" || { \
+	    echo "Missing XGL header $(OPENWINHOME)/include/xgl/xgl.h; set OPENWINHOME to the OpenWindows installation." >&2; exit 1; }
 	@test -f "$(OPENWINHOME)/include/X11/Xlib.h" || { \
 	    echo "Missing OpenWindows headers; set OPENWINHOME to their installation." >&2; exit 1; }
 
