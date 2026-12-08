@@ -20,7 +20,7 @@ The intent here is to provide software demonstrating 3D hardware that has very l
 other software available. That it runs in a playable manner would be a bonus. It
 does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on a Sun SPARCStation 10
 with 60MHz SM61 processor and ZX graphics. For comparison, a Sun Ultra 60 with 2x 450MHz
-UltraSPARC II and Elite3D-m6 graphics gets about 120 FPS at 320240 with `medium` settings
+UltraSPARC II and Elite3D-m6 graphics gets about 120 FPS at 320x240 with `medium` settings
 and 40 FPS at 800x600 with `ultra` graphics settings.
 
 ## Quick start
