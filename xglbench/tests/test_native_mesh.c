@@ -10,11 +10,19 @@
 
 enum mock_fault {
     MOCK_CORRECT, MOCK_STRIP_AS_LIST, MOCK_LIST_AS_STRIP, MOCK_FLAT_COLOR,
-    MOCK_STRIP_NOT_DRAWN, MOCK_NOTHING_DRAWN
+    MOCK_STRIP_NOT_DRAWN, MOCK_NOTHING_DRAWN,
+    /* For the water probe: a device that draws blended surfaces opaque, one
+     * that takes the transparency for the opacity, and one that draws
+     * nothing once blending is on. */
+    MOCK_BLEND_IGNORED, MOCK_BLEND_REVERSED, MOCK_BLEND_NOT_DRAWN
 };
 
 typedef struct { float x, y; Xgl_color color; } mock_corner;
-typedef struct { mock_corner corner[3]; } mock_triangle;
+/* Opacity is what the device made of the blend state when it drew. */
+typedef struct { mock_corner corner[3]; double opacity; } mock_triangle;
+static int blend_method, blend_equation, blend_freeze, blend_draw_mode;
+static double blend_transparency, blend_back_transparency;
+static Xgl_usgn32 blend_zmask;
 
 static int system_token, context_token, model_token, view_token;
 static enum mock_fault fault;
@@ -51,6 +59,13 @@ void xgl_object_set(Xgl_object object, ...)
         switch (attribute) {
         case XGL_CTX_NEW_FRAME_ACTION: actions = va_arg(args, int); break;
         case XGL_3D_CTX_HLHSR_MODE: (void)va_arg(args, int); break;
+        case XGL_3D_CTX_SURF_TRANSP_METHOD: blend_method = va_arg(args, int); break;
+        case XGL_3D_CTX_SURF_TRANSP_BLEND_EQ: blend_equation = va_arg(args, int); break;
+        case XGL_3D_CTX_BLEND_FREEZE_Z_BUFFER: blend_freeze = va_arg(args, int); break;
+        case XGL_3D_CTX_BLEND_DRAW_MODE: blend_draw_mode = va_arg(args, int); break;
+        case XGL_3D_CTX_Z_BUFFER_WRITE_MASK: blend_zmask = va_arg(args, Xgl_usgn32); break;
+        case XGL_3D_CTX_SURF_FRONT_TRANSP: blend_transparency = va_arg(args, double); break;
+        case XGL_3D_CTX_SURF_BACK_TRANSP: blend_back_transparency = va_arg(args, double); break;
         default: assert(!"unmodeled mesh probe attribute");
         }
     }
@@ -86,6 +101,15 @@ void xgl_context_flush(Xgl_ctx context, Xgl_flush_action action)
     assert(context == b.ctx && action == XGL_FLUSH_SYNCHRONIZE);
 }
 
+/* What a surface drawn now covers of what is behind it. */
+static double mock_opacity(void)
+{
+    if (blend_method != XGL_TRANSP_BLENDED || fault == MOCK_BLEND_IGNORED) return 1;
+    assert(blend_equation == XGL_BLEND_ARBITRARY_BG && blend_draw_mode == XGL_BLEND_DRAW_ALL);
+    assert(blend_transparency == blend_back_transparency);
+    return fault == MOCK_BLEND_REVERSED ? blend_transparency : 1 - blend_transparency;
+}
+
 static void keep(const Xgl_pt_color_f3d *a, const Xgl_pt_color_f3d *c1,
                  const Xgl_pt_color_f3d *c2)
 {
@@ -101,6 +125,7 @@ static void keep(const Xgl_pt_color_f3d *a, const Xgl_pt_color_f3d *c1,
         triangle->corner[i].y = points[i]->y;
         triangle->corner[i].color = fault == MOCK_FLAT_COLOR ? a->color : points[i]->color;
     }
+    triangle->opacity = mock_opacity();
 }
 
 void xgl_polygon(Xgl_ctx context, Xgl_facet_type type, Xgl_facet *facet,
@@ -119,6 +144,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     assert(context == b.ctx && !bounds && !facets && count > 0);
     ++polygon_calls;
     if (fault == MOCK_NOTHING_DRAWN) return;
+    if (fault == MOCK_BLEND_NOT_DRAWN && blend_method == XGL_TRANSP_BLENDED) return;
     for (i = 0; i < count; ++i) {
         assert(lists[i].pt_type == XGL_PT_COLOR_F3D && lists[i].num_pts == 3);
         /* The reference path is the one the device already draws correctly:
@@ -133,6 +159,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
         drawn[drawn_count].corner[2].x = lists[i].pts.color_f3d[2].x;
         drawn[drawn_count].corner[2].y = lists[i].pts.color_f3d[2].y;
         drawn[drawn_count].corner[2].color = lists[i].pts.color_f3d[2].color;
+        drawn[drawn_count].opacity = mock_opacity();
         ++drawn_count;
     }
 }
@@ -184,7 +211,8 @@ Xgl_boolean xgl_context_get_pixel(Xgl_ctx context, Xgl_pt_i2d *point, Xgl_color 
     memset(color, 0, sizeof(*color));
     x = 2.0 * point->x / (b.width - 1) - 1.0;
     y = 2.0 * point->y / (b.height - 1) - 1.0;
-    for (i = drawn_count - 1; i >= 0; --i) {
+    /* In the order drawn, each over what was there: the background is black. */
+    for (i = 0; i < drawn_count; ++i) {
         t = &drawn[i];
         area = (t->corner[1].x - t->corner[0].x) * (double)(t->corner[2].y - t->corner[0].y) -
                (t->corner[2].x - t->corner[0].x) * (double)(t->corner[1].y - t->corner[0].y);
@@ -195,13 +223,15 @@ Xgl_boolean xgl_context_get_pixel(Xgl_ctx context, Xgl_pt_i2d *point, Xgl_color 
               (x - t->corner[0].x) * (t->corner[1].y - t->corner[0].y)) / area;
         w0 = 1.0 - w1 - w2;
         if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-        color->rgb.r = (float)(w0 * t->corner[0].color.rgb.r + w1 * t->corner[1].color.rgb.r +
-                               w2 * t->corner[2].color.rgb.r);
-        color->rgb.g = (float)(w0 * t->corner[0].color.rgb.g + w1 * t->corner[1].color.rgb.g +
-                               w2 * t->corner[2].color.rgb.g);
-        color->rgb.b = (float)(w0 * t->corner[0].color.rgb.b + w1 * t->corner[1].color.rgb.b +
-                               w2 * t->corner[2].color.rgb.b);
-        break;
+        color->rgb.r = (float)(t->opacity * (w0 * t->corner[0].color.rgb.r +
+            w1 * t->corner[1].color.rgb.r + w2 * t->corner[2].color.rgb.r) +
+            (1 - t->opacity) * color->rgb.r);
+        color->rgb.g = (float)(t->opacity * (w0 * t->corner[0].color.rgb.g +
+            w1 * t->corner[1].color.rgb.g + w2 * t->corner[2].color.rgb.g) +
+            (1 - t->opacity) * color->rgb.g);
+        color->rgb.b = (float)(t->opacity * (w0 * t->corner[0].color.rgb.b +
+            w1 * t->corner[1].color.rgb.b + w2 * t->corner[2].color.rgb.b) +
+            (1 - t->opacity) * color->rgb.b);
     }
     return FALSE;
 }
@@ -279,6 +309,9 @@ static void reset_mock(enum mock_fault injected, enum xb_method method, int batc
     drawn_count = 0;
     polygon_calls = strip_calls = list_calls = clears = readbacks = 0;
     strip_points = list_points = 0;
+    blend_method = XGL_TRANSP_NONE; blend_equation = XGL_BLEND_NONE;
+    blend_freeze = 0; blend_draw_mode = XGL_BLEND_DRAW_ALL; blend_zmask = 0;
+    blend_transparency = blend_back_transparency = 0;
 }
 
 static int run_probe(enum mock_fault injected, enum xb_method method, int batch, char *note)
@@ -397,6 +430,83 @@ static void test_rejected_devices(void)
     build_mesh();
 }
 
+static int run_water(enum mock_fault injected, float opacity, int inquiry, int fallback,
+                     char *note)
+{
+    xb_case test;
+    reset_mock(injected, XB_MULTI, 256);
+    b.inquiry.transparency = inquiry; b.allow_fallback = fallback;
+    memset(&test, 0, sizeof(test));
+    test.method = XB_MULTI; test.batch = 256; test.shade = XB_SMOOTH;
+    test.work = XB_DRAW; test.update = XB_STATIC; test.probe = XB_PROBE_WATER;
+    test.opacity = opacity;
+    assert(xb_backend_upload(&mesh));
+    return apply_probe(&test, note, 240);
+}
+
+/* Translucent water: the mesh blended over black must show the opacity's
+ * share of its opaque picture, and the blend stays on for the timing. */
+static void test_water_probe(void)
+{
+    static const enum mock_fault wrong[] = {
+        MOCK_BLEND_IGNORED, MOCK_BLEND_REVERSED, MOCK_BLEND_NOT_DRAWN
+    };
+    char note[240];
+    xb_case test;
+    size_t i;
+    assert(run_water(MOCK_CORRECT, .4f, XGL_INQ_HARDWARE, 0, note));
+    assert(strstr(note, "192 smooth triangles blended at opacity 0.4, Z frozen"));
+    assert(strstr(note, "at 48 pixels") && !strstr(note, "not reported in hardware"));
+    /* Once opaque and once blended, read at the same pixels each time. */
+    assert(polygon_calls == 2 && readbacks == 96 && clears == 3 && !drawn_count);
+    assert(blend_method == XGL_TRANSP_BLENDED && blend_equation == XGL_BLEND_ARBITRARY_BG);
+    assert(fabs(blend_transparency - .6) < 1e-6 && blend_freeze == TRUE);
+    assert(blend_zmask == (Xgl_usgn32)0xffffffffUL);
+    assert(xb_backend_draw(XB_MULTI, 256) == 1 && drawn_count == TRIANGLES);
+    assert(fabs(drawn[0].opacity - .4) < 1e-6);
+    /* Another opacity is held to its own share. */
+    assert(run_water(MOCK_CORRECT, .7f, XGL_INQ_HARDWARE, 0, note));
+    assert(strstr(note, "opacity 0.7"));
+    for (i = 0; i < sizeof(wrong) / sizeof(wrong[0]); ++i) {
+        assert(!run_water(wrong[i], .4f, XGL_INQ_HARDWARE, 0, note));
+        assert(xb_backend_failure() == XB_FAILURE_VALIDATION);
+        assert(strstr(b.error, "water probe: blended at opacity 0.4 over black, pixel"));
+    }
+    /* At exactly one half the two shares are equal, and a device that takes
+     * them the other way round draws the same picture as a correct one. */
+    assert(run_water(MOCK_BLEND_REVERSED, .5f, XGL_INQ_HARDWARE, 0, note));
+    assert(!run_water(MOCK_NOTHING_DRAWN, .4f, XGL_INQ_HARDWARE, 0, note));
+    assert(xb_backend_failure() == XB_FAILURE_VALIDATION);
+    assert(strstr(b.error, "nothing was submitted") ||
+           strstr(b.error, "mostly dark or empty"));
+    /* Blending that XGL does not report in hardware is not timed unasked. */
+    assert(!run_water(MOCK_CORRECT, .4f, XGL_INQ_SOFTWARE, 0, note));
+    assert(xb_backend_failure() == XB_FAILURE_UNSUPPORTED);
+    assert(!polygon_calls && blend_method == XGL_TRANSP_NONE);
+    assert(run_water(MOCK_CORRECT, .4f, XGL_INQ_SOFTWARE, 1, note));
+    assert(strstr(note, "not reported in hardware"));
+    assert(!run_water(MOCK_CORRECT, .4f, XGL_INQ_NOT_SUPPORTED, 1, note));
+    assert(xb_backend_failure() == XB_FAILURE_UNSUPPORTED);
+    /* Only smooth polygons with Z, and an opacity that is a blend at all. */
+    assert(!run_water(MOCK_CORRECT, 1.0f, XGL_INQ_HARDWARE, 0, note));
+    assert(xb_backend_failure() == XB_FAILURE_UNSUPPORTED);
+    assert(!run_water(MOCK_CORRECT, 0.0f, XGL_INQ_HARDWARE, 0, note));
+    reset_mock(MOCK_CORRECT, XB_STRIP, 8);
+    b.inquiry.transparency = XGL_INQ_HARDWARE;
+    assert(xb_backend_upload(&mesh));
+    memset(&test, 0, sizeof(test));
+    test.method = XB_STRIP; test.batch = 8; test.shade = XB_SMOOTH;
+    test.work = XB_DRAW; test.probe = XB_PROBE_WATER; test.opacity = .4f;
+    assert(!apply_probe(&test, note, sizeof(note)));
+    assert(xb_backend_failure() == XB_FAILURE_UNSUPPORTED && !strip_calls);
+    reset_mock(MOCK_CORRECT, XB_MULTI, 256);
+    b.inquiry.transparency = XGL_INQ_HARDWARE; b.current_z = 0;
+    assert(xb_backend_upload(&mesh));
+    test.method = XB_MULTI; test.batch = 256;
+    assert(!apply_probe(&test, note, sizeof(note)));
+    assert(xb_backend_failure() == XB_FAILURE_UNSUPPORTED && !polygon_calls);
+}
+
 /* The single-triangle gate every smooth case passes first reads a mixture
  * of three primary corners; a strip of three points must show the same. */
 static void test_interpolation_gate(void)
@@ -418,7 +528,8 @@ int main(void)
     test_correct_device();
     test_rejected_devices();
     test_interpolation_gate();
+    test_water_probe();
     free_geometry();
-    puts("native mesh probe tests passed (model device; no graphics/SDK validation)");
+    puts("native mesh and water probe tests passed (model device; no graphics/SDK validation)");
     return 0;
 }

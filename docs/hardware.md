@@ -236,6 +236,21 @@ Without `+xgl_quality` on the command line, XGLQuake 0.1.43 and later
 choose the tier from the `XGL device` name: `Sun:SX` low, `Sun:LEO`
 medium, `Sun:FFB` high, `Sun:AFB` ultra, and medium for any other.
 
+What a board costs for the things the renderer does is measured by
+[xglbench](../xglbench/README.md#run), whose short profiles from 0.9.7 put
+the questions still open for each board: what a triangle and a call cost,
+what each light costs and whether more than four are taken, what
+translucent water costs, and how often the buffers can be switched. One
+minute for the key numbers, or three for all of them, from `xglbench`:
+
+```sh
+./xglbench -csv board-quick.csv >board-quick.txt 2>&1
+./xglbench -medium -csv board-medium.csv >board-medium.txt 2>&1
+```
+
+Add `-winsize 800 600` to measure at the size the game is played at. The
+lights and water answers have not been collected on any board yet.
+
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |

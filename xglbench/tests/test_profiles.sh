@@ -37,7 +37,7 @@ XB_TEST_LOG="$test_dir/list.log" "$bench" -list >"$test_dir/default.list"
 test ! -e "$test_dir/list.log" || fail "default listing opened the display"
 for profile in quick medium long extralong; do
     "$bench" "-$profile" -list >"$test_dir/$profile.list"
-    case "$profile" in quick) count=16 ;; medium|long) count=34 ;; *) count=237 ;; esac
+    case "$profile" in quick) count=16 ;; medium|long) count=34 ;; *) count=240 ;; esac
     test "$(wc -l <"$test_dir/$profile.list" | tr -d ' ')" = "$count" ||
         fail "$profile selected the wrong number of cases"
     sort "$test_dir/$profile.list" >"$test_dir/$profile.sorted"
@@ -53,46 +53,64 @@ test ! -s "$test_dir/missing" || fail "extralong dropped a long comparison"
 "$bench" -quick -quick -list >"$test_dir/repeated.list"
 cmp "$test_dir/repeated.list" "$test_dir/quick.list" >/dev/null || fail "repeated same profile changed selection"
 
-# Default profiles emphasize sampled materials, scene timing without a HUD,
-# Quake-like CPU lighting and one matched smooth CPU/XGL lighting comparison.
+# The short profiles put the questions still open about a board: triangle and
+# call costs, lights up to eight, translucent water, clears, switches, one
+# whole frame and two triangle sizes. The comparisons that chose the
+# rendering path are settled and stay out of them.
 for profile in quick medium long; do
-    if grep -E '^texture-map/(point|bilinear|trilinear)/|^transparency-stress/' "$test_dir/$profile.list" >/dev/null; then
-        fail "$profile selected optional native texture mapping or transparency stress"
+    if grep -E '^texture-map/|^transparency-stress/|^lighting/|^texture/|^scene/|^pipeline/|^ui/' \
+        "$test_dir/$profile.list" >/dev/null; then
+        fail "$profile selected a settled comparison, native texturing or transparency stress"
     fi
-    for compute in cpu-smooth xgl-smooth; do
-        grep -x "lighting/submit/multi_polygon/$compute/point-1/depth-1" "$test_dir/$profile.list" >/dev/null ||
-            fail "$profile lost matched $compute lighting"
+    if grep -x 'probe/swap/thread' "$test_dir/$profile.list" >/dev/null; then
+        fail "$profile selected the probe that needs a threaded build"
+    fi
+    for mesh in polygons polygons-8 strips-8; do
+        grep -x "probe/mesh/$mesh" "$test_dir/$profile.list" >/dev/null ||
+            fail "$profile lost mesh probe $mesh"
     done
-    for shade in flat smooth; do
-        grep -x "lighting/quake-like/cpu-$shade/point-1/depth-1" "$test_dir/$profile.list" >/dev/null ||
-            fail "$profile lost Quake-like CPU $shade lighting"
-        grep -x "lighting/baked/cpu-$shade/cached/depth-1" "$test_dir/$profile.list" >/dev/null ||
-            fail "$profile lost cached CPU $shade lighting"
+    for light in unlit-color-points lit-lights-off-1 lit-point-1 lit-point-4 lit-point-8; do
+        grep -x "probe/lighting/$light" "$test_dir/$profile.list" >/dev/null ||
+            fail "$profile lost lighting probe $light"
     done
-    for material in facet-flat vertex-smooth; do
-        grep -x "scene/texture/$material/depth-1" "$test_dir/$profile.list" >/dev/null ||
-            fail "$profile lost scene-only $material frame"
+    for water in probe/water/blended-mesh transparency/opaque/far-to-near \
+                 transparency/blended-zfreeze/far-to-near; do
+        grep -x "$water" "$test_dir/$profile.list" >/dev/null || fail "$profile lost $water"
     done
-    grep -x 'overhead/color-depth-clear' "$test_dir/$profile.list" >/dev/null ||
-        fail "$profile lost combined clear comparison"
+    for other in overhead/color-depth-clear overhead/swap frame/cached/depth-1 \
+                 fill/small/z-on fill/large/z-on; do
+        grep -x "$other" "$test_dir/$profile.list" >/dev/null || fail "$profile lost $other"
+    done
 done
+if grep -E '^probe/lighting/lit-point-16$|^probe/swap/interval$' "$test_dir/quick.list" >/dev/null; then
+    fail "quick took on a medium case"
+fi
 for profile in medium long; do
-    for ui in menu console; do
-        grep -x "ui/$ui" "$test_dir/$profile.list" >/dev/null || fail "$profile omitted native $ui"
+    for added in probe/mesh/strips-32 probe/mesh/triangle-list probe/mesh/triangle-list-8 \
+                 probe/mesh/strips-2 probe/mesh/strips-4 \
+                 probe/lighting/unlit-normal-points probe/lighting/lit-directional-1 \
+                 probe/lighting/lit-point-16 \
+                 probe/state/lit-unlit-grouped probe/state/lit-unlit-alternating \
+                 probe/swap/interval probe/swap/busy-6ms \
+                 probe/persist/depth-only-clear probe/persist/viewport-clear \
+                 overhead/depth-clear area/16px area/100px area/1024px; do
+        grep -x "$added" "$test_dir/$profile.list" >/dev/null || fail "$profile omitted $added"
     done
-    if grep -E '^overhead/(color-clear|depth-clear)$' "$test_dir/$profile.list" >/dev/null; then
-        fail "$profile kept separate clears instead of UI coverage"
-    fi
 done
+# Order is priority: a run that meets its limit loses the last cases first.
 awk '
-    /^scene\/lighting\// { scene=NR }
-    /^frame\/lighting\// { if (!scene) bad++; frame=NR }
-    /^lighting\/baked\/.*\/styles-4\// { if (!frame) bad++; style=NR }
-    /^transparency\// { if (!style) bad++; blends++ }
-    /^texture\/.*\/depth-2$/ { if (blends != 6) bad++; depth=NR }
-    /^pipeline\// { if (!depth) bad++; pipeline++ }
-    END { if (!scene || !frame || !style || !depth || pipeline != 2 || bad) exit 1 }
+    /^probe\/mesh\// { if (lights && NR <= 16) bad++; mesh=NR }
+    /^probe\/lighting\// { if (!mesh) bad++; lights=NR }
+    /^probe\/water\// { if (!lights) bad++; water=NR }
+    /^fill\// { if (!water) bad++; fill=NR }
+    /^probe\/state\// { if (!fill) bad++; state=NR }
+    /^probe\/swap\// { if (!state) bad++; swap=NR }
+    /^area\// { if (!swap) bad++; area++ }
+    END { if (!mesh || !lights || !water || !fill || !state || !swap || area != 3 || NR != 34 || bad) exit 1 }
 ' "$test_dir/long.list" || fail "long profile priority order changed"
+cmp -s "$test_dir/quick.list" - <<LIST || fail "medium does not begin with quick"
+$(sed -n 1,16p "$test_dir/medium.list")
+LIST
 
 "$bench" -quick -test texture-map/point/draw/depth-0 -list >"$test_dir/native.list"
 grep -x 'texture-map/point/draw/depth-0' "$test_dir/native.list" >/dev/null ||
@@ -126,7 +144,7 @@ for profile in quick medium long extralong; do
     awk '/^clock-sleep / { if ($2 <= 0 || $2 > .100001) bad++; sleeps++ }
          END { if (!sleeps || bad) exit 1 }' "$test_dir/$profile.log" ||
         fail "$profile disabled mandatory rest or used uninterruptible sleep chunks"
-    case "$profile" in quick) completed=16 ;; medium) completed=34 ;; long) completed=68 ;; *) completed=474 ;; esac
+    case "$profile" in quick) completed=16 ;; medium) completed=34 ;; long) completed=68 ;; *) completed=480 ;; esac
     grep "Completed $completed cases; 0 skipped/failed" "$test_dir/output" >/dev/null ||
         fail "$profile omitted short samples from its selection"
 done
@@ -410,6 +428,41 @@ if XB_TEST_MESH_COST='1 2' "$bench" -medium -winsize 320 240 -test probe/mesh/po
     fail "an incomplete test-only mesh cost was accepted"
 fi
 
+# What the report makes of the lighting and water probes, against pretended
+# costs: 4 microseconds a triangle unlit, 2 more illuminated, 1.5 more for
+# each light on, and a blended mesh that takes half as long again as the
+# 3.82 of the same polygons opaque.
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
+    "$bench" -medium -winsize 320 240 \
+    -test probe/lighting,probe/mesh/polygons,probe/water,transparency/,overhead/swap \
+    >"$test_dir/output" 2>&1 || fail "lighting and water probes failed at pretended costs"
+mesh_line 'Lights probe, render microseconds a triangle (medians of the trials): unlit 4.00, lit with no light on 6.00, 1 point light 7.50, 4 point lights 12.00, 8 point lights 18.00, 16 point lights 30.00.'
+mesh_line 'Each further point light adds, in microseconds a triangle: about 1.50 from 1 to 4, about 1.50 from 4 to 8, about 1.50 from 8 to 16.'
+mesh_line 'Water probe: the same 2048 small triangles take 1.50x as long blended as opaque'
+grep -E '^    \(11\.7[0-9]+ against 7\.8[0-9]+ ms; probe/water/blended-mesh against probe/mesh/polygons\)\.$' \
+    "$test_dir/output" >/dev/null || fail "water probe times are not those of its two cases"
+grep -E '^  Four large layers, each over more than half the window, take [0-9.]+x as long$' \
+    "$test_dir/output" >/dev/null || fail "blended layers were not compared with opaque ones"
+grep -E '^  Buffer switches alone come one every [0-9.]+ ms, [0-9.]+ a second: no frame$' \
+    "$test_dir/output" >/dev/null || fail "buffer switches were not reported"
+# A case that did not run is left out and the step is taken across it: a
+# filter is a prefix, so one light brings sixteen with it, but not eight.
+# A report without the probes says nothing of them.
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 320 240 \
+    -test probe/lighting/unlit-color,probe/lighting/lit-point-1,probe/lighting/lit-point-4 \
+    >"$test_dir/output" 2>&1 || fail "three lighting probes failed"
+mesh_line 'Lights probe, render microseconds a triangle (medians of the trials): unlit 4.00, 1 point light 7.50, 4 point lights 12.00, 16 point lights 30.00.'
+mesh_line 'Each further point light adds, in microseconds a triangle: about 1.50 from 1 to 4, about 1.50 from 4 to 16.'
+"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+    -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>&1 || fail "plain case failed"
+if grep 'Lights probe\|Water probe\|Four large layers\|Buffer switches alone' "$test_dir/output" >/dev/null; then
+    fail "a probe that did not run was reported"
+fi
+if XB_TEST_LIGHT_COST='1 2 3' "$bench" -medium -winsize 320 240 -test probe/lighting/lit-point-1 \
+    >"$test_dir/output" 2>&1; then
+    fail "an incomplete test-only light cost was accepted"
+fi
+
 # Extralong has a larger finite deadline and keeps protective rest. Setup plus
 # its rest interval can exceed shorter profiles while still fitting extralong.
 XB_TEST_OPEN_ADVANCE=200 "$bench" -extralong -winsize 320 240 -triangles 8 \
@@ -427,7 +480,7 @@ if XB_TEST_OPEN_ADVANCE=2701 XB_TEST_LOG="$test_dir/extra-expiry.log" \
 fi
 grep 'Time limit: 2700 seconds' "$test_dir/output" >/dev/null || fail "extralong overrides changed the ceiling"
 grep 'Profile time budget reached' "$test_dir/output" >/dev/null || fail "extralong remained unbounded"
-grep '474 selected cases not run' "$test_dir/output" >/dev/null || fail "extralong expiry lost unrun cases"
+grep '480 selected cases not run' "$test_dir/output" >/dev/null || fail "extralong expiry lost unrun cases"
 if grep '^lighting-configure ' "$test_dir/extra-expiry.log" >/dev/null; then
     fail "expired extralong profile configured a workload"
 fi
@@ -443,4 +496,4 @@ if grep '^lighting-configure ' "$test_dir/cancel.log" >/dev/null; then fail "can
 test "$(grep -c '^clock-sleep ' "$test_dir/cancel.log")" = 1 || fail "cancellation waited through the entire pause"
 grep 'interrupted' "$test_dir/output" >/dev/null || fail "cooldown cancellation was not reported"
 
-echo 'Profile tests: selection, defaults, overrides, nominal durations, real idle scheduling, mandatory rest, mesh probe findings, slow-frame and deadline rejection and cancellation passed'
+echo 'Profile tests: selection, defaults, overrides, nominal durations, real idle scheduling, mandatory rest, mesh, lighting and water probe findings, slow-frame and deadline rejection and cancellation passed'

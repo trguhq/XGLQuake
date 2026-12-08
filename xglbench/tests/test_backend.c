@@ -15,6 +15,11 @@ static unsigned long test_draw_advance_at;
  * for a triangle sent as a polygon: mesh probe cases only, so that what
  * the report makes of their times can be checked against known costs. */
 static double test_mesh_cost[3];
+/* Pretended microseconds a triangle for the lighting probes: unlit, more
+ * when illuminated, and more again for each light switched on. The fourth
+ * is how many times as long the water probe's blended mesh takes as the
+ * mesh probe's polygons. */
+static double test_light_cost[4];
 #endif
 
 static int test_width;
@@ -161,6 +166,14 @@ int xb_backend_open(const xb_options *options, int width, int height)
     if (delay && sscanf(delay, "%lf %lf %lf", &test_mesh_cost[0], &test_mesh_cost[1],
                         &test_mesh_cost[2]) != 3) {
         fprintf(stderr, "invalid test-only mesh cost\n");
+        exit(2);
+    }
+    test_light_cost[0] = test_light_cost[1] = test_light_cost[2] = 0;
+    test_light_cost[3] = 1;
+    delay = getenv("XB_TEST_LIGHT_COST");
+    if (delay && sscanf(delay, "%lf %lf %lf %lf", &test_light_cost[0], &test_light_cost[1],
+                        &test_light_cost[2], &test_light_cost[3]) != 4) {
+        fprintf(stderr, "invalid test-only light cost\n");
         exit(2);
     }
 #endif
@@ -567,12 +580,18 @@ size_t xb_backend_draw(enum xb_method method, int batch)
     else if (method == XB_STRIP) calls = test_strip_calls;
     else calls = (test_triangles + (size_t)batch - 1) / (size_t)batch;
 #ifdef XB_PROFILE_TEST_CLOCK
-    if (test_case.probe == XB_PROBE_MESH)
+    if (test_case.probe == XB_PROBE_MESH || test_case.probe == XB_PROBE_WATER)
         xb_test_advance(1e-6 * (test_mesh_cost[0] * (double)(method == XB_STRIP ?
                                     test_triangles + 2 * calls : 3 * test_triangles) +
                                 test_mesh_cost[1] * (double)calls +
                                 test_mesh_cost[2] * (double)(method == XB_MULTI ?
-                                    test_triangles : 0)));
+                                    test_triangles : 0)) *
+                        (test_case.probe == XB_PROBE_WATER ? test_light_cost[3] : 1));
+    else if (!strncmp(test_case.name, "probe/lighting/", 15))
+        xb_test_advance(1e-6 * (double)test_triangles *
+                        (test_light_cost[0] + (test_case.xgl_lighting ? test_light_cost[1] +
+                            (test_case.probe == XB_PROBE_LIGHTS_OFF ? 0 :
+                             test_light_cost[2] * (double)test_case.lights) : 0)));
 #endif
     return calls;
 }
