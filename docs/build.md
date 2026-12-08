@@ -89,6 +89,7 @@ backslash followed only by spaces at the end of a line, searches the copy before
 `/usr/openwin/include`, and defines `SUNXGL_WARNING_DISABLE`. The system's
 headers are not changed, and `clean` removes the copy.
 
+### Target platform
 The target uses the native compiler's 32-bit SPARC default. Use a compiler
 configured for that ABI; a 64-bit build is not supported by the original
 engine or the XGL renderer. The build enables `-ffast-math`, matching the
