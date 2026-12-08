@@ -27,7 +27,8 @@ settings, might higher detail than the default `medium`.
 
 ### Build
 
-Tested on Solaris 2.6 and 2.7. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
+Tested on Solaris 2.6 and 2.7. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the Sun XGL SDK (packages installed from CD in Solaris 2.6 or 7),
+and OpenWindows development files.
 From the repository root:
 
 ```sh
