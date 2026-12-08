@@ -138,7 +138,9 @@ water is opaque until it is asked for:
 - It may only work well on the higher-end boards, which is why only `ultra`
   has it. The water is blended by the board, and while water is in view
   more of the map is drawn to show what is behind it. On the Elite3D m6 it
-  was not a large cost. The Creator3D and Elite3D report blending in
+  cost 9% of the frame rate of `demo2` at 800x600 and 12% at 1024x768; see
+  [measured performance](#translucent-water-on-the-ultra-60-timedemo-demo2).
+  The Creator3D and Elite3D report blending in
   hardware (`transparency=2` in the `XGL device:` line printed at startup),
   and the Elite3D m6 is the one board it has been seen working on; for the
   ZX and SX the line has not been recorded and it has not been tried.
@@ -241,6 +243,22 @@ About 11,500 triangles a frame are drawn in the first two. Where the time went i
 The Creator3D has not been run at `high` or `ultra`.
 From 0.1.42 `ultra` also draws [translucent water](#translucent-water),
 which the runs in this table did not have.
+
+#### Translucent water on the Ultra 60, `timedemo demo2`
+
+The same machine, `+xgl_quality ultra`, with water translucent
+(`r_wateralpha 0.4`, what `ultra` sets from 0.1.42) and opaque
+(`+r_wateralpha 1`). One run each, with 0.1.41 or 0.1.42, which draw
+alike; whether `+xgl_profile` was on is not recorded.
+
+| Window | Opaque water | Translucent water, 0.4 | Cost |
+| --- | ---: | ---: | --- |
+| 800x600 | 47.5 FPS, 21.1 ms | 43.4 FPS, 23.0 ms | 4.1 FPS, 9%: 2.0 ms a frame |
+| 1024x768 | 40.1 FPS, 24.9 ms | 35.4 FPS, 28.2 ms | 4.7 FPS, 12%: 3.3 ms a frame |
+
+The cost grows with the window, which suggests that most of it is the
+blending itself, paid for each pixel of water, and less of it the extra
+walls drawn behind the water.
 
 [SMP](#smp) can help with performance and does improve map load time. 
 

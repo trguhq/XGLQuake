@@ -236,7 +236,7 @@ follows is from Sun's documentation, not from trial.
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
 | Creator3D | `creator`, `high` | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
-| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures seem to be limited by something, perhaps the display's refresh rate. [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41. |
+| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures seem to be limited by something, perhaps the display's refresh rate. [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
 | GT (Graphics Tower) | `gt`, `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |

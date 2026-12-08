@@ -50,8 +50,8 @@ What each tier sets:
 
 The last row is Quake's own setting: only `ultra` has
 [translucent water](#translucent-water), since 0.1.42. It may only work
-well on the higher-end boards, and on the Elite3D m6 it was not a large
-cost.
+well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
+frame rate of `demo2`.
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -192,7 +192,9 @@ it works; 0.3 is very faint,
 `+xgl_quality` on the command line, `+r_wateralpha` replaces the tier's
 value, and it can be typed in the console. It is not saved in
 `config.cfg`. It may only work well on the higher-end boards, which is why
-only `ultra` has it; on the Elite3D m6 it was not a large cost. The
+only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
+`demo2` at 800x600 and 12% at 1024x768
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)). The
 Creator3D and Elite3D report blending in hardware
 (`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
 one board it has been seen working on; for the ZX and SX the line has not
