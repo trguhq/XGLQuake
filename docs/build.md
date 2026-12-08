@@ -69,6 +69,25 @@ directory of packages on the Solaris disc; the path depends on the disc:
 pkgadd -d /cdrom/cdrom0/s0/Solaris_7/Product SUNWhea SUNWxwinc SUNWlibm
 ```
 
+### Solaris 7's XGL header
+
+Solaris 7's `xgl.h` stops any program that includes it with an `#error`
+saying XGL is obsolete, unless `SUNXGL_WARNING_DISABLE` is defined. One
+line of that block also ends in a backslash and a space: Sun's compiler
+ignores it, but GCC joins the next line to it and so loses the block's
+`#endif`. Defining `SUNXGL_WARNING_DISABLE` alone therefore does not help.
+The build stops at its first check when it finds such a header, and the
+option below gets past it:
+
+```sh
+make -f Makefile.XGL XGL_FIXED_HEADERS=1
+```
+
+It copies XGL's headers into `WinQuake/build/xgl/include/xgl`, removing any
+backslash followed only by spaces at the end of a line, searches the copy before
+`/usr/openwin/include`, and defines `SUNXGL_WARNING_DISABLE`. The system's
+headers are not changed, and `clean` removes the copy.
+
 The target uses the native compiler's 32-bit SPARC default. Use a compiler
 configured for that ABI; a 64-bit build is not supported by the original
 engine or the XGL renderer. The build enables `-ffast-math`, matching the

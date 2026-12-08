@@ -18,7 +18,17 @@ HOST_X11_INCLUDE ?=
 HOST_CFLAGS ?= -O2 -ffast-math -std=gnu89 -Wall -Wextra
 TEST_BUILD_DIR ?= build/xgl-tests
 
-XGL_CPPFLAGS = -DXGLQUAKE -D__EXTENSIONS__ -D_REENTRANT -I$(OPENWINHOME)/include
+# Solaris 7's xgl.h stops with an #error unless SUNXGL_WARNING_DISABLE is
+# defined, and a line of that block ends in a backslash and a space, which GCC,
+# unlike Sun's compiler, joins to the next line, losing the block's #endif.
+# XGL_FIXED_HEADERS=1 copies XGL's headers into $(FIXED_INCLUDE) with such
+# backslashes removed, searches the copy first and defines
+# SUNXGL_WARNING_DISABLE. Off by default; the system's headers are not changed.
+XGL_FIXED_HEADERS ?=
+FIXED_INCLUDE = $(BUILD_DIR)/include
+XGL_FIXED_CPPFLAGS = $(if $(filter 1,$(XGL_FIXED_HEADERS)),-DSUNXGL_WARNING_DISABLE -I$(FIXED_INCLUDE))
+
+XGL_CPPFLAGS = -DXGLQUAKE -D__EXTENSIONS__ -D_REENTRANT $(XGL_FIXED_CPPFLAGS) -I$(OPENWINHOME)/include
 XGL_LDFLAGS = -L$(XGLHOME)/lib -L$(OPENWINHOME)/lib -R$(XGLHOME)/lib:$(OPENWINHOME)/lib
 XGL_LIBS ?= -lxgl -lX11 -lXext -ldga -ldl -lsocket -lnsl -lpthread -lthread -lm
 
@@ -53,6 +63,18 @@ sdk-check:
 	    echo "Missing XGL header $(OPENWINHOME)/include/xgl/xgl.h; set OPENWINHOME to the OpenWindows installation." >&2; exit 1; }
 	@test -f "$(OPENWINHOME)/include/X11/Xlib.h" || { \
 	    echo "Missing OpenWindows headers; set OPENWINHOME to their installation." >&2; exit 1; }
+	@if test "$(XGL_FIXED_HEADERS)" != 1 && \
+	    grep SUNXGL_WARNING_DISABLE "$(OPENWINHOME)/include/xgl/xgl.h" >/dev/null 2>&1; then \
+	    echo "This xgl.h needs XGL_FIXED_HEADERS=1 to build with GCC; see docs/build.md." >&2; exit 1; fi
+
+ifeq ($(XGL_FIXED_HEADERS),1)
+$(FIXED_INCLUDE)/xgl/xgl.h: $(OPENWINHOME)/include/xgl/xgl.h Makefile.XGL
+	@mkdir -p $(FIXED_INCLUDE)/xgl
+	cd $(OPENWINHOME)/include/xgl && for f in *.h; do \
+	    sed 's/\\[ ][ ]*$$//' "$$f" > "$(abspath $(FIXED_INCLUDE))/xgl/$$f" || exit 1; done
+
+$(OBJECTS): | $(FIXED_INCLUDE)/xgl/xgl.h
+endif
 
 # Older builds have no .d files. Rebuild those objects once to establish
 # complete dependencies, also recovering safely if a .d file is removed.
@@ -187,7 +209,7 @@ print-sources:
 	@echo $(SOURCES)
 
 clean:
-	rm -f $(OBJECTS) $(DEPS) $(DEPS:.d=.d.tmp) xglquake
+	rm -f $(OBJECTS) $(DEPS) $(DEPS:.d=.d.tmp) xglquake $(FIXED_INCLUDE)/xgl/*.h
 
 # Keep this after the default target; a dependency file must not change it.
 # Read existing files only: missing ones are generated with their objects.
