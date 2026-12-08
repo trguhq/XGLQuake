@@ -104,7 +104,7 @@ A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
 will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
-in short the ZX, SX and Creator3D work, the Elite3D should, and the
+in short the ZX, SX, Creator3D and Elite3D work, and the
 CG12 and GT (Graphics Tower) are unknown.
 
 For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
@@ -248,8 +248,10 @@ to performance in some circumstances since then.
 | U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
 | U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
 
-- The Ultra 60's figures barely change with the window's size and seem to be
-  limited by something, perhaps the display's refresh rate.
+- The Ultra 60's figures barely change with the window's size. The buffer
+  switch waits for the display's retrace, which `xglbench` measured on that
+  machine at 66.1 a second, so no frame rate on that display can be higher;
+  see [Elite3D m6](docs/hardware.md#elite3d-m6).
 - The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
   0.1.29 gave 23.1 to 24.0. What the second processor does is under
   [SMP](#smp).

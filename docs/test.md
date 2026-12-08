@@ -397,6 +397,7 @@ What these do not show:
 - The Creator3D, which takes the same status bar change, has not been run
   with it.
 - At `medium` this machine gave 64.8, 62.1 and 59.5 FPS in `demo1` at
-  320x240, 640x480 and 800x600 before these changes, figures that seem
-  limited by something other than the renderer; `medium` has not been run
+  320x240, 640x480 and 800x600 before these changes, figures held by the
+  66.1 buffer switches a second that xglbench later measured on this
+  display ([Elite3D m6](hardware.md#elite3d-m6)); `medium` has not been run
   again with 0.1.35.

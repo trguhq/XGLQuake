@@ -593,8 +593,8 @@ Run the probes with the existing cases they are compared against:
 ./xglbench -extralong -winsize 320 240 -test probe/,overhead/,ui/,submit/strip,submit/multi_polygon/batch-128,submit/triangle_list/batch-128,transform/,subdivide/relight -csv zx-probe.csv >zx-probe.txt 2>&1
 ```
 
-The Sun ZX results of these probes, and what the renderer does about them,
-are in [docs/hardware.md](../docs/hardware.md).
+The Sun ZX and Elite3D m6 results of these probes, and what the renderer
+does about them, are in [docs/hardware.md](../docs/hardware.md).
 
 ## Combined clears and transparency
 

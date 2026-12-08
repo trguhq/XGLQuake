@@ -193,7 +193,10 @@ value, and it can be typed in the console. It is not saved in
 `config.cfg`. It may only work well on the higher-end boards, which is why
 only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
 `demo2` at 800x600 and 12% at 1024x768
-([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)). The
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)).
+By xglbench blending itself costs nothing there
+([Elite3D m6](hardware.md#elite3d-m6)), so that is the cost of the further
+drawing behind the water. The
 Creator3D and Elite3D report blending in hardware
 (`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
 one board it has been seen working on; for the ZX and SX the line has not
@@ -1198,9 +1201,11 @@ That is the ZX, whose clear of a whole window is a fast path of the board's.
 On the Elite3D the bar kept at 800x600 was the faster (`xgl_keepbar 1`
 against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
 the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
-`Sun:FFB` (Creator3D). The Creator3D is taken to be like the Elite3D and has
-not been measured: if it proves slower there, `+xgl_keepbar 0` is as
-before.
+`Sun:FFB` (Creator3D). xglbench has since found every clear on the Elite3D
+m6 to take about 0.1 ms at 1024x768, the shortened one included
+([Elite3D m6](hardware.md#elite3d-m6)). The Creator3D is taken to be like
+the Elite3D and has not been measured: if it proves slower there,
+`+xgl_keepbar 0` is as before.
 
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line
