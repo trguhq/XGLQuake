@@ -120,8 +120,7 @@ again as when the map loaded: which of them have shapes, and how they are
 divided, was settled the other way.
 
 Settings in configuration files or command-line options override these
-defaults. In particular, `xgl_entity_triangles` is saved in `config.cfg`, so
-an older saved value remains in effect until changed.
+defaults.
 
 The original `r_dynamic`, `r_fullbright`, `r_novis`, `r_drawentities`,
 `r_drawviewmodel`, `viewsize`, `fov`, `gamma` and `r_speeds` controls are also
@@ -933,13 +932,11 @@ is first drawn, and reported in one `XGL SMP:` line: a value saved in
 `config.cfg` that the command line overrides is neither acted on nor
 reported.
 
-Quake saves nine of the renderer's settings in `config.cfg`: `xgl_smp`,
-`xgl_alias_subdivide`, `xgl_entity_triangles`, `xgl_sprite_cells`,
-`xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and
-`xgl_swapthread`. The
-command line is applied after that file and overrides it, as does
-`+xgl_quality`, or the tier chosen from the board without it, for the
-settings a tier sets. Any of the nine that is not
+Quake saves five of the renderer's settings in `config.cfg`: `xgl_smp`,
+`xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and `xgl_swapthread`.
+None of them is set by a quality tier; until 0.1.43 four tier settings
+were saved as well. The
+command line is applied after that file and overrides it. Any of the five that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.

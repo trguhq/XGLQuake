@@ -113,10 +113,6 @@ static const struct { const char *name, *tier; } xgl_quality_names[] = {
     {"creator", "high"}, {"creator3d", "high"}, {"elite", "ultra"}, {"elite3d", "ultra"}
 };
 static const char *xgl_quality_last = "medium";
-/* The tier chosen from the device at startup, or -1 once a tier has been
- * asked for by name. */
-static int xgl_quality_auto = -1;
-
 /* The tier for a device by the name XGL gives it. These four have been
  * run; anything else gets medium. */
 static const char *XGL_QualityForDevice (const char *device)
@@ -143,7 +139,6 @@ static void XGL_Quality_f (void)
             for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
                 Cvar_Set((char *)xgl_quality_settings[j], (char *)xgl_quality_tiers[i].values[j]);
             xgl_quality_last = xgl_quality_tiers[i].name;
-            xgl_quality_auto = -1;
             return;
         }
     }
@@ -156,9 +151,7 @@ static void XGL_Quality_f (void)
  * configuration was read. A saved value outlasts the run it was given in,
  * and is easily forgotten. */
 static const char *const xgl_saved_settings[] = {
-    "xgl_smp", "xgl_alias_subdivide", "xgl_entity_triangles", "xgl_sprite_cells",
-    "xgl_hudpieces", "xgl_playercolors", "xgl_ambient", "xgl_maxlights",
-    "xgl_swapthread"
+    "xgl_smp", "xgl_playercolors", "xgl_ambient", "xgl_maxlights", "xgl_swapthread"
 };
 #define XGL_SAVED_SETTINGS ((int)(sizeof(xgl_saved_settings) / sizeof(xgl_saved_settings[0])))
 static float xgl_saved_defaults[XGL_SAVED_SETTINGS];
@@ -197,13 +190,13 @@ static int XGL_OnCommandLine (const char *name)
 }
 
 /* Without +xgl_quality on the command line the tier follows the device.
- * This runs before any configuration is read, so config.cfg and settings
- * on the command line are applied over it. */
+ * This runs before any configuration is read, so settings in
+ * autoexec.cfg and on the command line are applied over it; no tier
+ * setting is saved in config.cfg. */
 static void XGL_AutoQuality (void)
 {
     const char *device, *tier;
     int i, j;
-    xgl_quality_auto = -1;
     for (i = 1; i < com_argc; ++i)
         if (com_argv[i] && !Q_strcasecmp(com_argv[i], "+xgl_quality")) return;
     device = XGL_DeviceName();
@@ -213,7 +206,6 @@ static void XGL_AutoQuality (void)
         for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
             Cvar_Set((char *)xgl_quality_settings[j], (char *)xgl_quality_tiers[i].values[j]);
         xgl_quality_last = xgl_quality_tiers[i].name;
-        xgl_quality_auto = i;
         Con_SafePrintf("XGL: quality %s chosen for %s; +xgl_quality overrides\n", tier,
                        device[0] ? device : "an unknown device");
     }
@@ -222,19 +214,9 @@ static void XGL_AutoQuality (void)
 void XGL_NoteSavedSettings (void)
 {
     char line[512];
-    int i, j, count;
+    int i, count;
     if (xgl_saved_noted) return;
     xgl_saved_noted = 1;
-    /* config.cfg may hold four of another tier's settings from an earlier
-     * run. As a tier on the command line would, the automatic one replaces
-     * them, unless the command line gives the setting itself. */
-    if (xgl_quality_auto >= 0)
-        for (i = 0; i < XGL_SAVED_SETTINGS; ++i)
-            for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
-                if (!strcmp(xgl_saved_settings[i], xgl_quality_settings[j]) &&
-                    !XGL_OnCommandLine(xgl_saved_settings[i]))
-                    Cvar_Set((char *)xgl_saved_settings[i],
-                             (char *)xgl_quality_tiers[xgl_quality_auto].values[j]);
     count = 0;
     strcpy(line, "XGL: saved settings in use, not the defaults:");
     for (i = 0; i < XGL_SAVED_SETTINGS; ++i) {

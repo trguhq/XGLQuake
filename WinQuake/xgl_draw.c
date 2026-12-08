@@ -70,7 +70,7 @@ typedef struct {
  * whatever they show. The setting is how many rectangles a picture's
  * colors may have; its outline, where it has transparent pixels, is
  * followed besides, up to XGL_DRAW_PIECES in all. 0 draws the stand-ins. */
-static cvar_t xgl_hudpieces = {"xgl_hudpieces", "16", true, false, 0, NULL};
+static cvar_t xgl_hudpieces = {"xgl_hudpieces", "16", false, false, 0, NULL};
 #define XGL_DRAW_PIECES 64
 #define XGL_DRAW_PIXELS 8192
 #define XGL_DRAW_TRANSPARENT 255

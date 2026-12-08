@@ -52,7 +52,7 @@ float r_avertexnormals[XGL_VERTEX_NORMALS][3] = {
 #include "anorms.h"
 };
 
-static cvar_t xgl_alias_subdivide = {"xgl_alias_subdivide", "1", true, false, 0, NULL};
+static cvar_t xgl_alias_subdivide = {"xgl_alias_subdivide", "1", false, false, 0, NULL};
 /* How many times the view weapon's triangles are divided in four, 0 to 2:
  * its own setting, apart from the other models'. Dividing it once costs
  * 162 to 570 triangles in every frame, by the weapon. It is divided once
@@ -67,8 +67,8 @@ static cvar_t xgl_flame_subdivide = {"xgl_flame_subdivide", "0", false, false, 0
 /* Whether a model's corners have the colors that fit its skin best
  * (xgl_aliasfit.c) or, at 0, each the texel it lands on. */
 static cvar_t xgl_alias_fit = {"xgl_alias_fit", "1", false, false, 0, NULL};
-static cvar_t xgl_sprite_cells = {"xgl_sprite_cells", "8", true, false, 0, NULL};
-static cvar_t xgl_entity_triangles = {"xgl_entity_triangles", "512", true, false, 0, NULL};
+static cvar_t xgl_sprite_cells = {"xgl_sprite_cells", "8", false, false, 0, NULL};
+static cvar_t xgl_entity_triangles = {"xgl_entity_triangles", "512", false, false, 0, NULL};
 static cvar_t xgl_playercolors = {"xgl_playercolors", "1", true, false, 0, NULL};
 static cvar_t xgl_alias_shade = {"xgl_alias_shade", "1", false, false, 0, NULL};
 /* The fewest triangles a run of a model's triangles must have to be sent as

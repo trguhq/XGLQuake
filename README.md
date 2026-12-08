@@ -133,14 +133,9 @@ setting before it is replaced by the tier's value:
 is `high` with a detail allowance of 4096. The same works in the console:
 `xgl_quality low`, and `xgl_quality` alone names the tiers.
 
-Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
-`xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
-command line are applied after `config.cfg` and override it, `+xgl_quality`
-included; a saved setting that is in use and is not the default is named in
-one `XGL: saved settings in use` line at startup. The tier chosen
-from the board replaces those four as well, so a run without `+xgl_quality`
-is not left with pieces of the tier of the run before; one of them given
-by name on the command line is kept.
+No tier setting is saved in `config.cfg`: each run takes its tier from the
+board or from `+xgl_quality`. A setting to keep from run to run goes on the
+command line or in `id1/autoexec.cfg`.
 
 ### Translucent water
 
