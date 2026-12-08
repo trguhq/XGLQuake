@@ -46,7 +46,7 @@ make -f Makefile.XGL XGLHOME=/path/to/xgl OPENWINHOME=/path/to/openwin
 ### Solaris packages
 
 A fresh Solaris 7 installation needed these packages before XGLQuake would
-build and run. The four header packages are needed only to build; the rest
+build and run. The four header packages and `SUNWarc` are needed only to build; the rest
 are needed to run, with the XGL package for the board in use.
 
 | Package | Contents |
@@ -54,6 +54,7 @@ are needed to run, with the XGL package for the board in use.
 | `SUNWhea` | SunOS header files |
 | `SUNWxwinc` | X Window System header files |
 | `SUNWlibm` | Math library headers, among them `floatingpoint.h`, which GCC's own `math.h` includes |
+| `SUNWarc` | Archive libraries, among them `/usr/ccs/lib/values-Xa.o`, which GCC links into every program |
 | `SUNWxglh` | XGL header files (Sun: only needed for writing XGL programs, which building XGLQuake is) |
 | `SUNWxglrt` | XGL runtime |
 | `SUNWxgldg` | XGL generic loadable libraries |
@@ -66,7 +67,7 @@ are needed to run, with the XGL package for the board in use.
 directory of packages on the Solaris disc; the path depends on the disc:
 
 ```sh
-pkgadd -d /cdrom/cdrom0/s0/Solaris_7/Product SUNWhea SUNWxwinc SUNWlibm
+pkgadd -d /cdrom/cdrom0/s0/Solaris_7/Product SUNWhea SUNWxwinc SUNWlibm SUNWarc
 ```
 
 ### Solaris 7's XGL header
