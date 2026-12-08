@@ -65,7 +65,21 @@ by quake.
 ### Quality
 
 `+xgl_quality` sets the renderer's detail settings together, as one of five
-rough tiers. Without it the renderer runs at **medium**. See [quality settings](docs/render.md).
+rough tiers. Without it the renderer picks the tier from the graphics board
+XGL reports, and says so in one line at startup
+(`XGL: quality ultra chosen for Sun:AFB; +xgl_quality overrides`):
+
+| XGL device | Board | Tier |
+| --- | --- | --- |
+| `Sun:SX` | SX | `low` |
+| `Sun:LEO` | ZX | `medium` |
+| `Sun:FFB` | Creator3D | `high` |
+| `Sun:AFB` | Elite3D | `ultra` |
+| anything else | | `medium` |
+
+`+xgl_quality` on the command line always wins, and a single setting on the
+command line (`+xgl_detailtris 4096`, `+r_wateralpha 1`) replaces that one
+setting of the tier chosen. See [quality settings](docs/render.md).
 
 ```sh
 ./xglquake -winsize 640 480 +xgl_quality high
@@ -75,7 +89,7 @@ rough tiers. Without it the renderer runs at **medium**. See [quality settings](
 | --- | --- | --- |
 | `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Originally intended for CG12 but more realistically low settings for SX or GT. CG12 and CG6 would be too slow. |
 | `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
-| `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
+| `medium` | `zx` | The settings for a ZX and for any board not in the table above. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
 | `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`). |
 
@@ -108,15 +122,16 @@ Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
 `xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
 command line are applied after `config.cfg` and override it, `+xgl_quality`
 included; a saved setting that is in use and is not the default is named in
-one `XGL: saved settings in use` line at startup. So after a
-run at another tier give `+xgl_quality` again, `medium` included, rather
-than leaving it out.
+one `XGL: saved settings in use` line at startup. The tier chosen
+from the board replaces those four as well, so a run without `+xgl_quality`
+is not left with pieces of the tier of the run before; one of them given
+by name on the command line is kept.
 
 ### Translucent water
 
 `r_wateralpha` makes water translucent, so that what is under it shows.
-`ultra` sets it to 0.4; at every other tier, and without `+xgl_quality`,
-water is opaque until it is asked for:
+`ultra` sets it to 0.4, whether asked for or chosen for an Elite3D; at
+every other tier water is opaque until it is asked for:
 
 ```sh
 ./xglquake -winsize 640 480 +xgl_quality high +r_wateralpha 0.4
@@ -190,6 +205,9 @@ Then collect a detailed profile with the same resolution and detail settings:
 ./xglquake -winsize 640 480 +xgl_profile 2 +timedemo demo1 > xglquake-profile.txt 2>&1
 ```
 
+These run at the tier chosen for the board. To compare one board with
+another, or with the figures below, name the tier: `+xgl_quality medium`.
+
 Keep the console closed during playback and quit after each timedemo finishes.
 See [profiling details](docs/profile.md#profiling-details) for interpreting the
 results. According to AI analysis, in the Sun ZX the frame rate moves in
@@ -230,7 +248,7 @@ to performance in some circumstances since then.
 
 About 11,500 triangles a frame are drawn in the first two. Where the time went is in
 [Measured on the Ultra 60](docs/test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
-The Creator3D has not been run at `high` or `ultra`.
+The Creator3D has been run at `high`, without figures recorded; it has not been run at `ultra`.
 From 0.1.42 `ultra` also draws [translucent water](#translucent-water),
 which the runs up to 0.1.36 did not have.
 

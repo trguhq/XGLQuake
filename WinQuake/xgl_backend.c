@@ -788,6 +788,14 @@ int XGL_DeviceKeepsBar(void)
     return xb.keeps_bar;
 }
 
+/* The name XGL gave the device, as "Sun:LEO"; empty before the device is
+ * opened or if XGL gave none. */
+static char xgl_device_name[64];
+const char *XGL_DeviceName(void)
+{
+    return xgl_device_name;
+}
+
 /* Restrict the scene to the rows above the lowest `rows`, so that the clear
  * that follows leaves those alone. This is the sequence the benchmark's
  * viewport probe ran on the device: read the viewport XGL chose for the
@@ -1472,6 +1480,8 @@ void XGLB_Init(Display *display, Window window, int width, int height)
         inquiry->name ? inquiry->name : "unknown", inquiry->true_color, inquiry->hlhsr,
         inquiry->shading, inquiry->lighting, inquiry->transparency);
     xb.keeps_bar = device_keeps_bar(inquiry->name);
+    xgl_device_name[0] = 0;
+    if (inquiry->name) strncat(xgl_device_name, inquiry->name, sizeof(xgl_device_name) - 1);
     if (!inquiry->dga_flag || inquiry->true_color != XGL_INQ_HARDWARE ||
         inquiry->hlhsr != XGL_INQ_HARDWARE || inquiry->shading != XGL_INQ_HARDWARE ||
         inquiry->maximum_buffer < 2) {

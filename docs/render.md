@@ -71,7 +71,7 @@ fared.
 
 | Setting | Default | Effect |
 | --- | ---: | --- |
-| `xgl_quality` | medium | A command, not a setting: `ultralow`, `low`, `medium`, `high` or `ultra`, or `cg12`, `sx` or `gt`, `zx`, `creator` or `elite` for the same five by hardware, sets the detail settings below together. Settings given after it override it one at a time. See the [README](../README.md#quality) for what each tier sets. |
+| `xgl_quality` | by board | Without it on the command line the tier follows the XGL device: `Sun:SX` low, `Sun:LEO` (ZX) medium, `Sun:FFB` (Creator3D) high, `Sun:AFB` (Elite3D) ultra, anything else medium. A command, not a setting: `ultralow`, `low`, `medium`, `high` or `ultra`, or `cg12`, `sx` or `gt`, `zx`, `creator` or `elite` for the same five by hardware, sets the detail settings below together. Settings given after it override it one at a time. See the [README](../README.md#quality) for what each tier sets. |
 | `xgl_subdivide` | 128 | Edge length, in texels, above which a detailed mesh always splits an edge, clamped to 8–256; smaller is finer. |
 | `xgl_detailerror` | 16 | Color difference, of 255, that a new vertex must make to be worth adding, clamped to 1–255; smaller is finer. |
 | `xgl_detailedge` | 16 | Edges of this many texels or less are never split, clamped to 4–64; smaller is finer. |
@@ -938,7 +938,8 @@ Quake saves nine of the renderer's settings in `config.cfg`: `xgl_smp`,
 `xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and
 `xgl_swapthread`. The
 command line is applied after that file and overrides it, as does
-`+xgl_quality` for the settings a tier sets. Any of the nine that is not
+`+xgl_quality`, or the tier chosen from the board without it, for the
+settings a tier sets. Any of the nine that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.

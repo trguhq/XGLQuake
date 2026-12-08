@@ -72,6 +72,7 @@ int XGL_FrameKeepStreak(void);
 /* Whether, on the board in use, a status bar left in place pays at any
  * size of window, and not only in a small one. */
 int XGL_DeviceKeepsBar(void);
+const char *XGL_DeviceName(void);
 void XGL_SetConsoleClip(int lines);
 void XGL_BeginScene(void);
 /* Positions and unit normals are in Quake world coordinates. */
