@@ -53,8 +53,11 @@ the ZX, with much faster processors to prepare the meshes. On the faster boards 
 what limits `ultra`: 8 MiB did on the Elite3D, where in `demo3` up to eight
 detailed meshes a frame were dropped for want of room and as many built
 again, so `high` has 12 MiB and `ultra` 16 (`xgl_detailcache`) from 0.1.35.
-Whether 16 is enough has not been measured; the `detail meshes evicted`
-figure of `xgl_profile 2` says.
+With 16 the same demo dropped 0.11 meshes a frame on average where it had
+dropped 0.91, and 1.3 at the most where it had dropped 8.1; see
+[Measured on the Ultra 60](test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
+The `detail meshes evicted` figure of `xgl_profile 2` says how a run
+fared.
 
 ### Renderer settings
 

@@ -146,25 +146,52 @@ Keep the console closed during playback and quit after each timedemo finishes.
 See [profiling details](docs/profile.md#profiling-details) for interpreting the
 results. According to AI analysis, in the Sun ZX the frame rate moves in
 steps of whole retrace periods (12.7, 15.2, 19.1 FPS), so small savings may not
-change the result, however this stepped behavior is not observed directly in real results:
+change the result, however this stepped behavior is not observed directly in real results.
 
-Approximate XGLQuake 0.1.8 - 0.1.32 +timedemo 1 results at medium/normal quality (there was some variance
+### Measured performance
+
+All figures are `timedemo` results in frames a second (FPS), one run each
+unless noted. A single run differs from the next by about 0.5 FPS on the
+SPARCstation 10.
+
+#### Medium quality, `timedemo demo1`
+
+Approximate XGLQuake 0.1.8 - 0.1.32 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
 current performance on the latest build and is for rough comparison only. There have been modest improvements
 to performance in some circumstances since then.
 
 | Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 |
-| --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | --- | --- | ---: | ---: | ---: |
 | SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | |
 | SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | |
 | SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | |
 | SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | |
+| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | |
 | SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | |
 | U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
 | U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
 
-The Ultra 60's figures barely change with the window's size and seem to be
-limited by something, perhaps the display's refresh rate.
+- The Ultra 60's figures barely change with the window's size and seem to be
+  limited by something, perhaps the display's refresh rate.
+- The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
+  0.1.29 gave 23.1 to 24.0. How its 3 FPS over one processor is made up is
+  under [SMP](#smp).
+
+#### Ultra quality on the Ultra 60, `timedemo demo3`
+
+Two 450 MHz UltraSPARC-II, Elite3D m6, Solaris 7, 800x600, `+xgl_quality
+ultra`, registered game data, SMP automatic. Both runs had `+xgl_profile 2`
+on, which costs some speed, so unprofiled runs should be a little faster.
+
+| Version | FPS | Average frame | What changed |
+| --- | ---: | ---: | --- |
+| 0.1.32 | 33.3 | 30.0 ms | |
+| 0.1.35 | 40.6 | 24.6 ms | Large models kept as meshes when divided twice; 16 MiB for wall meshes instead of 8; status bar left in place between frames. |
+
+About 11,500 triangles a frame are drawn in both. Where the time went is in
+[Measured on the Ultra 60](docs/test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
+The Creator3D has not been run at `high` or `ultra`.
 
 [SMP](#smp) can help with performance and does improve map load time. 
 
