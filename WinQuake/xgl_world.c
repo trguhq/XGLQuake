@@ -278,9 +278,10 @@ cvar_t xgl_flatwall = {"xgl_flatwall", "1", false, false, 0, NULL};
  * out: see XGL_ShapesJudge. */
 cvar_t xgl_shapegrain = {"xgl_shapegrain", ".6", false, false, 0, NULL};
 /* 1: a texture is also looked over for closed figures, a disc, a star, a
- * rune, and cut along their outlines: see XGL_ShapesFigures. Off to begin
- * with, as at medium, until its cost in load time is known on the SM61. */
-cvar_t xgl_shapefigures = {"xgl_shapefigures", "0", false, false, 0, NULL};
+ * rune, and cut along their outlines: see XGL_ShapesFigures. On to begin
+ * with, as at medium: it costs load time and next to nothing in a frame.
+ * The tiers below medium turn it off. */
+cvar_t xgl_shapefigures = {"xgl_shapefigures", "1", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);

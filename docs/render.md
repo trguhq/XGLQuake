@@ -45,7 +45,7 @@ What each tier sets:
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
-| `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
+| `xgl_shapefigures` | 0 | 0 | 1 | 1 | 1 |
 | `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
 | `xgl_maxlights` | 4 | 4 | 4 | 4 | 8 |
 
@@ -93,7 +93,7 @@ fared.
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
-| `xgl_shapefigures` | 0 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `high` until that is measured on the SPARCstation 10. |
+| `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -682,7 +682,7 @@ third more vertices in each frame. Twice the pieces to a repeat adds under
 quarter of a level by it. None of this has been timed on the machine.
 
 **Closed figures.** Straight cuts can only box in a star, a disc or an
-arrow. With `xgl_shapefigures` on, as it is at `high` and `ultra`, each texture
+arrow. With `xgl_shapefigures` on, as it is at `medium` and above, each texture
 is also looked over for such figures, the way contours are commonly found
 in pictures (`xgl_figures.c`): its colors are gathered into five or six
 classes, touching texels of one class are a region, and a region that
@@ -726,10 +726,13 @@ is of the examination there, it would be some seconds more for a map whose
 textures are all new, and about four tenths less than that with a second
 processor.
 `xgl_shapefigures 0` takes all of it off again, and the engine reports the
-time at each map load either way. Because of that cost it was on at
-`medium` in 0.1.39 only: since 0.1.40 it is off there, and so by default,
-until it has been timed on the SPARCstation 10; `+xgl_shapefigures 1`
-turns it on at any tier.
+time at each map load either way. It was on at `medium` in 0.1.39 and off
+there from 0.1.40 to 0.1.45, waiting to be timed on the SPARCstation 10.
+From 0.1.46 it is on at `medium` and above, and so by default, and off at
+`low` and `ultralow`: by the estimate above it costs a map of new textures
+a few seconds on that machine and a frame nothing that shows. It still has
+not been timed there. `+xgl_shapefigures 0` turns it off at any tier and
+`+xgl_shapefigures 1` on.
 
 ### Frame order
 
@@ -1270,7 +1273,7 @@ texels square and about 4 MiB for the largest examined, 256 square; with a
 worker two are examined at a time.
 Looking textures over for [closed figures](#texture-shapes) has 1.6 MiB of
 fixed scratch space for each of the two examinations, 3.2 MiB in all, none
-of it touched while `xgl_shapefigures` is 0.
+of it touched while `xgl_shapefigures` is 0, as at `low` and `ultralow`.
 Native contexts, window buffers, program data and
 library allocations are additional. These limits are not a measurement of
 total process memory.
