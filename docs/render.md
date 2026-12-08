@@ -24,7 +24,7 @@ What each tier sets:
 
 | Setting | `ultralow` | `low` | `medium` | `high` | `ultra` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `xgl_subdivide` | 256 | 256 | 128 | 64 | 32 |
+| `xgl_subdivide` | 256 | 256 | 128 | 64 | 64 |
 | `xgl_detailerror` | 48 | 32 | 16 | 10 | 6 |
 | `xgl_detailedge` | 48 | 32 | 16 | 10 | 6 |
 | `xgl_detailface` | 32 | 64 | 192 | 384 | 1024 |
@@ -467,12 +467,23 @@ are made depends on a step of detail that follows the distance:
   a model is drawn from the same meshes, and one too far off to be cut must
   not take what a nearer one is drawn from.
 - One face has at most `xgl_shapeface` triangles: 256 from `medium` down,
-  512 at `high`, 1024 at `ultra`. A large face of a busy texture is cut at
-  the finest step that fits; that is found out the first time and
-  remembered. If no step fits, the steps are tried again with the baked
+  512 at `high`, 1024 at `ultra`. A face whose cuts come to more loses its
+  fine light before any of its cuts: the same cuts are tried with the baked
   light carried over pieces twice as long as `xgl_subdivide` allows, then
-  four times, then over whole pieces, and only a face that nothing fits is
-  left plain. Until 0.1.36 the limit was 256 at every tier and a face that
+  four times, then over whole pieces, and only then the next step down,
+  which cuts less. What fits is found out the first time and remembered,
+  and only a face that nothing fits is left plain. In 0.1.36 the lower
+  steps were tried first, and at `ultra`, with pieces halved to 32 units
+  for the light, a large face of a busy texture gave up its cuts to keep
+  its light: in replays the slipgate's face in `start`, seen close, was as
+  far from its texture cut as uncut, 9 to 12 of 255, and is 7 to 8 with
+  the light given up first. Over that whole walk the walls' color error
+  falls from 6.70 to 5.96 for 6% more wall triangles; in `e1m1` and `e1m5`
+  nothing measurable changes. From 0.1.37 `ultra` also has `xgl_subdivide`
+  64 where it had 32: in the same replays 12% fewer wall triangles in
+  `e1m1`, 15% fewer in `e1m5` and 2% fewer in `start`, for a color error
+  .11 to .15 of 255 higher in the first two. Not yet timed on the Elite3D.
+  Until 0.1.36 the limit was 256 at every tier and a face that
   no step fitted was left plain at once: at `ultra`, where pieces are many
   and are halved down to 32 units for the light, a large face of a tiled
   floor came to more than 256 at every step and showed as a smooth patch

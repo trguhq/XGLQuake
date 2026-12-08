@@ -4139,6 +4139,17 @@ static void test_shape_limits(void)
     xgl_shapeface.value = 100000;
     begin_frame();
     assert(xgl_surfaces[0].detail.count / 3 == large);
+    /* Too much for one mesh loses its fine light before any of its cuts:
+     * with pieces asked so short that this step no longer fits, the face
+     * is cut at the same step, in at least as many triangles, and not at a
+     * lower step that would fit with the light as asked. */
+    i = xgl_surfaces[0].shape_step;
+    xgl_subdivide.value = 8;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_step == i);
+    assert(xgl_surfaces[0].detail.count / 3 >= large && xgl_surfaces[0].detail.count / 3 <= XGL_SHAPE_TRIANGLES);
+    assert(captured_count == xgl_surfaces[0].detail.count && fabs(captured_area() - 256.0f * 256.0f) < 16);
+    xgl_subdivide.value = 256;
     xgl_shapeface.value = 512;
     begin_frame();
     i = xgl_surfaces[0].detail.count / 3;

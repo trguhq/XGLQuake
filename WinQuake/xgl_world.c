@@ -1494,19 +1494,20 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
     anchor[3] = st[0][0]; anchor[4] = st[0][1];
     built = 0; step = 0; nothing = 0;
     steps = request->plan_count;
-    longest = request->longest;
-    /* Too much for one mesh: the next step down that cuts less. A step
-     * that cuts nothing this face shows ends it: no lower one will. When
-     * no step fits, the same steps again with the light carried over pieces
-     * twice as long, then four times, then over whole pieces: a wall that
-     * is cut with its light a little coarse shows less than a plain face
-     * among cut ones. */
-    for (pass = 0; pass < XGL_SHAPE_LIGHT_PASSES && steps > 0 && !built; ++pass) {
-        for (i = 0; i < steps; ++i) {
+    /* Too much for one mesh: first the same cuts with the baked light
+     * carried over pieces twice as long, then four times, then over whole
+     * pieces, and only then the next step down, which cuts less. The light
+     * changes slowly across a wall and a shape left out shows more than
+     * light a little coarse: tried the other way about, a large face of a
+     * busy texture lost its cuts to keep its light. A step that cuts
+     * nothing this face shows ends it: no lower one will, at any length of
+     * piece. */
+    for (i = 0; i < steps && !built; ++i) {
+        longest = request->longest;
+        for (pass = 0; pass < XGL_SHAPE_LIGHT_PASSES; ++pass) {
             pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, longest,
                                       request->shape_triangles);
             if (!pieces) {
-                /* Nor will it at any length of piece. */
                 steps = i;
                 nothing = !i;
                 break;
@@ -1516,8 +1517,8 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
                 step = request->plan_step[i];
                 break;
             }
+            longest = pass + 2 < XGL_SHAPE_LIGHT_PASSES ? longest * 2 : XGL_SHAPE_LIGHT_WHOLE;
         }
-        longest = pass + 2 < XGL_SHAPE_LIGHT_PASSES ? longest * 2 : XGL_SHAPE_LIGHT_WHOLE;
     }
     /* The step asked for is not too much when it cuts nothing here. */
     if (nothing) step = request->shape_step;
