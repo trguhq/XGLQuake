@@ -1145,6 +1145,32 @@ half a millisecond. None of this has been timed on the machine.
 Measure the benefit on the target with the
 [Sun ZX timedemo comparison](test.md#compare-single-cpu-and-smp-rendering-on-the-sun-zx).
 
+### Timing without the retrace
+
+On the Sun ZX and the Elite3D the buffer switch does not return before the
+display's next retrace, so a frame lasts a whole number of retrace periods
+and `timedemo` cannot report more than the display's rate: 66.1 frames a
+second on the Elite3D that was measured. Other ports have a setting for
+this (`vid_vsync 0`, a swap interval of 0). Here the wait is in the switch
+itself, so the way round it is to make no switch: started with
+`-xglnowait`, XGLQuake asks XGL for one window buffer where it asks for two,
+draws each frame in the buffer on display, and ends the frame when the
+device has completed the drawing, which it waited for before the switch in
+any case. The next frame's clear follows at once.
+
+- It is for timing. Every frame is seen being cleared and drawn, and the
+  picture flickers.
+- The work of a frame is what it is with two buffers: the same clears, the
+  same drawing, the same waits for completion, the status bar kept from
+  frame to frame where it would be. Only the switch and its wait are left
+  out, and the switch thread has nothing to do.
+- It is an option given at startup and not a setting: the buffers are
+  asked for when the window is made.
+- From 0.1.51, and checked on a development host only. Whether the frame
+  clear of a one-buffer window waits for anything on these boards is not
+  known until it is run: if `timedemo` no longer comes out at the display's
+  rate over a whole number, it does not.
+
 ### Sky and water
 
 Sky and water faces are cut on regular grids aligned to the world axes, so

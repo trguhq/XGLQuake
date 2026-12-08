@@ -70,6 +70,9 @@ typedef struct {
     /* Started with -xglanydevice on a device that is not all the renderer
      * was made for: the status bar is not kept from frame to frame. */
     int any_device;
+    /* -xglnowait: one buffer by choice, each frame drawn where it is seen
+     * and no buffer switch made, so that nothing waits for the retrace. */
+    int nowait;
     xgl_native_vertex_t points[XGL_BATCH_TRIANGLES * 3];
     /* The owned batch for points without normals; a batch is all of one
      * kind, and `format` says which the pending one is. */
@@ -1471,6 +1474,14 @@ void XGL_EndFrame(void)
     if (!xb.frame) return;
     native_ready();
     XGL_Flush(); XGL_UIFlush(); complete_scene();
+    if (xb.nowait) {
+        /* The frame was drawn in the buffer on display and the device has
+         * finished it: there is nothing to switch, and no retrace to wait
+         * for. The next frame's clear begins at once. */
+        xb.frame = xb.scene_active = xb.ui_active = 0;
+        XGL_ProfileEndFrame();
+        return;
+    }
     xb.stage = "buffer switch state";
     xgl_object_set(xb.scene, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_SWITCH_BUFFER, 0);
     native_check();
@@ -1571,6 +1582,7 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     memset(&xb, 0, sizeof(xb));
     xb.width = width; xb.height = height;
     xb.current_text_height = xb.current_text_spacing = -1;
+    xb.nowait = COM_CheckParm("-xglnowait") != 0;
     xb.stage = "native initialization";
     Cvar_RegisterVariable(&xgl_ambient); Cvar_RegisterVariable(&xgl_maxlights);
     Cvar_RegisterVariable(&xgl_lightfalloff); Cvar_RegisterVariable(&xgl_lightrange);
@@ -1614,14 +1626,19 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     descriptor.win_ras.type = XGL_WIN_X | XGL_WIN_X_PROTO_DGA;
     xb.raster = xgl_object_create(xb.system, XGL_WIN_RAS, &descriptor,
         XGL_DEV_COLOR_TYPE, XGL_COLOR_RGB, XGL_WIN_RAS_BACKING_STORE, FALSE,
-        XGL_WIN_RAS_BUFFERS_REQUESTED, 2, 0);
+        XGL_WIN_RAS_BUFFERS_REQUESTED, xb.nowait ? 1 : 2, 0);
     native_check();
     if (!xb.raster) Sys_Error("XGL window raster creation failed");
     xgl_object_get(xb.raster, XGL_WIN_RAS_BUFFERS_ALLOCATED, &xb.buffers);
     native_check();
-    if (xb.buffers < 2 && !COM_CheckParm("-xglanydevice"))
+    if (xb.nowait) {
+        /* Whatever was allocated, the buffer on display is the one drawn
+         * in: that is how a new raster stands. */
+        Con_SafePrintf("XGL: -xglnowait: frames are drawn in view and flicker; "
+                       "no buffer switch, no wait for retrace. For timing only.\n");
+    } else if (xb.buffers < 2 && !COM_CheckParm("-xglanydevice"))
         Sys_Error("XGL did not allocate two window buffers (-xglanydevice draws in one)");
-    if (xb.buffers < 2) {
+    else if (xb.buffers < 2) {
         /* One buffer: each frame is drawn where it is seen, and flickers. */
         xb.any_device = 1;
         Con_SafePrintf("XGL: -xglanydevice: one window buffer; frames are drawn in view\n");

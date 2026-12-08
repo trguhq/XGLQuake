@@ -202,6 +202,25 @@ with a native build and game run on the target Sun, including map startup,
 gameplay, audio, fonts, lighting, and transparency. No game assets are bundled
 with the host checks, and host test results do not establish hardware FPS.
 
+## Time a demo without the wait for retrace
+
+Since XGLQuake 0.1.51 `-xglnowait` draws each frame in view and makes no
+buffer switch, so that nothing waits for the display's retrace; see
+[timing without the retrace](render.md#timing-without-the-retrace). The
+picture flickers: it is for timing only. It has been checked on a
+development host only. Run each once and compare the frame rates; keep the
+runs to one demo each.
+
+```sh
+./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > demo1-switch.log 2>&1
+./xglquake -winsize 640 480 -xglnowait +xgl_profile 0 +timedemo demo1 > demo1-nowait.log 2>&1
+```
+
+The second should be the faster, and on the Elite3D may pass the display's
+rate. The startup lines of its log say `XGL: -xglnowait: frames are drawn in
+view and flicker`. If the two come out the same, the frame clear waits for
+the retrace too on that board, and the option gains nothing there.
+
 ## Compare the buffer switch on and off its own thread
 
 Since XGLQuake 0.1.26 a thread of its own makes the buffer switch that ends

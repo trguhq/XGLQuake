@@ -1603,6 +1603,40 @@ static void test_ui_batch_order_and_capacity(void)
     }
 }
 
+/* -xglnowait: a frame ends with its drawing finished and no buffer switch,
+ * on neither thread, so that nothing waits for the retrace; the next frame
+ * clears and draws as any other, and the status bar is still kept. */
+static void test_nowait_frame_end(void)
+{
+    float color[3] = {.15f, .1f, .05f};
+    int pass, waits;
+    for (pass = 0; pass < 2; ++pass) {
+        reset_backend();
+        xb.frame = 0;
+        xb.nowait = 1;
+        thread_on = pass;
+        XGL_BeginFrame();
+        XGL_UIFillRGB(0, 0, 640, 480, color, 1);
+        XGL_UIText(8, 8, "Loading", 1, 8, 8);
+        waits = flush_calls;
+        XGL_EndFrame();
+        /* What was asked for is drawn and waited for. */
+        assert(polygon_calls == 1 && text_calls == 1 && flush_calls > waits);
+        assert(!swap_calls && !strchr(native_events, 'S') && !thread_busy && !thread_switches);
+        assert(!xb.switching && !read_inputs);
+        assert(!xb.frame && !xb.scene_active && !xb.ui_active && !queued_count);
+        assert(clear_calls == 1);
+        XGL_SetFrameKeep(48);
+        XGL_BeginFrame();
+        XGL_UIText(8, 8, "H", 1, 8, 8);
+        XGL_EndFrame();
+        assert(clear_calls == 2 && !swap_calls && text_calls == 2);
+        assert(clear_viewport.ymax == 479 - 48 && XGL_FrameKeepStreak() == 1);
+        assert(actions == (XGL_CTX_NEW_FRAME_CLEAR | XGL_CTX_NEW_FRAME_HLHSR_ACTION));
+    }
+    thread_on = 0;
+}
+
 /* A picture's rectangles sent in one call reach the device as one
  * XGL_UIFillRGB call each sent them: the same corners and colors, in the
  * same calls, in the same order among the text. */
@@ -2197,6 +2231,7 @@ int main(void)
     test_prepared_palette();
     test_ui_batch_order_and_capacity();
     test_ui_pieces_match_fills();
+    test_nowait_frame_end();
     test_completion_and_attribute_reuse();
     test_point_light_selection();
     test_more_point_lights();

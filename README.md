@@ -196,6 +196,7 @@ Most useful first. Everything else is in the
 | `+xgl_flatwall 0` | Sample the texture at each vertex of a wall that is not cut along shapes. By default such a wall is drawn in the one mean color of its texture, still lit across its triangles. |
 | `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
 | `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
+| `-xglnowait` | For timing only: draw each frame straight into the window and make no buffer switch, so that `timedemo` is not held to the display's retrace. The picture flickers. From 0.1.51; not yet run on a Sun. See [timing without the retrace](docs/render.md#timing-without-the-retrace). |
 
 More detail draws more triangles and costs frame rate. The detail allowance
 is not a cap on all drawn triangles; see
@@ -207,6 +208,15 @@ Measure FPS without profiling:
 
 ```sh
 ./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
+```
+
+The buffer switch that ends each frame waits for the display's retrace, so
+that figure is held to the display's rate and moves in steps. To measure the
+drawing alone, as `vid_vsync 0` would elsewhere, add `-xglnowait`: each frame
+is drawn in view, flickering, and nothing waits.
+
+```sh
+./xglquake -winsize 640 480 -xglnowait +xgl_profile 0 +timedemo demo1 > xglquake-nowait.txt 2>&1
 ```
 
 Then collect a detailed profile with the same resolution and detail settings:
