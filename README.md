@@ -234,7 +234,7 @@ to performance in some circumstances since then.
 | SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | | |
 | U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | | |
 | U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 | |
-| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6, `-xglnowait`, `demo3` | 128.7 | 100.8 | 86.3 | 69.0 |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6, `-xglnowait` | 128.3 | 98.8 | 83.7 | 66.4 |
 
 - The Ultra 60's figures in the row without `-xglnowait` barely change with
   the window's size. The buffer switch waits for the display's retrace,
@@ -243,9 +243,7 @@ to performance in some circumstances since then.
   [Elite3D m6](docs/hardware.md#elite3d-m6).
 - The last row is the same machine with `-xglnowait`, which makes no buffer
   switch and so does not wait: the frame rate is then what the drawing
-  takes, and falls with the window's size as it should. It is `timedemo
-  demo3`, not `demo1`, at `medium`, with XGLQuake 0.1.51, so it is not to be
-  set against the row above it figure for figure. The picture flickers in
+  takes, and falls with the window's size as it should. The picture flickers in
   this mode; see
   [timing without the retrace](docs/render.md#timing-without-the-retrace).
 - The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
