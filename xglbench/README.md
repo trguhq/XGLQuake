@@ -36,6 +36,22 @@ The default paths follow the XGL Programmer's Guide:
 gmake XGLHOME=/opt/SUNWits/Graphics-sw/xgl OPENWINHOME=/usr/openwin
 ```
 
+On Solaris 7, whose `xgl.h` GCC cannot use as it stands, build with the
+same option as the game:
+
+```sh
+gmake XGL_FIXED_HEADERS=1
+```
+
+It copies XGL's headers into `build/include/xgl`, removing any backslash
+followed only by spaces at the end of a line, searches the copy first and
+defines `SUNXGL_WARNING_DISABLE`; see
+[Solaris 7's XGL header](../docs/build.md#solaris-7s-xgl-header). The
+system's headers are not changed, and `clean` removes the copy. Without the
+option the build stops at its first check when it finds such a header. The
+headers are looked for under `XGLHOME/include/xgl` and then under
+`OPENWINHOME/include/xgl`.
+
 `CC`, `CFLAGS`, `CPPFLAGS`, `LANGFLAGS`, `WARNFLAGS`, `LDFLAGS`, `XGL_LIBS`,
 and `XGL_RPATH` can be overridden. For example, a compiler that does not
 accept GCC's language/warning options can use:

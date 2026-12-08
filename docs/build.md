@@ -87,7 +87,8 @@ make -f Makefile.XGL XGL_FIXED_HEADERS=1
 It copies XGL's headers into `WinQuake/build/xgl/include/xgl`, removing any
 backslash followed only by spaces at the end of a line, searches the copy before
 `/usr/openwin/include`, and defines `SUNXGL_WARNING_DISABLE`. The system's
-headers are not changed, and `clean` removes the copy.
+headers are not changed, and `clean` removes the copy. `xglbench` takes the
+same option: `gmake XGL_FIXED_HEADERS=1` in its directory.
 
 ### Target platform
 The target uses the native compiler's 32-bit SPARC default. Use a compiler
