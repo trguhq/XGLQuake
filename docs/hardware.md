@@ -277,7 +277,8 @@ waiting for the board these figures do not say.
 As on the ZX, a buffer switch does not return until the next vertical
 retrace. The interval between consecutive switches, with nothing drawn, was
 15.12 ms (median of 200, least 5.64, most 24.59): 66.1 switches a second on
-this display as it was set, measured and not assumed. With 6 ms of
+this display as it was set, measured and not assumed. That agrees with the
+video mode the board was set to, 1152x900 at 66 Hz. With 6 ms of
 computing before each switch the interval stayed 15.12 ms and the switch
 call took 9.12 ms, so work done before the switch only uses up part of the
 wait.
