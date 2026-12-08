@@ -47,11 +47,17 @@ What each tier sets:
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
 | `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
 | `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
+| `xgl_maxlights` | 4 | 4 | 4 | 4 | 8 |
 
-The last row is Quake's own setting: only `ultra` has
+`r_wateralpha` is Quake's own setting: only `ultra` has
 [translucent water](#translucent-water), since 0.1.42. It may only work
 well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
 frame rate of `demo2`.
+
+From 0.1.45 `ultra` also has eight dynamic lights where the other tiers
+have four. [xglbench on the Elite3D m6](hardware.md#elite3d-m6) found the
+board to take sixteen, each at a quarter of what one costs on the ZX. What
+eight cost in the game has not been timed yet.
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -99,7 +105,7 @@ fared.
 | `xgl_sprite_cells` | 8 | Sample grid per sprite dimension, clamped to 2–16. |
 | `xgl_playercolors` | 1 | Apply original player shirt/pants palette translations to sampled skins. |
 | `xgl_ambient` | 1 | Ambient contribution, clamped to 0–1; below 1 keeps the world illuminated. |
-| `xgl_maxlights` | 4 | Maximum native point lights, clamped to 0–4. |
+| `xgl_maxlights` | 4, 8 at `ultra` | The most dynamic lights in a scene, as XGL point lights: 0 to 8. Set by the quality tier and not saved in `config.cfg`. Until 0.1.44 the most was 4. |
 | `xgl_lightfalloff` | 2 | How fast a dynamic light fades with distance, clamped to 1–64; 1 is the slowest and brightest. |
 | `xgl_lightrange` | 4 | Distance, in light radii, beyond which geometry is not illuminated by a dynamic light; 0 removes the limit. |
 | `xgl_alias_shade` | 1 | Shade models on the CPU and submit them unlit; 0 uses native illumination. |
@@ -135,7 +141,13 @@ multiply the vertex color, still show on them. This intentionally
 approximates Quake's additive dynamic lighting.
 
 Dynamic lights are XGL point lights: the `xgl_maxlights` lights nearest the
-viewer, at most four. XGL attenuates a light by 1/(C1 + C2·d) and offers
+viewer, four at every tier but `ultra`, which has eight, the most there can
+be. XGL is given six lights at startup: the ambient one, four point lights
+and the models' fill light. The first scene that needs more than four point
+lights has XGL make room for eight, by the calls xglbench makes between its
+lighting cases, and that room is kept. A board that refuses is left with
+its four, with a line in the console that begins `XGL: no more than 4 point
+lights`. XGL attenuates a light by 1/(C1 + C2·d) and offers
 nothing steeper, so a light's strength at distance d is
 1/(1 + `xgl_lightfalloff`·d/radius). With the default of 2 that is two thirds
 at a quarter of the light's radius, a third at its radius and a ninth at four
@@ -935,11 +947,13 @@ is first drawn, and reported in one `XGL SMP:` line: a value saved in
 `config.cfg` that the command line overrides is neither acted on nor
 reported.
 
-Quake saves five of the renderer's settings in `config.cfg`: `xgl_smp`,
-`xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and `xgl_swapthread`.
+Quake saves four of the renderer's settings in `config.cfg`: `xgl_smp`,
+`xgl_playercolors`, `xgl_ambient` and `xgl_swapthread`.
 None of them is set by a quality tier; until 0.1.43 four tier settings
-were saved as well. The
-command line is applied after that file and overrides it. Any of the five that is not
+were saved as well, and until 0.1.44 `xgl_maxlights`, which `ultra` now
+sets. A `config.cfg` written by an earlier version still has its line for
+one more run, and that run has the number of lights saved there. The
+command line is applied after that file and overrides it. Any of the four that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.

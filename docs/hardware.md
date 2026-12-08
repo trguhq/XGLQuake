@@ -295,7 +295,8 @@ not been run on this board.
 - The board takes sixteen point lights at once. The pictures with eight and
   with sixteen passed their check, which a board using only half of the
   lights would fail, and the time grew by the same amount for each. The
-  renderer's limit of four (`xgl_maxlights`) is its own, not the board's.
+  renderer's limit of four was its own, not the board's: from 0.1.45
+  `ultra` has eight (`xgl_maxlights`), not yet timed in the game.
 - One point light still adds half again to the unlit time, and four make it
   three times as long. Illuminating only the walls a light reaches, with
   only the lights that reach something, pays here as on the ZX.

@@ -91,7 +91,7 @@ setting of the tier chosen. See [quality settings](docs/render.md).
 | `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The settings for a ZX and for any board not in the table above. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`). |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`), and a scene can have eight dynamic lights where the other tiers have four (`xgl_maxlights 8`). |
 
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.

@@ -17,11 +17,11 @@ dlight_t cl_dlights[MAX_DLIGHTS];
 cvar_t r_dynamic = {"r_dynamic", "1", false, false, 0, NULL};
 byte xgl_palette[768], gammatable[256];
 
-static int handles[12];
+static int handles[6 + XGL_LIGHTS];
 static Xgl_matrix_f3d model_matrix, view_matrix;
 static Xgl_bounds_d3d current_window, current_clip;
 static Xgl_usgn32 write_mask;
-static Xgl_boolean switches[6];
+static Xgl_boolean switches[XGL_LIGHTS];
 static int actions, orientation, mapping, clip_planes, hlhsr, illumination;
 static int clear_calls, swap_calls, polygon_calls, text_calls, extent_calls, flush_calls;
 static int text_color_sets, audio_updates;
@@ -52,8 +52,11 @@ static int queued_quad_indices[1024], queued_quad_count;
 static int recorded_quads, quad_batches[1024], quad_batch_count;
 static char native_events[16384];
 static int native_event_count;
-static Xgl_pt_d3d light_position[6];
-static double light_falloff[6];
+static Xgl_pt_d3d light_position[XGL_LIGHTS];
+static double light_falloff[XGL_LIGHTS];
+/* What XGL was last told of its lights: how many, and each one's type. */
+static int light_num, light_num_sets, light_gets, light_type[XGL_LIGHTS], refuse_lights;
+static char printed[512];
 static int switch_sets, ambient_sets;
 static Xgl_pt_f2d recorded_position[4096];
 static Xgl_pt_f2d recorded_glyph_position[8192];
@@ -123,6 +126,14 @@ static void native_event(char event)
     native_events[native_event_count] = 0;
 }
 
+void Con_Printf(char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsprintf(printed, format, args);
+    va_end(args);
+}
+
 void Sys_Error(char *format, ...)
 {
     va_list args;
@@ -172,14 +183,31 @@ void xgl_object_set(Xgl_object object, ...)
         case XGL_3D_CTX_SURF_BACK_TRANSP: (void)va_arg(args, double); break;
         case XGL_LIGHT_ATTENUATION_1: assert(va_arg(args, double) == 1.0); break;
         case XGL_LIGHT_ATTENUATION_2:
-            for (light = 1; light < 5 && object != xb.lights[light]; ++light) {}
-            assert(light < 5);
+            for (light = 1; light <= xb.light_capacity && object != xb.lights[light]; ++light) {}
+            assert(light <= xb.light_capacity);
             light_falloff[light] = va_arg(args, double);
             break;
         case XGL_LIGHT_POSITION:
-            for (light = 1; light < 5 && object != xb.lights[light]; ++light) {}
-            assert(light < 5);
+            for (light = 1; light <= xb.light_capacity && object != xb.lights[light]; ++light) {}
+            assert(light <= xb.light_capacity);
             light_position[light] = *va_arg(args, Xgl_pt_d3d *);
+            break;
+        case XGL_LIGHT_DIRECTION: (void)va_arg(args, Xgl_pt_f3d *); break;
+        case XGL_LIGHT_TYPE:
+            for (light = 0; light < XGL_LIGHTS && object != xb.lights[light]; ++light) {}
+            assert(light < XGL_LIGHTS);
+            light_type[light] = va_arg(args, int);
+            break;
+        case XGL_3D_CTX_LIGHT_NUM:
+            assert(object == xb.scene);
+            value = (int)va_arg(args, Xgl_usgn32);
+            ++light_num_sets;
+            if (refuse_lights && value > 6) {
+                /* A device with room for six lights only. */
+                injected_error.type = XGL_ERROR_RECOVERABLE;
+                injected_error.msg = "too many lights";
+                native_error(xb.system);
+            } else light_num = value;
             break;
         case XGL_CTX_NEW_FRAME_ACTION: actions = va_arg(args, int); break;
         case XGL_CTX_VDC_ORIENTATION: orientation = va_arg(args, int); break;
@@ -207,8 +235,7 @@ void xgl_object_set(Xgl_object object, ...)
         case XGL_3D_CTX_BLEND_FREEZE_Z_BUFFER: freeze_z = va_arg(args, int); break;
         case XGL_3D_CTX_SURF_TRANSP_BLEND_EQ:
         case XGL_3D_CTX_BLEND_DRAW_MODE:
-        case XGL_CTX_SURF_FRONT_COLOR_SELECTOR:
-        case XGL_LIGHT_TYPE: value = va_arg(args, int); (void)value; break;
+        case XGL_CTX_SURF_FRONT_COLOR_SELECTOR: value = va_arg(args, int); (void)value; break;
         default:
             fprintf(stderr, "Uncaptured XGL attribute %d\n", attribute);
             abort();
@@ -225,6 +252,13 @@ void xgl_object_get(Xgl_object object, Xgl_attribute attribute, void *result)
         assert(object == xb.scene && mapping == XGL_VDC_MAP_ALL);
         *(Xgl_bounds_d3d *)result = dc_viewport;
         ++viewport_gets;
+        return;
+    }
+    if (attribute == XGL_3D_CTX_LIGHTS) {
+        int i;
+        assert(object == xb.scene);
+        for (i = 0; i < light_num; ++i) ((Xgl_light *)result)[i] = &handles[6 + i];
+        ++light_gets;
         return;
     }
     assert(object == xb.system && attribute == XGL_SYS_ST_ERROR_INFO);
@@ -521,6 +555,11 @@ static void reset_backend(void)
     xb.scene = &handles[2]; xb.ui = &handles[3];
     xb.model = &handles[4]; xb.view = &handles[5];
     for (i = 0; i < 6; ++i) xb.lights[i] = &handles[6 + i];
+    xb.light_capacity = XGL_BASE_POINT_LIGHTS;
+    light_num = 6; light_num_sets = light_gets = refuse_lights = 0;
+    memset(light_type, 0, sizeof(light_type));
+    memset(switches, 0, sizeof(switches));
+    printed[0] = 0;
     xb.width = vid.width = 640; xb.height = vid.height = 480;
     xb.maximum_z = 16777215;
     xb.frame = 1; xb.current_text_height = xb.current_text_spacing = -1;
@@ -1805,6 +1844,104 @@ static void test_switch_thread(void)
     assert(swap_calls == 1 && thread_switches == 1 && close_calls == 1 && !thread_busy);
 }
 
+/* More than four point lights: the scene is given room for eight the first
+ * time that many are chosen, and the fill light moves to follow them. */
+static void test_more_point_lights(void)
+{
+    const xgl_point_light_t *lights;
+    xgl_vertex_t vertices[3];
+    int i, sets;
+    reset_backend();
+    memset(vertices, 0, sizeof(vertices));
+    vertices[0].normal[2] = vertices[1].normal[2] = vertices[2].normal[2] = 1;
+    cl.time = 10;
+    for (i = 0; i < 10; ++i) {
+        cl_dlights[i].die = 20; cl_dlights[i].radius = 100;
+        cl_dlights[i].origin[0] = r_origin[0] + 10 - i;
+        cl_dlights[i].origin[1] = r_origin[1]; cl_dlights[i].origin[2] = r_origin[2];
+    }
+    /* At four, as every tier but ultra has it, XGL keeps the six lights it
+     * began with and the fill light is the sixth. */
+    XGL_BeginFrame();
+    XGL_BeginScene();
+    assert(XGL_PointLights(&lights) == 4 && !light_num_sets && !light_gets);
+    XGL_DrawTriangles(vertices, 3, 2, 1, 1);
+    XGL_Flush();
+    assert(switches[4] && switches[5] && !switches[6] && !switches[9]);
+    XGL_EndScene();
+
+    xgl_maxlights.value = 8;
+    sets = switch_sets;
+    XGL_BeginScene();
+    assert(XGL_PointLights(&lights) == 8 && xb.light_capacity == 8);
+    assert(light_num == 10 && light_num_sets == 1 && light_gets == 1);
+    assert(light_type[0] == XGL_LIGHT_AMBIENT && light_type[9] == XGL_LIGHT_DIRECTIONAL);
+    /* The eight nearest, nearest first; what was the fill light is one. */
+    for (i = 1; i <= 8; ++i) {
+        assert(light_type[i] == XGL_LIGHT_POSITIONAL);
+        assert(light_position[i].x == r_origin[0] + i && lights[i-1].origin[0] == r_origin[0] + i);
+    }
+    /* Every light but the ambient one is off until lit geometry is drawn. */
+    assert(switch_sets == sets + 1 && switches[0]);
+    for (i = 1; i < XGL_LIGHTS; ++i) assert(!switches[i]);
+    XGL_DrawTriangles(vertices, 3, 1, 1, 1);
+    XGL_Flush();
+    for (i = 0; i <= 8; ++i) assert(switches[i]);
+    assert(!switches[9]);
+    XGL_UsePointLights(0x90);
+    XGL_DrawTriangles(vertices, 3, 1, 1, 1);
+    XGL_Flush();
+    for (i = 1; i <= 9; ++i) assert(!switches[i] == !(i == 5 || i == 8));
+    XGL_DrawTriangles(vertices, 3, 2, 1, 1);
+    XGL_Flush();
+    for (i = 0; i <= 9; ++i) assert(switches[i]);
+    XGL_EndScene();
+
+    /* Eight is the most. With fewer again the room stays, and the fill
+     * light stays behind it. */
+    xgl_maxlights.value = 99;
+    XGL_BeginScene();
+    assert(XGL_PointLights(NULL) == 8 && light_num_sets == 1);
+    XGL_EndScene();
+    xgl_maxlights.value = 4;
+    XGL_BeginScene();
+    assert(XGL_PointLights(NULL) == 4 && light_num_sets == 1 && light_gets == 1);
+    XGL_DrawTriangles(vertices, 3, 2, 1, 1);
+    XGL_Flush();
+    for (i = 0; i <= 9; ++i) assert(!switches[i] == (i >= 5 && i <= 8));
+    XGL_EndScene();
+    XGL_EndFrame();
+
+    /* A device that will not have more keeps its four, is told so once,
+     * and is not asked again. */
+    reset_backend();
+    cl.time = 10;
+    for (i = 0; i < 10; ++i) {
+        cl_dlights[i].die = 20; cl_dlights[i].radius = 100;
+        cl_dlights[i].origin[0] = r_origin[0] + 10 - i;
+    }
+    xgl_maxlights.value = 8;
+    refuse_lights = 1;
+    XGL_BeginFrame();
+    XGL_BeginScene();
+    assert(XGL_PointLights(&lights) == 4 && xb.light_mask == 15);
+    assert(xb.light_refused && xb.light_capacity == 4 && !xb.errors);
+    assert(light_num == 6 && light_num_sets == 2 && light_gets == 1);
+    assert(light_type[0] == XGL_LIGHT_AMBIENT && light_type[5] == XGL_LIGHT_DIRECTIONAL);
+    assert(strstr(printed, "no more than 4 point lights") && strstr(printed, "too many lights"));
+    assert(light_position[1].x == r_origin[0] + 1 && light_position[4].x == r_origin[0] + 4);
+    XGL_DrawTriangles(vertices, 3, 2, 1, 1);
+    XGL_Flush();
+    for (i = 0; i <= 5; ++i) assert(switches[i]);
+    XGL_EndScene();
+    printed[0] = 0;
+    XGL_BeginScene();
+    assert(XGL_PointLights(NULL) == 4 && light_num_sets == 2 && !printed[0]);
+    XGL_EndScene();
+    XGL_EndFrame();
+    xgl_maxlights.value = 4;
+}
+
 static void test_point_light_selection(void)
 {
     static const float distances[7] = {0, 0, 100, 5, 10, 20, 1};
@@ -2004,6 +2141,7 @@ int main(void)
     test_ui_batch_order_and_capacity();
     test_completion_and_attribute_reuse();
     test_point_light_selection();
+    test_more_point_lights();
     test_switch_thread();
     test_error_diagnostics();
     puts("XGL backend contracts passed (API state/matrices; no device rendering)");

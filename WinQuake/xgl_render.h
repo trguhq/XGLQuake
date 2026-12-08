@@ -22,9 +22,11 @@
 #define XGL_ALIAS_AMBIENT .5f
 #define XGL_ALIAS_FILL .5f
 #define XGL_ALIAS_FILL_AXIS .577350269f
-#define XGL_MAX_POINT_LIGHTS 4
+/* The most dynamic lights a scene can have; xgl_maxlights chooses how many
+ * it does, 4 at every tier but ultra, which has them all. */
+#define XGL_MAX_POINT_LIGHTS 8
 /* XGL_BrushEntityLights also sets this bit when reduced ambient light alone
- * requires illuminated submission. */
+ * requires illuminated submission. It lies above the point lights' bits. */
 #define XGL_LIT_AMBIENT 256
 
 

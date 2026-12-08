@@ -358,6 +358,14 @@ What these do not show:
 For a frame rate without the cost of the profile, give `+xgl_profile 0`
 instead and run it three times.
 
+From 0.1.45 `ultra` has eight dynamic lights where it had four. To compare
+the two, three runs of each:
+
+```sh
+./xglquake -winsize 800 600 +xgl_quality ultra +xgl_maxlights 4 +xgl_profile 0 +timedemo demo3 > demo3-lights4.log 2>&1
+./xglquake -winsize 800 600 +xgl_quality ultra +xgl_profile 0 +timedemo demo3 > demo3-lights8.log 2>&1
+```
+
 ### Measured on the Ultra 60: XGLQuake 0.1.32 and 0.1.35
 
 Runs of 8 December 2026 on an Ultra 60 with two 450 MHz UltraSPARC-II and an
