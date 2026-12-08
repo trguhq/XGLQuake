@@ -73,8 +73,8 @@ rough tiers. Without it the renderer runs at **medium**. See [quality settings](
 | `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Originally intended for CG12 but more realistically low settings for SX or GT. CG12 and CG6 would be too slow. |
 | `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
-| `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory, subject to tuning on real hardware. |
+| `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D in theory, subject to tuning on real hardware. |
 
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
@@ -116,6 +116,7 @@ Most useful first. Everything else is in the
 | `+_snd_mixahead 0.1` | Mix less sound ahead, for less sound delay on a fast machine. The default is 0.3 seconds, which low frame rates need, and the value is saved in `config.cfg`; see [audio](#solaris-audio-and-hardware-interfaces). |
 | `+xgl_quality low` | Set all the detail settings together; see [quality](#quality). |
 | `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
+| `+xgl_detailcache 16` | Set the memory for wall meshes, in MiB, 8 to 64. The default is 8; `high` sets 12 and `ultra` 16. When it is full, detailed walls not drawn lately are dropped and built again when next seen, so more helps where the detail allowance is large. Given after `+xgl_quality`, it replaces the tier's figure. |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
@@ -184,8 +185,10 @@ Measured during a game on the SPARCstation 10 with the ZX (one reading,
 3 December 2026): **about 28 MiB in RAM**, and 95 MiB of address space.
 
 The game's own storage is limited to **about 40 MiB**, the sum of the table
-below, with up to 8 MiB more for a moment while a map loads; `high` allows
-4 MiB more for world meshes and `ultra` 8 MiB more. RAM in use is
+below, with up to 8 MiB more for a moment while a map loads. The limit on
+world meshes is a setting, `xgl_detailcache`, in MiB from 8 to 64: `high`
+sets it to 12 and `ultra` to 16, so those tiers may take 4 and 8 MiB more
+than the table says, and `+xgl_detailcache 32` gives 24 MiB more. RAM in use is
 less than that until the caches fill, and Quake's heap takes RAM only as it
 is used. The address space is larger because it also counts the XGL and X
 libraries and whatever the ZX maps into the process; how that 95 MiB divides
@@ -195,7 +198,7 @@ the current test machine's 512 MB of memory.
 | What | At most |
 | --- | ---: |
 | Quake's own heap, taken whole at startup | 16 MiB |
-| World meshes (12 MiB at `high`, 16 MiB at `ultra`) | 8 MiB |
+| World meshes (`xgl_detailcache`: 12 MiB at `high`, 16 MiB at `ultra`) | 8 MiB |
 | Texture pixels | 8 MiB |
 | Model colors and model meshes, 1 MiB each | 2 MiB |
 | Program and fixed work space (estimated from a build on another machine) | about 4 MiB |
