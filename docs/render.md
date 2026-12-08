@@ -45,7 +45,7 @@ What each tier sets:
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
-| `xgl_shapefigures` | 0 | 0 | 1 | 1 | 1 |
+| `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -81,7 +81,7 @@ fared.
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
-| `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). 0 leaves it out, and saves its part of the time a map takes to load. |
+| `xgl_shapefigures` | 0 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `high` until that is measured on the SPARCstation 10. |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -616,7 +616,7 @@ third more vertices in each frame. Twice the pieces to a repeat adds under
 quarter of a level by it. None of this has been timed on the machine.
 
 **Closed figures.** Straight cuts can only box in a star, a disc or an
-arrow. With `xgl_shapefigures` on, as it is from `medium` up, each texture
+arrow. With `xgl_shapefigures` on, as it is at `high` and `ultra`, each texture
 is also looked over for such figures, the way contours are commonly found
 in pictures (`xgl_figures.c`): its colors are gathered into five or six
 classes, touching texels of one class are a region, and a region that
@@ -640,8 +640,8 @@ figure's own, and no step of detail ends among them: a wall makes all of
 them or none, and none where the figure is too small on the screen to see.
 
 On the 314 wall textures of the shareware maps the look finds 34 figures in
-31 textures. At `medium` that changes the division of 17 textures, and 10
-that had no cuts have them: the Quake signs of the buttons, the floor
+31 textures. With the rest of the settings as at `medium` that changes the
+division of 17 textures, and 10 that had no cuts have them: the Quake signs of the buttons, the floor
 switch and three of the runes; 114 textures have shapes where 104 had. At
 `ultra` 24 change, among them the stars of the shootable switches, and 184
 have shapes where 175 had. The round lights and the arched doorways are
@@ -660,7 +660,10 @@ is of the examination there, it would be some seconds more for a map whose
 textures are all new, and about four tenths less than that with a second
 processor.
 `xgl_shapefigures 0` takes all of it off again, and the engine reports the
-time at each map load either way.
+time at each map load either way. Because of that cost it was on at
+`medium` in 0.1.39 only: since 0.1.40 it is off there, and so by default,
+until it has been timed on the SPARCstation 10; `+xgl_shapefigures 1`
+turns it on at any tier.
 
 ### Frame order
 
