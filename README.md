@@ -83,8 +83,8 @@ A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
 will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
-in short the ZX, SX and Creator3D work, the Elite3D should, the GT
-(Graphics Tower) is unknown and the CG12 is not believed possible.
+in short the ZX, SX, Creator3D and Elite3D work, the GT (Graphics Tower)
+is unknown and the CG12 is not believed possible.
 
 Options take effect in the order given, and the last word wins. A setting
 after the tier changes that one setting and keeps the rest of the tier; a
@@ -147,19 +147,23 @@ results. According to AI analysis, in the Sun ZX the frame rate moves in
 steps of whole retrace periods (12.7, 15.2, 19.1 FPS), so small savings may not
 change the result, however this stepped behavior is not observed directly in real results:
 
-Approximate XGLQuake 0.1.8 - 0.1.18 +timedemo 1 results at medium/normal quality (there was some variance
+Approximate XGLQuake 0.1.8 - 0.1.32 +timedemo 1 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
 current performance on the latest build and is for rough comparison only. There have been modest improvements
 to performance in some circumstances since then.
 
-| Machine | CPU | SMP | Graphics | 320x240 | 640x480 |
-| --- | --- | --- | --- | --- | --- |
-| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | |
-| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | |
-| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | |
-| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 |
-| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 |
-| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 |
+| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 |
+| --- | --- | --- | --- | --- | --- | --- |
+| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | |
+| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | |
+| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | |
+| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | |
+| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | |
+| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
+
+The Ultra 60's figures barely change with the window's size and seem to be
+limited by something, perhaps the display's refresh rate.
 
 [SMP](#smp) can help with performance and does improve map load time. 
 

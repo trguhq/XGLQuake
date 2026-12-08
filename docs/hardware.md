@@ -228,15 +228,15 @@ and 1 presumably software. A dash is a value not yet recorded.
 ## Other Sun graphics hardware
 
 XGLQuake was written and measured on a Sun ZX. It has also run on an SX,
-described [above](#sx), and on a Creator3D, with results in the
-[README](../README.md#measure-performance). For the other boards what
+described [above](#sx), and on a Creator3D and an Elite3D, with results in
+the [README](../README.md#measure-performance). For the other boards what
 follows is from Sun's documentation, not from trial.
 
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
 | Creator3D | `creator`, `high` | Works. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
-| Elite3D | `elite`, `ultra` | Should work as it is, by the same reasoning; its XGL support is assumed, not confirmed. |
+| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS, both at 800x600. The `medium` figures seem to be limited by something, perhaps the display's refresh rate. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
 | GT (Graphics Tower) | `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |
@@ -244,7 +244,7 @@ follows is from Sun's documentation, not from trial.
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
 Z-buffer and shading all in hardware, and two window buffers. The ZX, the
-SX and the Creator3D are known to work. `-xglanydevice` goes on with less, as long as
+SX, the Creator3D and the Elite3D are known to work. `-xglanydevice` goes on with less, as long as
 XGL can do each of these at all; the status bar is then redrawn every
 frame, and with a single buffer frames are drawn in view and flicker.
 
