@@ -1603,6 +1603,64 @@ static void test_ui_batch_order_and_capacity(void)
     }
 }
 
+/* A picture's rectangles sent in one call reach the device as one
+ * XGL_UIFillRGB call each sent them: the same corners and colors, in the
+ * same calls, in the same order among the text. */
+static void test_ui_pieces_match_fills(void)
+{
+    enum { PIECES = 300 };
+    static xgl_ui_piece_t pieces[PIECES];
+    static Xgl_color colors[2][1024];
+    static Xgl_pt_f2d points[2][1024][4];
+    static char events[2][sizeof(native_events)];
+    float rgb[3];
+    int i, c, pass, quads[2], polygons[2], texts[2], batches[2];
+    for (i = 0; i < PIECES; ++i) {
+        /* Some hang off each edge of the screen, and some are wholly off. */
+        pieces[i].x = (short)((i * 37) % 700 - 40); pieces[i].y = (short)((i * 53) % 520 - 30);
+        pieces[i].w = (short)(1 + i % 9); pieces[i].h = (short)(1 + i % 5);
+        for (c = 0; c < 3; ++c) pieces[i].rgb[c] = (byte)(i * (7 + 4 * c) + c);
+    }
+    /* One lies over each of the two texts, which is then drawn before it. */
+    pieces[60].x = 99; pieces[60].y = 99; pieces[60].w = pieces[60].h = 9;
+    pieces[200].x = 298; pieces[200].y = 199; pieces[200].w = pieces[200].h = 9;
+    for (pass = 0; pass < 2; ++pass) {
+        reset_backend();
+        for (i = 0; i < 256; ++i) gammatable[i] = (byte)(255 - i / 2);
+        XGL_BeginFrame();
+        XGL_UIText(100, 100, "HH", 1, 8, 8);
+        if (pass) {
+            XGL_UIFillPieces(3, 2, pieces, 120);
+            XGL_UIText(300, 200, "gg", 2, 8, 8);
+            XGL_UIFillPieces(3, 2, pieces + 120, PIECES - 120);
+            XGL_UIFillPieces(3, 2, pieces, 0);
+        } else for (i = 0; i < PIECES; ++i) {
+            if (i == 120) XGL_UIText(300, 200, "gg", 2, 8, 8);
+            for (c = 0; c < 3; ++c) rgb[c] = pieces[i].rgb[c] / 255.0f;
+            XGL_UIFillRGB(3.0f + pieces[i].x, 2.0f + pieces[i].y, pieces[i].w, pieces[i].h, rgb, 1);
+        }
+        XGL_UIFlush();
+        quads[pass] = recorded_quads; polygons[pass] = polygon_calls;
+        texts[pass] = text_calls; batches[pass] = quad_batch_count;
+        memcpy(colors[pass], recorded_quad_colors, sizeof(colors[0]));
+        memcpy(points[pass], recorded_quad_points, sizeof(points[0]));
+        strcpy(events[pass], native_events);
+    }
+    assert(quads[0] > 200 && quads[0] < PIECES && quads[1] == quads[0]);
+    assert(polygons[1] == polygons[0] && texts[1] == texts[0] && texts[0] == 2);
+    assert(batches[1] == batches[0] && batches[0] >= 2);
+    assert(!strcmp(events[0], events[1]) && strchr(events[0], 'T'));
+    assert(strchr(strchr(events[0], 'T'), 'Q') && strchr(strrchr(events[0], 'T'), 'Q'));
+    for (i = 0; i < quads[0]; ++i) {
+        assert(!memcmp(points[0][i], points[1][i], sizeof(points[0][0])));
+        assert(colors[0][i].rgb.r == colors[1][i].rgb.r && colors[0][i].rgb.g == colors[1][i].rgb.g &&
+               colors[0][i].rgb.b == colors[1][i].rgb.b);
+    }
+    /* Gamma was applied: level 0 reads the table's first entry. */
+    assert(gammatable[0] == 255);
+    XGL_EndFrame();
+}
+
 static void test_completion_and_attribute_reuse(void)
 {
     xgl_vertex_t triangle[3];
@@ -2138,6 +2196,7 @@ int main(void)
     test_color_strips();
     test_prepared_palette();
     test_ui_batch_order_and_capacity();
+    test_ui_pieces_match_fills();
     test_completion_and_attribute_reuse();
     test_point_light_selection();
     test_more_point_lights();

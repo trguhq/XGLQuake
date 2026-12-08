@@ -48,11 +48,6 @@ enum {
 /* One rectangle of a picture drawn from its own pixels, in the mean color
  * of the pixels it covers. */
 typedef struct {
-    short x, y, w, h;
-    float rgb[3];
-} xgl_draw_piece;
-
-typedef struct {
     qpic_t pic;
     char source[MAX_QPATH];
     char name[MAX_QPATH];
@@ -61,7 +56,7 @@ typedef struct {
     char label[MAX_QPATH];
     /* The picture as rectangles, once it has been divided for the setting
      * pieces_for; none when it could not be, and the stand-in serves. */
-    xgl_draw_piece *pieces;
+    xgl_ui_piece_t *pieces;
     int piece_count, pieces_for;
 } xgl_draw_pic;
 
@@ -238,11 +233,12 @@ static void ui_divide(xgl_draw_pic *asset, const byte *pixels, int budget)
 {
     static xgl_draw_part parts[XGL_DRAW_PIECES];
     xgl_draw_part *part, *other;
-    xgl_draw_piece *piece;
+    xgl_ui_piece_t *piece;
     unsigned int *row, *above;
     const byte *color;
     double sum[5];
-    int width, height, x, y, i, count, shown, best, mixed, stride;
+    float level;
+    int width, height, x, y, i, c, count, shown, best, mixed, stride;
     width = asset->pic.width; height = asset->pic.height;
     if (width * height > XGL_DRAW_PIXELS) return;
     stride = (width + 1) * 5;
@@ -281,7 +277,7 @@ static void ui_divide(xgl_draw_pic *asset, const byte *pixels, int budget)
         else part->x1 = other->x0 = part->cut;
         ui_part_best(part); ui_part_best(other);
     }
-    asset->pieces = (xgl_draw_piece *)malloc((size_t)count * sizeof(*asset->pieces));
+    asset->pieces = (xgl_ui_piece_t *)malloc((size_t)count * sizeof(*asset->pieces));
     for (i = 0; asset->pieces && i < count; ++i) {
         part = &parts[i];
         ui_box_sums(part->x0, part->y0, part->x1, part->y1, sum);
@@ -289,8 +285,12 @@ static void ui_divide(xgl_draw_pic *asset, const byte *pixels, int budget)
         piece = &asset->pieces[asset->piece_count++];
         piece->x = part->x0; piece->y = part->y0;
         piece->w = (short)(part->x1 - part->x0); piece->h = (short)(part->y1 - part->y0);
-        piece->rgb[0] = (float)(sum[0] / (sum[4] * 255)); piece->rgb[1] = (float)(sum[1] / (sum[4] * 255));
-        piece->rgb[2] = (float)(sum[2] / (sum[4] * 255));
+        /* The mean color, as the level the backend's gamma table is read
+         * at: rounded here once, not in every frame the bar is drawn. */
+        for (c = 0; c < 3; ++c) {
+            level = (float)(sum[c] / (sum[4] * 255));
+            piece->rgb[c] = (byte)(int)((level > 1 ? 1 : level) * 255.0f + .5f);
+        }
     }
     free(ui_sums);
     ui_sums = NULL;
@@ -678,14 +678,10 @@ static void ui_picture(int ix, int iy, qpic_t *pic, byte *translation)
     x = (float)ix; y = (float)iy; w = (float)pic->width; h = (float)pic->height;
     asset = ui_find_pic(pic);
     if (asset && ui_pieces(asset)) {
-        /* Drawn at the size asked for, which is the picture's own unless
-         * the caller has changed it. */
+        /* At the picture's own size: the picture asked for is the very
+         * one that was divided. All its rectangles go in one call. */
         ui_flush_number();
-        for (i = 0; i < asset->piece_count; ++i)
-            XGL_UIFillRGB(x + asset->pieces[i].x * w / asset->pic.width,
-                          y + asset->pieces[i].y * h / asset->pic.height,
-                          asset->pieces[i].w * w / asset->pic.width,
-                          asset->pieces[i].h * h / asset->pic.height, asset->pieces[i].rgb, 1);
+        XGL_UIFillPieces(x, y, asset->pieces, asset->piece_count);
         return;
     }
     color = asset ? asset->color : UI_WHITE;

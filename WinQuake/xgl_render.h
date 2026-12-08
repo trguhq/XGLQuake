@@ -124,6 +124,16 @@ void XGL_UIFill(float x, float y, float width, float height,
                 int color, float opacity);
 void XGL_UIFillRGB(float x, float y, float width, float height,
                   const float rgb[3], float opacity);
+/* A rectangle of one color, of a picture drawn as rectangles: in pixels
+ * from the picture's corner, and each of red, green and blue as a level
+ * from 0 to 255 before gamma. */
+typedef struct {
+    short x, y, w, h;
+    byte rgb[3];
+} xgl_ui_piece_t;
+/* The opaque rectangles of one picture whose corner is at (x, y): as so
+ * many XGL_UIFillRGB calls would draw them, set up once for them all. */
+void XGL_UIFillPieces(float x, float y, const xgl_ui_piece_t *pieces, int count);
 void XGL_UIFlush(void);
 void XGL_DrawFlush(void);
 int XGL_ReadScreen(byte *rgb, int width, int height);

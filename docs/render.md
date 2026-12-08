@@ -102,7 +102,7 @@ fared.
 | `xgl_alias_strips` | 4 | Fewest triangles a run of a model's triangles must have to be sent as a triangle strip; 0 sends every triangle separately. |
 | `xgl_alias_fit` | 1 | Give the corners of a model's triangles the colors that fit its skin best, worked out when a map loads; 0 gives each the texel it lands on. A change takes full effect at the next map load. See [model colors](#model-colors). |
 | `xgl_entity_triangles` | 512 | Additional alias subdivision triangles per frame, for every model but the weapon in hand, the nearest models first; original model triangles remain. |
-| `xgl_sprite_cells` | 8 | Sample grid per sprite dimension, clamped to 2–16. |
+| `xgl_sprite_cells` | 8 | Sample grid per sprite dimension, clamped to 2–16. From 0.1.50 a frame's colors are sampled once and kept (32 frames at most), not in every frame it is drawn. |
 | `xgl_playercolors` | 1 | Apply original player shirt/pants palette translations to sampled skins. |
 | `xgl_ambient` | 1 | Ambient contribution, clamped to 0–1; below 1 keeps the world illuminated. |
 | `xgl_maxlights` | 4, 8 at `ultra` | The most dynamic lights in a scene, as XGL point lights: 0 to 8. Set by the quality tier and not saved in `config.cfg`. Until 0.1.44 the most was 4. |
@@ -1203,7 +1203,13 @@ With the shareware pictures a digit takes 8 to 35 rectangles, and at the
 default of 16 a face, a weapon or an ammunition box 16 each, as does either
 bar: recognisable, not detailed. A full bar comes to some 400 to 500
 rectangles, sent in the polygon calls the bar already made, where it had
-about 40 and a dozen pieces of text. Their cost has not been timed on the
+about 40 and a dozen pieces of text. From 0.1.50 the rectangles of a
+picture go to the backend in one call, which sets up once for them all and
+reads each color straight from the gamma table: until then each rectangle
+was a call of its own that clamped, rounded and looked up its color and
+did two divisions for a window scale that is always 1, an estimated 1.5 to
+2.5 milliseconds a bar on the SPARCstation 10. What reaches XGL is the
+same, call for call. Their cost has not been timed on the
 Sun ZX. In a small window the bar is drawn only when it changes; in a large
 one it is drawn every frame, and a lower setting then saves time. 0 draws
 the earlier stand-ins, which the menus and the larger pictures still use:

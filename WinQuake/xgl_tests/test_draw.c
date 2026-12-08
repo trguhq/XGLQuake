@@ -124,6 +124,19 @@ void XGL_UIFillRGB(float x, float y, float width, float height, const float rgb[
     op->color=(int)(rgb[0]*255+.5f) | (int)(rgb[1]*255+.5f) << 8 | (int)(rgb[2]*255+.5f) << 16;
 }
 
+void XGL_UIFillPieces(float x, float y, const xgl_ui_piece_t *pieces, int count)
+{
+    test_op *op;
+    int i;
+    assert(pieces && count > 0);
+    for (i = 0; i < count; ++i) {
+        assert(pieces[i].w > 0 && pieces[i].h > 0);
+        op = next_op('P');
+        op->x=x+pieces[i].x; op->y=y+pieces[i].y; op->width=pieces[i].w; op->height=pieces[i].h;
+        op->color=pieces[i].rgb[0] | pieces[i].rgb[1] << 8 | pieces[i].rgb[2] << 16;
+    }
+}
+
 void XGL_UIFlush(void) { (void)next_op('F'); }
 
 static void reset_ops(void)

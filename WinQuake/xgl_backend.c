@@ -1412,6 +1412,49 @@ void XGL_UIFillRGB(float x, float y, float width, float height, const float rgb[
     native_check();
 }
 
+/* The opaque rectangles of one picture. The status bar is some hundreds of
+ * them, drawn in every frame it is not kept: here the frame's state, the
+ * window's scale and the records' constant parts are seen to once for a
+ * picture, and each color is three reads of the gamma table. What reaches
+ * XGL, and in what order, is what one XGL_UIFillRGB call a rectangle sent. */
+void XGL_UIFillPieces(float x, float y, const xgl_ui_piece_t *pieces, int count)
+{
+    const xgl_ui_piece_t *piece;
+    Xgl_pt_f2d *points;
+    Xgl_pt_list list;
+    Xgl_color_facet color;
+    float sx, sy, left, top, width, height;
+    int i, index;
+    if (!xb.frame || !pieces || count <= 0) return;
+    begin_ui();
+    if (!xb.color_revision) update_gamma();
+    sx = (float)xb.width / vid.width; sy = (float)xb.height / vid.height;
+    memset(&list, 0, sizeof(list)); memset(&color, 0, sizeof(color));
+    list.pt_type = XGL_PT_F2D; list.num_pts = 4;
+    for (i = 0, piece = pieces; i < count; ++i, ++piece) {
+        left = x + piece->x; top = y + piece->y; width = piece->w; height = piece->h;
+        if (left < 0) { width += left; left = 0; }
+        if (top < 0) { height += top; top = 0; }
+        if (left + width > vid.width) width = vid.width - left;
+        if (top + height > vid.height) height = vid.height - top;
+        if (width <= 0 || height <= 0) continue;
+        /* Text already asked for that this would cover is drawn first. */
+        if (ui_text_overlaps(left, top, left + width, top + height)) submit_ui_text();
+        if (xb.ui_quad_count == XGL_UI_QUADS) XGL_UIFlush();
+        index = xb.ui_quad_count++;
+        points = xb.ui_points[index];
+        points[0].x = left*sx; points[0].y = top*sy;
+        points[1].x = (left+width)*sx; points[1].y = top*sy;
+        points[2].x = (left+width)*sx; points[2].y = (top+height)*sy;
+        points[3].x = left*sx; points[3].y = (top+height)*sy;
+        list.pts.f2d = points;
+        color.color.rgb.r = xb.gamma_output[piece->rgb[0]];
+        color.color.rgb.g = xb.gamma_output[piece->rgb[1]];
+        color.color.rgb.b = xb.gamma_output[piece->rgb[2]];
+        xb.ui_lists[index] = list; xb.ui_colors[index] = color;
+    }
+    native_check();
+}
 void XGL_UIFill(float x, float y, float width, float height, int index, float opacity)
 {
     float rgb[3];
