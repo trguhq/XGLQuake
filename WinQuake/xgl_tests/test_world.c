@@ -650,7 +650,7 @@ static void setup_world(void)
      * but in the tests of them. */
     xgl_shapeworth.value = 1; xgl_shapedensity.value = 1; xgl_shapereach.value = 1;
     xgl_shapeshade.value = 0; xgl_shapegrain.value = 0;
-    xgl_flatwall.value = 0; average_calls = 0;
+    xgl_flatwall.value = 0; average_calls = 0; xgl_shapeface.value = 0;
     shape_texels[0] = shape_texels[1] = NULL; texel_calls = 0; printed[0] = 0;
     share_seconds = share_calls = 0;
     assert(!background_waiting_count && !background_finished_count && !scratch_held);
@@ -4083,7 +4083,7 @@ static void test_shape_grain_setting(void)
 
 static void test_shape_limits(void)
 {
-    int i, triangles;
+    int i, triangles, short_triangles, large, step;
     /* A face that shows the texture sixteen times. Every cut would
      * make more pieces than one mesh holds: it is cut at the finest step
      * that fits, and that is found out once. */
@@ -4102,22 +4102,51 @@ static void test_shape_limits(void)
     assert(xgl_surfaces[0].shape_step == xgl_surfaces[0].shape_most - 1);
     assert(xgl_surfaces[0].shape_need > xgl_surfaces[0].shape_step);
     triangles = xgl_surfaces[0].detail.count / 3;
-    assert(triangles > 2 && triangles <= XGL_SHAPE_TRIANGLES && captured_count == triangles * 3);
+    step = xgl_surfaces[0].shape_step;
+    assert(triangles > 2 && triangles <= XGL_SHAPE_TRIANGLES_LEAST && captured_count == triangles * 3);
     assert(fabs(captured_area() - 256.0f * 256.0f) < 16);
     assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2 && xgl_detail_built == triangles);
     begin_frame();
     assert(captured_count == triangles * 3 && !xgl_detail_built);
     assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
     /* With pieces kept so short for the light that no step fits, the face
-     * keeps its plain mesh, and is not tried again either. */
+     * is cut all the same, the light carried over longer pieces than was
+     * asked: as many as fit. It is not left plain, and is not built again. */
     xgl_subdivide.value = 8;
     begin_frame();
-    assert(!xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_most == 1);
-    assert(!xgl_surfaces[0].shape_step && xgl_surfaces[0].shape_need > 0);
-    assert(captured_count == 6 && xgl_detail_built == XGL_DETAIL_ATTEMPT);
-    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_step > 0);
+    assert(xgl_surfaces[0].shape_need > 0);
+    short_triangles = xgl_surfaces[0].detail.count / 3;
+    /* More than the pieces alone came to, with light at 256, and within
+     * the limit. */
+    assert(short_triangles >= triangles && short_triangles <= XGL_SHAPE_TRIANGLES_LEAST);
+    assert(captured_count == short_triangles * 3);
+    assert(fabs(captured_area() - 256.0f * 256.0f) < 16);
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
     begin_frame();
-    assert(captured_count == 6 && !xgl_detail_built);
+    assert(captured_count == short_triangles * 3 && !xgl_detail_built);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    /* xgl_shapeface gives a face more than 256 triangles, up to 1024: the
+     * same face is then cut at a finer step than fitted before, with more
+     * triangles. Less than 256 is 256 and more than 1024 is 1024. */
+    xgl_subdivide.value = 256;
+    xgl_shapeface.value = 1024;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_step > step);
+    large = xgl_surfaces[0].detail.count / 3;
+    assert(large > XGL_SHAPE_TRIANGLES_LEAST && large <= XGL_SHAPE_TRIANGLES);
+    assert(captured_count == large * 3 && fabs(captured_area() - 256.0f * 256.0f) < 16);
+    xgl_shapeface.value = 100000;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.count / 3 == large);
+    xgl_shapeface.value = 512;
+    begin_frame();
+    i = xgl_surfaces[0].detail.count / 3;
+    assert(i >= triangles && i <= 512 && i <= large && captured_count == i * 3);
+    xgl_shapeface.value = 16;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.count / 3 == triangles && xgl_surfaces[0].shape_step == step);
+    xgl_shapeface.value = 0;
     XGL_WorldShutdown();
 }
 

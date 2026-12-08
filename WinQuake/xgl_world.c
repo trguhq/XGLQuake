@@ -33,7 +33,9 @@ static size_t XGL_WorldCacheBytes (void);
  * distinct vertices than triangles. The edge table also keeps the edges that
  * refinement has split. */
 #define XGL_MESH_TRIANGLES 1024
-#define XGL_MESH_VERTICES (XGL_MESH_TRIANGLES + 2)
+/* A mesh cut along shapes shares no vertex between two pieces, which may
+ * be of different colors: it has up to two vertices to a triangle. */
+#define XGL_MESH_VERTICES (2 * XGL_MESH_TRIANGLES + 2)
 #define XGL_MESH_EDGES 4096
 #define XGL_MESH_SLOTS 8192
 #define XGL_MESH_POLYGON 64
@@ -198,7 +200,7 @@ static int xgl_pvs_novis;
 /* The settings the cached meshes were built with. */
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
-static float xgl_cache_flat;
+static float xgl_cache_flat, xgl_cache_shapeface;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
 static int xgl_coarsen_frame = -1;
@@ -257,6 +259,13 @@ cvar_t xgl_shapeworth = {"xgl_shapeworth", ".5", false, false, 0, NULL};
  * is cut out to. */
 cvar_t xgl_shapedensity = {"xgl_shapedensity", "2", false, false, 0, NULL};
 cvar_t xgl_shapereach = {"xgl_shapereach", "1.25", false, false, 0, NULL};
+/* The most triangles one face cut along shapes may have, 256 to 1024. A
+ * face that would have more is cut at a coarser step, then with the light
+ * carried over longer pieces, and is left plain only if nothing fits. A
+ * large face of a small, busy texture, a tiled floor, wants more than 256
+ * where xgl_subdivide is short and the pieces many: it is 256 from medium
+ * down, 512 at high and 1024 at ultra. */
+cvar_t xgl_shapeface = {"xgl_shapeface", "256", false, false, 0, NULL};
 /* Whether a piece's color runs across it as its part of the texture does,
  * or, at 0, each piece is of one color. */
 cvar_t xgl_shapeshade = {"xgl_shapeshade", "1", false, false, 0, NULL};
@@ -1172,6 +1181,11 @@ static float XGL_Setting (float value, float low, float high)
 /* A piece's vertices record its node and, times this, the ways it runs
  * across every repeat. A division has fewer nodes than this. */
 #define XGL_SHAPE_NODE_CODES 256
+/* How many times a face that no step of detail fits is tried: as it is,
+ * with the pieces the light is carried over twice and four times as long,
+ * and with them whole. */
+#define XGL_SHAPE_LIGHT_PASSES 4
+#define XGL_SHAPE_LIGHT_WHOLE 1000000.0f
 /* The two kinds of thing cut along shapes: the map's walls, its doors and
  * platforms among them, and the models loaded from files of their own,
  * which are the boxes of health and ammunition. A box is small and there
@@ -1371,7 +1385,8 @@ static int XGL_ShapeVertex (msurface_t *surface, const float *where, const float
 
 /* Lay the pieces of the face cut last into the scratch mesh. Returns 0 when
  * they come to more than one mesh may hold. */
-static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, const float *map)
+static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, const float *map,
+                          int most)
 {
     static xgl_shape_piece_t piece;
     static int index[XGL_SHAPE_CORNERS];
@@ -1383,7 +1398,7 @@ static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, 
         if ((p & 15) == 15) XGL_AudioUpdate();
         if (!XGL_ShapePiece(p, &piece)) return 0;
         count = piece.center ? piece.count : piece.count - 2;
-        if (xgl_build.triangle_count + count > XGL_SHAPE_TRIANGLES) return 0;
+        if (xgl_build.triangle_count + count > most) return 0;
         for (i = 0; i < piece.count; ++i) {
             index[i] = XGL_ShapeVertex(surface, piece.corner[i], anchor, map, &piece);
             if (index[i] < 0) return 0;
@@ -1433,6 +1448,8 @@ typedef struct {
      * xgl_subdivide, xgl_detailerror and xgl_detailedge, in their ranges. */
     int detail, shape_step;
     float longest, threshold, minimum;
+    /* The most triangles a mesh cut along shapes may have: xgl_shapeface. */
+    int shape_triangles;
 } xgl_build_request_t;
 
 /* Build, in the scratch, a face's mesh cut along the shapes of its texture
@@ -1446,8 +1463,8 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
     msurface_t *surface = request->surface;
     xgl_shape_tree_t *tree = request->tree;
     vec3_t points[XGL_MESH_POLYGON], first, second;
-    float st[XGL_MESH_POLYGON][2], anchor[5], map[6], e1[2], e2[2], determinant, best;
-    int i, j, k, count, bi, bj, pieces, step, built;
+    float st[XGL_MESH_POLYGON][2], anchor[5], map[6], e1[2], e2[2], determinant, best, longest;
+    int i, j, k, count, bi, bj, pieces, step, built, steps, pass, nothing;
     xgl_build.shape_fit = -1;
     count = surface->numedges;
     if (!tree || count < 3 || count > XGL_MESH_POLYGON) return 0;
@@ -1475,20 +1492,35 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
         anchor[k] = points[0][k];
     }
     anchor[3] = st[0][0]; anchor[4] = st[0][1];
-    built = 0; step = 0;
+    built = 0; step = 0; nothing = 0;
+    steps = request->plan_count;
+    longest = request->longest;
     /* Too much for one mesh: the next step down that cuts less. A step
-     * that cuts nothing this face shows ends it: no lower one will. */
-    for (i = 0; i < request->plan_count; ++i) {
-        step = request->plan_step[i];
-        pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, request->longest);
-        if (!pieces) break;
-        if (pieces > 0 && XGL_ShapeEmit(surface, pieces, anchor, map)) {
-            built = 1;
-            break;
+     * that cuts nothing this face shows ends it: no lower one will. When
+     * no step fits, the same steps again with the light carried over pieces
+     * twice as long, then four times, then over whole pieces: a wall that
+     * is cut with its light a little coarse shows less than a plain face
+     * among cut ones. */
+    for (pass = 0; pass < XGL_SHAPE_LIGHT_PASSES && steps > 0 && !built; ++pass) {
+        for (i = 0; i < steps; ++i) {
+            pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, longest,
+                                      request->shape_triangles);
+            if (!pieces) {
+                /* Nor will it at any length of piece. */
+                steps = i;
+                nothing = !i;
+                break;
+            }
+            if (pieces > 0 && XGL_ShapeEmit(surface, pieces, anchor, map, request->shape_triangles)) {
+                built = 1;
+                step = request->plan_step[i];
+                break;
+            }
         }
-        /* No step is left once the last has been too much. */
-        step = 0;
+        longest = pass + 2 < XGL_SHAPE_LIGHT_PASSES ? longest * 2 : XGL_SHAPE_LIGHT_WHOLE;
     }
+    /* The step asked for is not too much when it cuts nothing here. */
+    if (nothing) step = request->shape_step;
     if (step != request->shape_step) xgl_build.shape_fit = built ? step : 0;
     return built;
 }
@@ -1506,6 +1538,8 @@ static void XGL_BuildPrepare (xgl_build_request_t *request, model_t *model, msur
     request->longest = XGL_Setting(xgl_subdivide.value, 8, 256);
     request->threshold = XGL_Setting(xgl_detailerror.value, 1, 255);
     request->minimum = XGL_Setting(xgl_detailedge.value, 4, 64);
+    request->shape_triangles = (int)XGL_Setting(xgl_shapeface.value, XGL_SHAPE_TRIANGLES_LEAST,
+                                                XGL_SHAPE_TRIANGLES);
     if (surface->numedges < 3 || (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) return;
     if (shape_step > 0) {
         request->tree = XGL_SurfaceShapes(surface);
@@ -2675,6 +2709,7 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_pieces != xgl_shapedensity.value ||
            xgl_cache_shade != xgl_shapeshade.value ||
            xgl_cache_flat != xgl_flatwall.value ||
+           xgl_cache_shapeface != xgl_shapeface.value ||
            xgl_cache_grain != xgl_shapegrain.value;
 }
 
@@ -2798,6 +2833,7 @@ static void XGL_WorldSetup (void)
     xgl_cache_pieces = xgl_shapedensity.value;
     xgl_cache_shade = xgl_shapeshade.value;
     xgl_cache_flat = xgl_flatwall.value;
+    xgl_cache_shapeface = xgl_shapeface.value;
     xgl_cache_grain = xgl_shapegrain.value;
     /* Which textures have shapes depends on how those with grain are
      * judged: if that has changed they are all examined again, below. */

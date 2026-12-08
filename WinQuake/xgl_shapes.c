@@ -1922,9 +1922,9 @@ const xgl_shape_shade_t *XGL_ShapeShades (const xgl_shape_tree_t *tree, texture_
  * corner of its own, so no seam can open between their triangles. */
 
 /* Pieces of a face while it is cut, their corners, and the cuts. */
-#define XGL_CUT_ITEMS 384
-#define XGL_CUT_POOL 12288
-#define XGL_CUT_LINES 1024
+#define XGL_CUT_ITEMS 1536
+#define XGL_CUT_POOL 49152
+#define XGL_CUT_LINES 4096
 /* Corners that lie along cuts: at most two for each corner of the pieces. */
 #define XGL_CUT_ENDS (6 * XGL_SHAPE_TRIANGLES + 64)
 /* The corners of the pieces as they are drawn. A piece has at most two more
@@ -1969,8 +1969,9 @@ static struct {
     int line_first[XGL_CUT_LINES + 1];
     float outline[XGL_CUT_OUTLINE][2];
     int pool_count, item_count, line_count, end_count, outline_count;
-    /* The least triangles the pieces so far can come to. */
-    int least;
+    /* The least triangles the pieces so far can come to, and the most
+     * this face may have. */
+    int least, most;
 } xgl_cut;
 
 /* Whether a node's cut is made. A band's two cuts are made together or not
@@ -2359,7 +2360,7 @@ static int XGL_CutOutline (xgl_cut_item_t *item)
 }
 
 int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms,
-                      float (*st)[2], int count, float longest)
+                      float (*st)[2], int count, float longest, int triangles)
 {
     const xgl_shape_node_t *node;
     xgl_cut_item_t *item;
@@ -2368,6 +2369,7 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
     xgl_cut.tree = tree;
     xgl_cut.item_count = xgl_cut.line_count = xgl_cut.end_count = xgl_cut.outline_count = 0;
     if (count < 3 || count > XGL_SHAPE_CORNERS) return -1;
+    xgl_cut.most = triangles < XGL_SHAPE_TRIANGLES ? triangles : XGL_SHAPE_TRIANGLES;
     xgl_cut.pool_count = count;
     corner = xgl_cut.pool;
     for (i = 0; i < count; ++i, ++corner) {
@@ -2388,7 +2390,7 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
             node = &tree->nodes[item->node];
             if (!XGL_CutWanted(tree, node, terms)) break;
             if (node->width < terms->thin) { item->node = (short)XGL_CutWider(node); continue; }
-            if (!XGL_CutItem(i) || xgl_cut.least > XGL_SHAPE_TRIANGLES) {
+            if (!XGL_CutItem(i) || xgl_cut.least > xgl_cut.most) {
                 xgl_cut.item_count = 0;
                 return -1;
             }
@@ -2398,14 +2400,14 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
         xgl_cut.item_count = 0;
         return 0;
     }
-    if (XGL_CutForLight(longest) && xgl_cut.least <= XGL_SHAPE_TRIANGLES && XGL_CutEnds()) {
+    if (XGL_CutForLight(longest) && xgl_cut.least <= xgl_cut.most && XGL_CutEnds()) {
         /* What they do come to, with the corners they take from each
          * other. Nothing has yet been asked about the light on them. */
         total = 0;
         for (i = 0; i < xgl_cut.item_count && total >= 0; ++i) {
             if ((i & 31) == 31) XGL_AudioUpdate();
             n = XGL_CutOutline(&xgl_cut.items[i]);
-            total = n < 0 || total + n > XGL_SHAPE_TRIANGLES ? -1 : total + n;
+            total = n < 0 || total + n > xgl_cut.most ? -1 : total + n;
         }
     } else total = -1;
     if (total < 0) {

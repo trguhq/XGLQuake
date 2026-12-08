@@ -1469,6 +1469,8 @@ static float area_beyond(const xgl_shape_piece_t *piece, int axis, float at, int
  * when every cut is made. Returns the number of pieces, or what the cutter
  * said when there are none. */
 static xgl_shape_piece_t cut_pieces[XGL_SHAPE_TRIANGLES];
+/* The most triangles check_cut allows a face. */
+static int cut_triangles = XGL_SHAPE_TRIANGLES_LEAST;
 static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms,
                      float (*st)[2], int count, float longest, int (*picture)(int, int))
 {
@@ -1477,12 +1479,12 @@ static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *term
     float area, face_area, low[2], high[2], dx, dy, length, along, across, fan, size, whole;
     const float *a, *b, *q;
     int pieces, p, o, i, j, k, triangles, x, y, index, made;
-    pieces = XGL_ShapeCutFace(tree, terms, st, count, longest);
+    pieces = XGL_ShapeCutFace(tree, terms, st, count, longest, cut_triangles);
     if (pieces <= 0) {
         assert(!XGL_ShapePiece(0, &cut_pieces[0]));
         return pieces;
     }
-    assert(pieces >= 2 && pieces <= XGL_SHAPE_TRIANGLES);
+    assert(pieces >= 2 && pieces <= cut_triangles);
     assert(!XGL_ShapePiece(-1, &cut_pieces[0]) && !XGL_ShapePiece(pieces, &cut_pieces[0]));
     face_area = 0;
     for (i = 1; i + 1 < count; ++i) face_area += triangle_area(st[0], st[i], st[i + 1]);
@@ -1562,7 +1564,7 @@ static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *term
     }
     /* The pieces cover the face, no more and no less. */
     assert(fabs(area - face_area) < .001f * face_area + .5f);
-    assert(triangles <= XGL_SHAPE_TRIANGLES);
+    assert(triangles <= cut_triangles);
     /* No corner of one piece lies part way along a side of another: where
      * it would, the other has taken it as a corner of its own. */
     for (p = 0; p < pieces; ++p) {
@@ -1681,7 +1683,7 @@ static void test_cut_faces(void)
     set_square(st, 0, 0, 4096);
     assert(check_cut(tree, &all, st, 4, 128, panel) == -1);
     set_square(st, 0, 0, 128);
-    assert(XGL_ShapeCutFace(tree, &all, st, 2, 128) == -1);
+    assert(XGL_ShapeCutFace(tree, &all, st, 2, 128, XGL_SHAPE_TRIANGLES_LEAST) == -1);
     /* Slopes: pieces with tilted sides share their corners as well. (A
      * slope is followed in many pieces: a face much larger than this
      * would have too many for one mesh.) */

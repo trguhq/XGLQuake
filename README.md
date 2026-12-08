@@ -117,6 +117,7 @@ Most useful first. Everything else is in the
 | `+xgl_quality low` | Set all the detail settings together; see [quality](#quality). |
 | `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
 | `+xgl_detailcache 16` | Set the memory for wall meshes, in MiB, 8 to 64. The default is 8; `high` sets 12 and `ultra` 16. When it is full, detailed walls not drawn lately are dropped and built again when next seen, so more helps where the detail allowance is large. Given after `+xgl_quality`, it replaces the tier's figure. |
+| `+xgl_shapeface 1024` | Set the most triangles one wall face cut along texture shapes may have, 256 to 1024. The default is 256; `high` sets 512 and `ultra` 1024. A face that would need more is cut more coarsely. Given after `+xgl_quality`, it replaces the tier's figure. |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
@@ -211,7 +212,7 @@ Minimum system memory has not been determined.
 Measured during a game on the SPARCstation 10 with the ZX (one reading,
 3 December 2026): **about 28 MiB in RAM**, and 95 MiB of address space.
 
-The game's own storage is limited to **about 40 MiB**, the sum of the table
+The game's own storage is limited to **about 41 MiB**, the sum of the table
 below, with up to 8 MiB more for a moment while a map loads. The limit on
 world meshes is a setting, `xgl_detailcache`, in MiB from 8 to 64: `high`
 sets it to 12 and `ultra` to 16, so those tiers may take 4 and 8 MiB more
@@ -228,9 +229,9 @@ the current test machine's 512 MB of memory.
 | World meshes (`xgl_detailcache`: 12 MiB at `high`, 16 MiB at `ultra`) | 8 MiB |
 | Texture pixels | 8 MiB |
 | Model colors and model meshes, 1 MiB each | 2 MiB |
-| Program and fixed work space (estimated from a build on another machine) | about 4 MiB |
+| Program and fixed work space (estimated from a build on another machine) | about 5 MiB |
 | Helper thread on a multiprocessor, with meshes waiting to be taken | about 1 to 2 MiB |
-| **Total** | **about 40 MiB** |
+| **Total** | **about 41 MiB** |
 | Examining textures for shapes, only while a map loads | up to 8 MiB |
 
 The mesh, texture and model limits fill only as far as a map needs. When the world mesh

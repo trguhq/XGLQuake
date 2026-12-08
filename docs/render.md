@@ -44,6 +44,7 @@ What each tier sets:
 | `xgl_sprite_cells` | 2 | 4 | 8 | 12 | 16 |
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
+| `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -73,6 +74,7 @@ fared.
 | `xgl_detaildistance` | 512 | Distance within which faces are considered for detail and water uses its finer grid. |
 | `xgl_detailcache` | 8 | Megabytes the world's meshes may take in all, 8 to 64. When they are full, the detailed meshes longest undrawn are dropped, and built again if they come back into view. |
 | `xgl_detailbuild` | 192 | Detailed-mesh triangles built per frame; one mesh is always allowed, 0 removes the limit. It does not apply while a worker on a second processor builds them: see [multiprocessor rendering](#multiprocessor-rendering). |
+| `xgl_shapeface` | 256 | The most triangles one face cut along texture shapes may have, 256 to 1024. A face that would have more is cut more coarsely; see [texture shapes](#texture-shapes). |
 | `xgl_shapes` | 1 | Cut walls along the shapes of their textures where a texture has them; 0 draws every wall as a smooth mesh. See [texture shapes](#texture-shapes). |
 | `xgl_shapeworth` | .5 | What a cut along a texture's shapes must gain, as a share of what `xgl_detailerror` and `xgl_detailedge` ask of a split in a smooth mesh, clamped to 1/16–4; smaller makes more cuts, and 1 asks the same of both. |
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
@@ -464,9 +466,25 @@ are made depends on a step of detail that follows the distance:
   .14 of 255 for under 1% more. The boxes are left out of it: every box of
   a model is drawn from the same meshes, and one too far off to be cut must
   not take what a nearer one is drawn from.
-- One face has at most 256 triangles. A large face of a busy texture is cut
-  at the finest step that fits; that is found out the first time and
-  remembered.
+- One face has at most `xgl_shapeface` triangles: 256 from `medium` down,
+  512 at `high`, 1024 at `ultra`. A large face of a busy texture is cut at
+  the finest step that fits; that is found out the first time and
+  remembered. If no step fits, the steps are tried again with the baked
+  light carried over pieces twice as long as `xgl_subdivide` allows, then
+  four times, then over whole pieces, and only a face that nothing fits is
+  left plain. Until 0.1.36 the limit was 256 at every tier and a face that
+  no step fitted was left plain at once: at `ultra`, where pieces are many
+  and are halved down to 32 units for the light, a large face of a tiled
+  floor came to more than 256 at every step and showed as a smooth patch
+  of the texture's mean color among cut neighbors. In replays of walks
+  through `e1m1`, `e1m5` and `start`, 34 of the 2,063 faces of walls with
+  shapes in `e1m1` were left plain so at `ultra` and one at `high`, none at
+  `medium`; with 0.1.36 none is at any tier. The coarser light alone, at
+  256 triangles, left 10 of the 34. Faces that had been cut a step coarser
+  for want of room are now mostly cut as asked, which draws more: 3 to 10%
+  more wall triangles a frame at `ultra` in those walks, up to 4% at
+  `high`, and none at `medium`, whose meshes are the same triangle for
+  triangle.
 - These walls take part in the frame's detail allowance like others, with
   two differences. Their faces rank by nearness alone, so that when the
   allowance runs out it is the far walls that go plain and not the small
@@ -1111,8 +1129,9 @@ building world meshes uses about 0.35 MiB of fixed scratch space, and a
 multiprocessor worker adds about 0.9 MiB, besides the meshes it has built
 and the main thread has not yet taken into the world cache, 32 at the most.
 Cutting walls along
-[texture shapes](#texture-shapes) uses another 0.25 MiB of
-fixed scratch space and keeps about 3 KiB for each texture that has shapes;
+[texture shapes](#texture-shapes) uses another 0.9 MiB of
+fixed scratch space (0.25 MiB until 0.1.36, when a face's limit of triangles
+went from 256 to as many as 1024; at `medium` most of it is never touched) and keeps about 3 KiB for each texture that has shapes;
 examining a texture borrows memory while a map loads, 0.3 MiB for one of 64
 texels square and about 4 MiB for the largest examined, 256 square; with a
 worker two are examined at a time.
