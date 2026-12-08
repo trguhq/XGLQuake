@@ -175,8 +175,8 @@ to performance in some circumstances since then.
 - The Ultra 60's figures barely change with the window's size and seem to be
   limited by something, perhaps the display's refresh rate.
 - The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
-  0.1.29 gave 23.1 to 24.0. How its 3 FPS over one processor is made up is
-  under [SMP](#smp).
+  0.1.29 gave 23.1 to 24.0. What the second processor does is under
+  [SMP](#smp).
 
 #### Ultra quality on the Ultra 60, `timedemo demo3`
 
