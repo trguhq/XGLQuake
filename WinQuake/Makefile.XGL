@@ -106,9 +106,10 @@ check: $(TEST_BUILD_DIR)/test_texture $(TEST_BUILD_DIR)/test_mesh \
        $(TEST_BUILD_DIR)/test_profile $(TEST_BUILD_DIR)/test_effects \
        $(TEST_BUILD_DIR)/test_alias_colors $(TEST_BUILD_DIR)/test_screen \
        $(TEST_BUILD_DIR)/test_smp $(TEST_BUILD_DIR)/test_shapes \
-       $(TEST_BUILD_DIR)/test_aliasfit
+       $(TEST_BUILD_DIR)/test_aliasfit $(TEST_BUILD_DIR)/test_figures
 	./$(TEST_BUILD_DIR)/test_texture
 	./$(TEST_BUILD_DIR)/test_shapes
+	./$(TEST_BUILD_DIR)/test_figures
 	./$(TEST_BUILD_DIR)/test_mesh
 	./$(TEST_BUILD_DIR)/test_aliasfit
 	./$(TEST_BUILD_DIR)/test_draw
@@ -168,6 +169,11 @@ $(TEST_BUILD_DIR)/test_shapes: xgl_tests/test_shapes.c xgl_shapes.c xgl_shapes_s
 $(TEST_BUILD_DIR)/test_mesh: xgl_tests/test_mesh.c xgl_mesh.c $(HEADERS)
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -o $@ xgl_tests/test_mesh.c xgl_mesh.c -lm
+
+# The figure finder is a trial: tested here, built into nothing else.
+$(TEST_BUILD_DIR)/test_figures: xgl_tests/test_figures.c xgl_figures.c xgl_figures.h
+	@mkdir -p $(TEST_BUILD_DIR)
+	$(HOST_CC) $(HOST_CFLAGS) -I. -o $@ xgl_tests/test_figures.c xgl_figures.c -lm
 
 $(TEST_BUILD_DIR)/test_aliasfit: xgl_tests/test_aliasfit.c xgl_aliasfit.c $(HEADERS)
 	@mkdir -p $(TEST_BUILD_DIR)

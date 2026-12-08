@@ -612,6 +612,23 @@ third more vertices in each frame. Twice the pieces to a repeat adds under
 1% and shows only close to a wall; in `start` the walls with shapes gain a
 quarter of a level by it. None of this has been timed on the machine.
 
+**A trial: closed figures.** Straight cuts can only box in a star, a disc
+or an arrow. `xgl_figures.c` looks for such figures the way contours are
+commonly found in pictures: a texture's colors are gathered into five or
+six classes, touching texels of one class are a region, a region that
+stands out from its surroundings has its outline followed and straightened
+into a polygon of at most 24 corners (a disc becomes a regular polygon of 8
+to 16 sides), and the polygon is divided into triangles. It is built into
+nothing yet: the renderer does not call it, and `make -f Makefile.XGL
+check` only tests it. On the 314 wall textures of the shareware maps it
+finds 34 figures in 31 textures: the discs and diamonds of lights and
+buttons, the stars of the shootable switches, the Quake signs of the
+buttons, the runes, the arrow and the arched doorways; ten of those
+textures have no cuts at all today. It leaves tiles, bars, panels and
+upright crosses to the straight cuts, and gives nothing for rock, vines,
+bricks or machinery. On the build host it takes about a third as long as
+the examination for straight cuts; it has not been run on a SPARC.
+
 ### Frame order
 
 Changing between illuminated and unlit drawing is expensive on the Sun ZX,
