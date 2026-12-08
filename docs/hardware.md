@@ -243,7 +243,7 @@ follows is from Sun's documentation, not from trial.
 
 Startup refuses a device unless XGL reports direct access, RGB color, a
 Z-buffer and shading all in hardware, and two window buffers. The ZX, the
-SX and the Creator3D pass. `-xglanydevice` goes on with less, as long as
+SX and the Creator3D are known to work. `-xglanydevice` goes on with less, as long as
 XGL can do each of these at all; the status bar is then redrawn every
 frame, and with a single buffer frames are drawn in view and flicker.
 
