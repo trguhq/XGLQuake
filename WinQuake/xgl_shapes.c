@@ -456,29 +456,46 @@ static double XGL_ShapeSmooth (void)
     return taken ? sqrt(error / (3.0 * taken)) : 0;
 }
 
+/* Where a line that is not level crosses row y: the first column whose
+ * center is on the far side if a > 0, or one past the last if a < 0. The
+ * rounding is done in integers: the mathematics library's was a call for
+ * every row of every line tried, in the innermost loop of the examination.
+ * A line with b == 0 crosses every row at the same column. */
+static int XGL_ShapeCross (float a, float b, float d, int y)
+{
+    float cross;
+    int k;
+    cross = (d - b * (y + .5f)) / a - .5f;
+    k = (int)cross;
+    if (a > 0) {
+        if ((float)k < cross) ++k;
+    } else {
+        if ((float)k > cross) --k;
+        ++k;
+    }
+    return k;
+}
+
+/* The columns [*low, *high) of a row, among [xl, xr), on the far side of
+ * such a line, given where it crosses the row. */
+static void XGL_ShapeSideAt (float a, int k, int xl, int xr, int *low, int *high)
+{
+    if (k < xl) k = xl;
+    if (k > xr) k = xr;
+    if (a > 0) { *low = k; *high = xr; }
+    else { *low = xl; *high = k; }
+}
+
 /* The columns [*low, *high) of row y, among [xl, xr), whose centers lie on
  * the side of a line where a*x + b*y >= d. */
 static void XGL_ShapeSide (float a, float b, float d, int y, int xl, int xr, int *low, int *high)
 {
-    float cross;
-    int k;
     if (a == 0) {
         *low = xl;
         *high = b * (y + .5f) >= d ? xr : xl;
         return;
     }
-    cross = (d - b * (y + .5f)) / a - .5f;
-    if (a > 0) {
-        k = (int)ceil(cross);
-        if (k < xl) k = xl;
-        if (k > xr) k = xr;
-        *low = k; *high = xr;
-    } else {
-        k = (int)floor(cross) + 1;
-        if (k < xl) k = xl;
-        if (k > xr) k = xr;
-        *low = xl; *high = k;
-    }
+    XGL_ShapeSideAt(a, XGL_ShapeCross(a, b, d, y), xl, xr, low, high);
 }
 
 /* Sums over the far side of a line within a window of a part. */
@@ -490,14 +507,18 @@ static void XGL_ShapeFar (int index, float a, float b, float d,
     const unsigned int *high_row, *low_row;
     unsigned int sum[3];
     double squares;
-    int y, low, high, n, xl, xr;
+    int y, low, high, n, xl, xr, upright, cross;
     sum[0] = sum[1] = sum[2] = 0; squares = 0; n = 0;
     if (ya < part->y0) ya = part->y0;
     if (yb > part->y1) yb = part->y1;
+    /* An upright line, as most are, crosses every row alike. */
+    upright = a != 0 && b == 0;
+    cross = upright ? XGL_ShapeCross(a, b, d, 0) : 0;
     for (y = ya; y < yb; ++y) {
         xl = span[y][0] > xa ? span[y][0] : xa; xr = span[y][1] < xb ? span[y][1] : xb;
         if (xl >= xr) continue;
-        XGL_ShapeSide(a, b, d, y, xl, xr, &low, &high);
+        if (upright) XGL_ShapeSideAt(a, cross, xl, xr, &low, &high);
+        else XGL_ShapeSide(a, b, d, y, xl, xr, &low, &high);
         if (high <= low) continue;
         high_row = XGL_SHAPE_ROW(high, y); low_row = XGL_SHAPE_ROW(low, y);
         sum[0] += high_row[0] - low_row[0]; sum[1] += high_row[1] - low_row[1];
@@ -1009,14 +1030,17 @@ static void XGL_ShapeTake (int index, int parent, int far)
     const short (*source)[2] = XGL_SHAPE_SPANS(parent);
     short (*span)[2] = XGL_SHAPE_SPANS(index);
     const unsigned int *high_row, *low_row;
-    int y, low, high, c;
+    int y, low, high, c, upright, cross;
     memset(part, 0, sizeof(*part));
     part->child[0] = part->child[1] = -1;
     part->x0 = xgl_shape.width; part->y0 = xgl_shape.height;
     memset(span, 0, (size_t)xgl_shape.height * sizeof(span[0]));
+    upright = from->a != 0 && from->b == 0;
+    cross = upright ? XGL_ShapeCross(from->a, from->b, from->d, 0) : 0;
     for (y = from->y0; y < from->y1; ++y) {
         if (source[y][0] >= source[y][1]) continue;
-        XGL_ShapeSide(from->a, from->b, from->d, y, source[y][0], source[y][1], &low, &high);
+        if (upright) XGL_ShapeSideAt(from->a, cross, source[y][0], source[y][1], &low, &high);
+        else XGL_ShapeSide(from->a, from->b, from->d, y, source[y][0], source[y][1], &low, &high);
         if (!far) {
             /* The rest of the row: it lies wholly to one side of the far part. */
             if (high <= low) { low = source[y][0]; high = source[y][1]; }
@@ -1645,7 +1669,9 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     double smooth, plain_rest;
     float near_width, far_width;
     size_t texel_bytes, row_bytes, table_bytes, span_bytes;
-    int x, y, c, i, k, sx, sy, structured, plain, found;
+    int x, y, c, i, k, sx, sy, structured, plain, found, kept_count;
+    void *kept;
+    size_t part_bytes, kept_bytes;
     texel_bytes = (size_t)width * height * sizeof(xgl_shape.texel[0]);
     row_bytes = (size_t)(width + 1) * height * sizeof(xgl_shape.row[0]);
     table_bytes = (size_t)(width + 1) * (height + 1) * sizeof(xgl_shape.table[0]);
@@ -1703,14 +1729,31 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     found = xgl_shape_figures ? XGL_ShapeFiguresFind(texels, width, height) : 0;
     if (found) {
         /* Again with its figures carved in; and if that is no nearer the
-         * texture, once more as it was. */
+         * texture, as it was: the division just made is put by for that,
+         * so that it need not be made a second time. */
         plain = structured; plain_rest = xgl_shape.rest;
+        kept = NULL; kept_count = xgl_shape.count;
+        part_bytes = (size_t)kept_count * sizeof(xgl_shape.part[0]);
+        kept_bytes = (size_t)kept_count * height * sizeof(xgl_shape.span[0]);
+        if (plain && (kept = malloc(part_bytes + kept_bytes)) != NULL) {
+            memcpy(kept, xgl_shape.part, part_bytes);
+            memcpy((byte *)kept + part_bytes, xgl_shape.span, kept_bytes);
+        }
         xgl_shape.figures = found;
         structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
         if (!structured || !xgl_shape.carved || (plain && xgl_shape.rest >= plain_rest)) {
             xgl_shape.figures = 0;
-            structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+            xgl_shape.carved = 0;
+            if (!plain) structured = 0; /* As it was, it had no shapes. */
+            else if (kept) {
+                memcpy(xgl_shape.part, kept, part_bytes);
+                memcpy(xgl_shape.span, (byte *)kept + part_bytes, kept_bytes);
+                xgl_shape.count = kept_count;
+                xgl_shape.rest = plain_rest;
+                structured = 1;
+            } else structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
         }
+        free(kept);
     }
     if (structured) {
         nodes = (xgl_shape_node_t *)malloc((size_t)xgl_shape.count * sizeof(*nodes));

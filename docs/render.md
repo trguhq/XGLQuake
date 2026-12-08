@@ -725,7 +725,14 @@ of a map takes 24% (`e1m1`) to 231% (`e1m7`) longer with it on, 11 to 23
 milliseconds more a map, and 64% longer over all 314 textures at `medium`
 (60% at `ultra`): two thirds of that is the look itself, which every
 texture gets, and the rest is dividing the textures that have figures a
-second time. It has not been timed on the machine; by the one timing there
+second time. (Until 0.1.49 a texture whose figures were then turned down
+was divided a third time to get back what the first had made; that
+division is now put by and taken up again. The same version rounds in
+integers where the examination called the mathematics library for every
+row of every line it tried. Every division of the 314 textures is
+unchanged by both; on the build host neither is worth 1%, and what the
+rounding saves on the machine, whose library call is far dearer, has not
+been timed.) It has not been timed on the machine; by the one timing there
 is of the examination there, it would be some seconds more for a map whose
 textures are all new, and about four tenths less than that with a second
 processor.
