@@ -119,7 +119,6 @@ typedef struct {
     float gamma_output[256];
     unsigned int color_revision;
     float opacity, applied_opacity, current_text_height, current_text_spacing;
-    double maximum_z;
     const char *stage;
     char error[768];
 } xgl_backend_t;
@@ -1615,7 +1614,6 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     identity_transform(xb.model); identity_transform(xb.view);
     xgl_object_get(xb.raster, XGL_DEV_MAXIMUM_COORDINATES, &maximum);
     native_check();
-    xb.maximum_z = maximum.z;
     memset(&clear, 0, sizeof(clear)); clear.z_buffer.z_value = (float)maximum.z;
     xgl_object_set(xb.scene, XGL_3D_CTX_HLHSR_DATA, &clear, 0);
     if (!fetch_lights(XGL_BASE_POINT_LIGHTS)) {

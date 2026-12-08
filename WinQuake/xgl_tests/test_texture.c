@@ -499,7 +499,6 @@ int main (void)
         translate[i] = i;
     }
     translate[1] = 17;
-    XGL_TextureInit ();
     alias = XGL_LoadTexture ("progs/player.mdl_0", 4, 2, pixels, true, false);
     assert (alias > 0);
     assert (alias == XGL_LoadTexture ("progs/player.mdl_0", 4, 2, pixels, true, false));
@@ -531,7 +530,6 @@ int main (void)
     assert (!XGL_SampleTexture (sprite, 0, 0, rgb, NULL));
     assert(!XGL_TextureRevision(sprite));
     sample_is (alias, .375f, .25f, 29, NULL);
-    XGL_TextureInit ();
     sample_is (alias, .375f, .25f, 29, NULL);
     replacement = XGL_LoadTexture ("maps/next.bsp:brick", 4, 2, pixels, true, false);
     assert (replacement == sprite && replacement != alias);

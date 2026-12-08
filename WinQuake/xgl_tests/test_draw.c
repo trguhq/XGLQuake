@@ -419,7 +419,7 @@ int main(void)
     /* Null pixel buffers intentionally prove these adapters never touch a
      * software framebuffer. Native calls are recorded, not rendered. */
     Draw_Init();
-    assert(draw_disc->width==24 && draw_backtile->width==64);
+    assert(draw_disc->width==24);
     test_metadata_and_menus();
     test_cells_and_order();
     test_pictures_and_translation();

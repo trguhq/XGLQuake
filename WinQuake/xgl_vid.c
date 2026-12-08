@@ -30,7 +30,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <dlfcn.h>
 
 viddef_t vid;
-unsigned short d_8to16table[256];
 unsigned d_8to24table[256];
 byte xgl_palette[768];
 void (*vid_menudrawfn)(void);
@@ -331,7 +330,6 @@ void VID_SetPalette(unsigned char *palette)
     for (i = 0; i < 256; ++i) {
         r = palette[i * 3]; g = palette[i * 3 + 1]; b = palette[i * 3 + 2];
         d_8to24table[i] = r | (g << 8) | (b << 16) | 0xff000000U;
-        d_8to16table[i] = (unsigned short)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
     }
     d_8to24table[255] &= 0x00ffffffU;
 }
@@ -548,11 +546,5 @@ void VID_Shutdown(void)
     xgl_display = NULL; xgl_window = 0; xgl_cursor = 0; xgl_colormap = 0;
 }
 
-void VID_Update(vrect_t *rects) { (void)rects; }
-int VID_SetMode(int mode, unsigned char *palette) { (void)mode; VID_SetPalette(palette); return 1; }
 void VID_SetDefaultMode(void) { }
 void VID_HandlePause(qboolean pause) { (void)pause; XGL_GrabMouse(); }
-void D_BeginDirectRect(int x, int y, byte *bitmap, int width, int height)
-{ (void)x; (void)y; (void)bitmap; (void)width; (void)height; Draw_BeginDisc(); }
-void D_EndDirectRect(int x, int y, int width, int height)
-{ (void)x; (void)y; (void)width; (void)height; Draw_EndDisc(); }

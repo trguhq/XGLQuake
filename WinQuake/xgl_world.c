@@ -290,13 +290,6 @@ cvar_t xgl_shapefigures = {"xgl_shapefigures", "1", false, false, 0, NULL};
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
 
-void XGL_SubdivideSurface (msurface_t *surface)
-{
-    /* The loader's sky/water hook deliberately allocates no GL polygons.
-     * Ordinary and turbulent surfaces share the bounded cache below. */
-    (void)surface;
-}
-
 static void XGL_FreeSurfaceMesh (xgl_surface_mesh_t *mesh)
 {
     free(mesh->vertices);
@@ -430,10 +423,6 @@ static texture_t *XGL_SurfaceTexture (texture_t *base, entity_t *entity)
     return base;
 }
 
-texture_t *R_TextureAnimation (texture_t *base)
-{
-    return XGL_SurfaceTexture(base, currententity);
-}
 
 static size_t XGL_WorldCacheBytes (void)
 {
@@ -2035,16 +2024,18 @@ static int XGL_SkyFilter (texture_t *texture)
 {
     const byte *pixels;
     unsigned int revision, sum[2][3], covered;
-    int half, cx, cy, x, y, x0, x1, y0, y1, c, index, count, cell;
+    int half, cx, cy, x, y, x0, x1, y0, y1, c, index, count, cell, width, height;
     revision = XGL_TextureRevision(texture->gl_texturenum);
     if (xgl_sky.texture == texture && xgl_sky.revision == revision) return xgl_sky.valid;
     xgl_sky.texture = texture;
     xgl_sky.revision = revision;
     xgl_sky.valid = 0;
     half = texture->width / 2;
-    if (half < XGL_SKY_CELLS || texture->height < XGL_SKY_CELLS ||
-        texture->offsets[0] < sizeof(texture_t)) return 0;
-    pixels = (const byte *)texture + texture->offsets[0];
+    if (half < XGL_SKY_CELLS || texture->height < XGL_SKY_CELLS) return 0;
+    /* The image is the one the texture was loaded from: the map keeps no
+     * pixels of its own. */
+    pixels = XGL_TextureTexels(texture->gl_texturenum, &width, &height);
+    if (!pixels || width != (int)texture->width || height != (int)texture->height) return 0;
     for (cy = 0; cy < XGL_SKY_CELLS; ++cy) {
         XGL_AudioUpdate();
         y0 = cy * (int)texture->height / XGL_SKY_CELLS;

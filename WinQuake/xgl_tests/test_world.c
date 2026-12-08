@@ -707,9 +707,9 @@ static texture_t *make_sky(int front, int back)
     sky = (texture_t *)calloc(1, sizeof(texture_t) + 256 * 128);
     assert(sky != NULL);
     sky->width = 256; sky->height = 128;
-    sky->offsets[0] = sizeof(texture_t);
     sky->gl_texturenum = 1;
-    pixels = (byte *)sky + sky->offsets[0];
+    pixels = (byte *)(sky + 1);
+    shape_texels[0] = pixels; shape_width = 256; shape_height = 128;
     for (y = 0; y < 128; ++y)
         for (x = 0; x < 128; ++x) {
             pixels[y * 256 + x] = (byte)front;
@@ -756,7 +756,7 @@ static void test_animated_water_and_sky(void)
     for (i = 0; i < 256; ++i)
         xgl_palette[i * 3] = xgl_palette[i * 3 + 1] = xgl_palette[i * 3 + 2] = i;
     sky = make_sky(0, 100);
-    pixels = (byte *)sky + sky->offsets[0];
+    pixels = (byte *)(sky + 1);
     r_origin[0] = r_origin[1] = 0;
     begin_frame();
     /* The sky has one grid at every distance, and reads its own layers. */

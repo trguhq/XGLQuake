@@ -1259,7 +1259,12 @@ views submit no 3D geometry; simulation continues normally.
 The [README](../README.md#memory-limits) has the summary and an approximate
 total.
 
-The existing Solaris main allocates a 16 MiB engine heap. World geometry
+The existing Solaris main allocates a 16 MiB engine heap. From 0.1.48 a
+map's wall textures and a model's skins are no longer kept in it: the
+renderer's own copy, in the material pixels below, is the only one, and the
+sky is read from there. The copies were never read; they took 1.33 times a
+map's texture pixels and each cached model's skins, an estimated 1 to 2 MiB
+a map. World geometry
 cache storage is capped at another 8 MiB (12 at `high` and 16 at `ultra`:
 `xgl_detailcache`, up to 64), CPU material pixels and optional
 filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias

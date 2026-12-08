@@ -3,7 +3,6 @@
 #ifndef XGL_RENDER_H
 #define XGL_RENDER_H
 
-#define BACKFACE_EPSILON 0.01
 
 /* The view weapon is drawn shrunk toward the eye by this factor: its image
  * is unchanged, but its depth lies in front of the world, so it needs no
@@ -313,14 +312,12 @@ typedef struct {
 } xgl_shape_piece_t;
 /* Returns 0 when there is no such piece. */
 int XGL_ShapePiece(int index, xgl_shape_piece_t *piece);
-void XGL_TextureInit(void);
 void XGL_TextureShutdown(void);
 /* The materials of the map before stay while a map loads, so that a
  * texture both have is not loaded and examined twice. Call this when the
  * new map has loaded, to release those it did not ask for. */
 void XGL_TextureSweepMap(void);
 void XGL_MakeAliasModelDisplayLists(model_t *model, aliashdr_t *header);
-void XGL_SubdivideSurface(msurface_t *surface);
 
 void XGL_WorldNewMap(void);
 /* Release the meshes of the map in hand: its faces are going. */

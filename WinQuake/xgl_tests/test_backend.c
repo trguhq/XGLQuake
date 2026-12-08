@@ -561,7 +561,6 @@ static void reset_backend(void)
     memset(switches, 0, sizeof(switches));
     printed[0] = 0;
     xb.width = vid.width = 640; xb.height = vid.height = 480;
-    xb.maximum_z = 16777215;
     xb.frame = 1; xb.current_text_height = xb.current_text_spacing = -1;
     xb.applied_lit = xb.applied_zwrite = xb.applied_mask = -1; xb.applied_opacity = -1;
     xgl_ambient.value = 1; xgl_maxlights.value = 4; r_dynamic.value = 1;

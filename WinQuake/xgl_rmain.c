@@ -10,14 +10,12 @@
 #include "xgl_smp.h"
 
 entity_t r_worldentity, *currententity;
-qboolean r_cache_thrash;
-vec3_t modelorg, r_entorigin;
 vec3_t vup, vpn, vright, r_origin;
 int r_visframecount, r_framecount;
 int c_brush_polys, c_alias_polys;
 mplane_t frustum[4];
 refdef_t r_refdef;
-mleaf_t *r_viewleaf, *r_oldviewleaf;
+mleaf_t *r_viewleaf;
 texture_t *r_notexture_mip;
 
 cvar_t r_norefresh = {"r_norefresh", "0", false, false, 0, NULL};
@@ -263,7 +261,6 @@ void R_Init (void)
     Cmd_AddCommand("timerefresh", XGL_TimeRefresh_f);
     Cmd_AddCommand("xgl_quality", XGL_Quality_f);
     Cmd_AddCommand("pointfile", R_ReadPointFile_f);
-    XGL_TextureInit();
     XGL_EntitiesInit();
     R_InitParticles();
     XGL_SMPInit();
@@ -285,7 +282,7 @@ void R_NewMap (void)
     r_worldentity.model = cl.worldmodel;
     currententity = &r_worldentity;
     for (i = 0; i <= cl.worldmodel->numleafs; ++i) cl.worldmodel->leafs[i].efrags = NULL;
-    r_viewleaf = r_oldviewleaf = NULL;
+    r_viewleaf = NULL;
     R_ClearParticles();
     /* The worker shares in what follows, if there is to be one: the first
      * map may load before the screen has taken the setting up. */
@@ -337,15 +334,12 @@ void R_RenderView (void)
     R_AnimateLight();
     ++r_framecount;
     VectorCopy(r_refdef.vieworg, r_origin);
-    VectorCopy(r_origin, modelorg);
     AngleVectors(r_refdef.viewangles, vpn, vright, vup);
-    r_oldviewleaf = r_viewleaf;
     r_viewleaf = Mod_PointInLeaf(r_origin, cl.worldmodel);
     V_SetContentsColor(r_viewleaf->contents);
     V_CalcBlend();
     XGL_SetFrustum();
     c_brush_polys = c_alias_polys = 0;
-    r_cache_thrash = false;
     XGL_BeginScene();
     /* Every change between lit and unlit drawing costs about half a
      * millisecond on the Sun ZX, so the frame is ordered by native state,

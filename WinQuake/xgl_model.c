@@ -55,7 +55,6 @@ Mod_Init
 */
 void Mod_Init (void)
 {
-	XGL_TextureInit ();
 	memset (mod_novis, 0xff, sizeof(mod_novis));
 }
 
@@ -347,7 +346,7 @@ Mod_LoadTextures
 */
 void Mod_LoadTextures (lump_t *l)
 {
-	int		i, j, pixels, num, max, altmax;
+	int		i, j, num, max, altmax;
 	miptex_t	*mt;
 	texture_t	*tx, *tx2;
 	texture_t	*anims[10];
@@ -383,24 +382,22 @@ void Mod_LoadTextures (lump_t *l)
 			Sys_Error ("%s: invalid BSP texture dimensions", loadmodel->name);
 		if ( (mt->width & 15) || (mt->height & 15) )
 			Sys_Error ("Texture %s is not 16 aligned", mt->name);
-		pixels = mt->width*mt->height/64*85;
-		tx = Hunk_AllocName (sizeof(texture_t) +pixels, loadname );
+		/* The pixels are kept by XGL_LoadTexture alone, at full size:
+		 * the map's memory holds neither them nor the reduced copies. */
+		tx = Hunk_AllocName (sizeof(texture_t), loadname );
 		loadmodel->textures[i] = tx;
 
 		memcpy (tx->name, mt->name, sizeof(tx->name));
 		tx->width = mt->width;
 		tx->height = mt->height;
 		for (j=0 ; j<MIPLEVELS ; j++)
-			tx->offsets[j] = mt->offsets[j] + sizeof(texture_t) - sizeof(miptex_t);
-		// the pixels immediately follow the structures
-		memcpy ( tx+1, mt+1, pixels);
-
+			tx->offsets[j] = 0;
 
         /* Keep the full sky image too; sky composition is a renderer task.
          * A BSP path prevents unrelated maps reusing an equal texture name. */
         sprintf (material_name, "%s:%.16s", loadmodel->name, mt->name);
         tx->gl_texturenum = XGL_LoadTexture (material_name, tx->width,
-            tx->height, (byte *)(tx+1), true, false);
+            tx->height, (byte *)(mt+1), true, false);
         XGL_TextureMarkMap (tx->gl_texturenum);
 	}
 
@@ -813,9 +810,6 @@ void Mod_LoadFaces (lump_t *l)
 		if (!Q_strncmp(out->texinfo->texture->name,"sky",3))	// sky
 		{
 			out->flags |= (SURF_DRAWSKY | SURF_DRAWTILED);
-#ifndef QUAKE2
-			XGL_SubdivideSurface (out);	// cut up polygon for warps
-#endif
 			continue;
 		}
 
@@ -827,7 +821,6 @@ void Mod_LoadFaces (lump_t *l)
 				out->extents[i] = 16384;
 				out->texturemins[i] = -8192;
 			}
-			XGL_SubdivideSurface (out);	// cut up polygon for warps
 			continue;
 		}
 
@@ -1252,9 +1245,6 @@ mtriangle_t	triangles[MAXALIASTRIS];
 trivertx_t	*poseverts[MAXALIASFRAMES];
 int			posenum;
 
-byte		**player_8bit_texels_tbl;
-byte		*player_8bit_texels;
-
 /*
 =================
 Mod_LoadAliasFrame
@@ -1359,7 +1349,6 @@ void *Mod_LoadAllSkins (int numskins, daliasskintype_t *pskintype)
 	int		i, j, k;
 	char	name[MAX_QPATH + 32];
 	int		s;
-	byte	*texels;
 	daliasskingroup_t		*pinskingroup;
 	int		groupskins;
 	daliasskininterval_t	*pinskinintervals;
@@ -1373,12 +1362,8 @@ void *Mod_LoadAllSkins (int numskins, daliasskintype_t *pskintype)
 	{
 		if (LittleLong (pskintype->type) == ALIAS_SKIN_SINGLE) {
 
-			// save 8 bit texels for the player model to remap
-	//		if (!strcmp(loadmodel->name,"progs/player.mdl")) {
-				texels = Hunk_AllocName(s, loadname);
-				pheader->texels[i] = texels - (byte *)pheader;
-				memcpy (texels, (byte *)(pskintype + 1), s);
-	//		}
+			/* The skin's pixels are kept by XGL_LoadTexture alone: no
+			 * second copy rides in the model's cache block. */
 			sprintf (name, "%s_%i", loadmodel->name, i);
 			pheader->gl_texturenum[i][0] =
 			pheader->gl_texturenum[i][1] =
@@ -1400,11 +1385,6 @@ void *Mod_LoadAllSkins (int numskins, daliasskintype_t *pskintype)
 
 			for (j=0 ; j<groupskins ; j++)
 			{
-					if (j == 0) {
-						texels = Hunk_AllocName(s, loadname);
-						pheader->texels[i] = texels - (byte *)pheader;
-						memcpy (texels, (byte *)(pskintype), s);
-					}
 					sprintf (name, "%s_%i_%i", loadmodel->name, i,j);
 					pheader->gl_texturenum[i][j&3] =
 						XGL_LoadTexture (name, pheader->skinwidth,

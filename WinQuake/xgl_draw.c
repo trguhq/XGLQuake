@@ -87,9 +87,7 @@ static int ui_number_length, ui_number_color;
 static float ui_number_x, ui_number_y, ui_number_w, ui_number_h;
 static void ui_flush_number(void);
 static int ui_disc_active;
-byte *draw_chars;
 qpic_t *draw_disc;
-qpic_t *draw_backtile;
 
 static void ui_flush_text(void)
 {
@@ -550,10 +548,7 @@ void Draw_Init(void)
     for (i = 0; i < ui_num_pics; ++i) free(ui_pics[i].pieces);
     ui_num_pics = 0;
     Cvar_RegisterVariable(&xgl_hudpieces);
-    /* The lump remains engine-owned. It is never read by our drawing path. */
-    draw_chars = (byte *)W_GetLumpName("conchars");
     draw_disc = Draw_PicFromWad("disc");
-    draw_backtile = Draw_PicFromWad("backtile");
 }
 
 void Draw_Character(int x, int y, int num)
@@ -812,7 +807,6 @@ void Draw_FadeScreen(void)
     S_ExtraUpdate();
 }
 
-void Draw_DebugChar(char num) { Draw_Character(vid.width-8,0,(unsigned char)num); }
 void Draw_BeginDisc(void) { ui_disc_active = 1; }
 void Draw_EndDisc(void) { ui_disc_active = 0; }
 

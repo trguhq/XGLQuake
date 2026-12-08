@@ -18,10 +18,9 @@ typedef struct particle_s {
 } particle_t;
 
 extern entity_t r_worldentity, *currententity;
-extern vec3_t modelorg, r_entorigin;
 extern int r_visframecount, r_framecount, c_brush_polys, c_alias_polys;
 extern mplane_t frustum[4];
-extern mleaf_t *r_viewleaf, *r_oldviewleaf;
+extern mleaf_t *r_viewleaf;
 extern int d_lightstylevalue[256];
 extern float r_avertexnormals[162][3];
 extern cvar_t r_norefresh, r_drawentities, r_drawviewmodel, r_speeds;
@@ -36,7 +35,6 @@ void R_TranslatePlayerSkin(int playernum);
 int R_LightPoint(vec3_t point);
 void R_AnimateLight(void);
 qboolean R_CullBox(vec3_t mins, vec3_t maxs);
-texture_t *R_TextureAnimation(texture_t *base);
 void R_InitParticles(void);
 void R_ClearParticles(void);
 void R_DrawParticles(void);

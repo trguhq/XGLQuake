@@ -2326,7 +2326,6 @@ typedef struct {
 
 typedef struct {
     float along, s, t;
-    short line;
 } xgl_cut_end_t;
 
 static struct {
@@ -2340,7 +2339,7 @@ static struct {
     xgl_cut_end_t ends[XGL_CUT_ENDS];
     int line_first[XGL_CUT_LINES + 1];
     float outline[XGL_CUT_OUTLINE][2];
-    int pool_count, item_count, line_count, end_count, outline_count;
+    int pool_count, item_count, line_count, outline_count;
     /* The least triangles the pieces so far can come to, and the most
      * this face may have. */
     int least, most;
@@ -2627,7 +2626,6 @@ static int XGL_CutEnds (void)
                     if (line[k] < 0 || (k && line[1] == line[0])) continue;
                     if (!pass) { ++fill[line[k]]; ++total; continue; }
                     end = &xgl_cut.ends[xgl_cut.line_first[line[k]] + fill[line[k]]++];
-                    end->line = (short)line[k];
                     end->s = corner->s; end->t = corner->t;
                     end->along = corner->s * xgl_cut.line[line[k]][0] + corner->t * xgl_cut.line[line[k]][1];
                 }
@@ -2643,7 +2641,6 @@ static int XGL_CutEnds (void)
         }
         xgl_cut.line_first[xgl_cut.line_count] = total;
     }
-    xgl_cut.end_count = total;
     /* A cut has few corners along it: each is put in order by insertion. */
     for (i = 0; i < xgl_cut.line_count; ++i) {
         first = xgl_cut.line_first[i]; last = xgl_cut.line_first[i + 1];
@@ -2739,7 +2736,7 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
     xgl_cut_corner_t *corner;
     int i, n, total;
     xgl_cut.tree = tree;
-    xgl_cut.item_count = xgl_cut.line_count = xgl_cut.end_count = xgl_cut.outline_count = 0;
+    xgl_cut.item_count = xgl_cut.line_count = xgl_cut.outline_count = 0;
     if (count < 3 || count > XGL_SHAPE_CORNERS) return -1;
     xgl_cut.most = triangles < XGL_SHAPE_TRIANGLES ? triangles : XGL_SHAPE_TRIANGLES;
     xgl_cut.pool_count = count;
