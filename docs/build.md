@@ -43,6 +43,31 @@ be set in the environment or on the command line:
 make -f Makefile.XGL XGLHOME=/path/to/xgl OPENWINHOME=/path/to/openwin
 ```
 
+### Solaris packages
+
+A fresh Solaris 7 installation needed these packages before XGLQuake would
+build and run. The three header packages are needed only to build; the rest
+are needed to run, with the XGL package for the board in use.
+
+| Package | Contents |
+| --- | --- |
+| `SUNWhea` | SunOS header files |
+| `SUNWxwinc` | X Window System header files |
+| `SUNWxglh` | XGL header files (Sun: only needed for writing XGL programs, which building XGLQuake is) |
+| `SUNWxglrt` | XGL runtime |
+| `SUNWxgldg` | XGL generic loadable libraries |
+| `SUNWxglft` | XGL stroke fonts, used for the game's text |
+| `SUNWxgler` | XGL English localization |
+| `SUNWffbxg` | XGL support for Creator graphics |
+| `SUNWafbxg` | XGL support for Elite3D graphics |
+
+`pkginfo` lists those installed, and `pkgadd -d` adds the rest from the
+directory of packages on the Solaris disc; the path depends on the disc:
+
+```sh
+pkgadd -d /cdrom/cdrom0/s0/Solaris_7/Product SUNWhea SUNWxwinc
+```
+
 The target uses the native compiler's 32-bit SPARC default. Use a compiler
 configured for that ABI; a 64-bit build is not supported by the original
 engine or the XGL renderer. The build enables `-ffast-math`, matching the
