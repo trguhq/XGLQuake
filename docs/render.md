@@ -1166,10 +1166,11 @@ any case. The next frame's clear follows at once.
   out, and the switch thread has nothing to do.
 - It is an option given at startup and not a setting: the buffers are
   asked for when the window is made.
-- From 0.1.51, and checked on a development host only. Whether the frame
-  clear of a one-buffer window waits for anything on these boards is not
-  known until it is run: if `timedemo` no longer comes out at the display's
-  rate over a whole number, it does not.
+- From 0.1.51. On the Ultra 60 with the Elite3D m6 it does what it is for:
+  `timedemo demo3` at `medium` gave 128.7 FPS at 320x240, 100.8 at 640x480,
+  86.3 at 800x600 and 69.0 at 1024x768, where the display allows 66.1 with
+  the switch. So the frame clear of a one-buffer window waits for nothing
+  on that board. It has not been run on the Sun ZX.
 
 ### Sky and water
 

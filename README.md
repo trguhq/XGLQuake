@@ -196,7 +196,7 @@ Most useful first. Everything else is in the
 | `+xgl_flatwall 0` | Sample the texture at each vertex of a wall that is not cut along shapes. By default such a wall is drawn in the one mean color of its texture, still lit across its triangles. |
 | `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
 | `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
-| `-xglnowait` | For timing only: draw each frame straight into the window and make no buffer switch, so that `timedemo` is not held to the display's retrace. The picture flickers. From 0.1.51; not yet run on a Sun. See [timing without the retrace](docs/render.md#timing-without-the-retrace). |
+| `-xglnowait` | For timing only: draw each frame straight into the window and make no buffer switch, so that `timedemo` is not held to the display's retrace. The picture flickers. From 0.1.51; on the Ultra 60's Elite3D it lifts `demo3` at `medium` from the display's 66 a second to 128.7 FPS at 320x240. See [timing without the retrace](docs/render.md#timing-without-the-retrace). |
 
 More detail draws more triangles and costs frame rate. The detail allowance
 is not a cap on all drawn triangles; see
@@ -247,21 +247,30 @@ between testing parameters in these runs so these aren't all analogous results t
 current performance on the latest build and is for rough comparison only. There have been modest improvements
 to performance in some circumstances since then.
 
-| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 |
-| --- | --- | --- | --- | ---: | ---: | ---: |
-| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | |
-| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | |
-| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | |
-| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | |
-| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | |
-| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | |
-| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
-| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
+| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 | 1024x768 |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | | |
+| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | | |
+| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | | |
+| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | | |
+| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | | |
+| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | | |
+| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6, `-xglnowait`, `demo3` | 128.7 | 100.8 | 86.3 | 69.0 |
 
-- The Ultra 60's figures barely change with the window's size. The buffer
-  switch waits for the display's retrace, which `xglbench` measured on that
-  machine at 66.1 a second, so no frame rate on that display can be higher;
-  see [Elite3D m6](docs/hardware.md#elite3d-m6).
+- The Ultra 60's figures in the row without `-xglnowait` barely change with
+  the window's size. The buffer switch waits for the display's retrace,
+  which `xglbench` measured on that machine at 66.1 a second, so no frame
+  rate on that display can be higher; see
+  [Elite3D m6](docs/hardware.md#elite3d-m6).
+- The last row is the same machine with `-xglnowait`, which makes no buffer
+  switch and so does not wait: the frame rate is then what the drawing
+  takes, and falls with the window's size as it should. It is `timedemo
+  demo3`, not `demo1`, at `medium`, with XGLQuake 0.1.51, so it is not to be
+  set against the row above it figure for figure. The picture flickers in
+  this mode; see
+  [timing without the retrace](docs/render.md#timing-without-the-retrace).
 - The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
   0.1.29 gave 23.1 to 24.0. What the second processor does is under
   [SMP](#smp).

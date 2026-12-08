@@ -207,8 +207,10 @@ with the host checks, and host test results do not establish hardware FPS.
 Since XGLQuake 0.1.51 `-xglnowait` draws each frame in view and makes no
 buffer switch, so that nothing waits for the display's retrace; see
 [timing without the retrace](render.md#timing-without-the-retrace). The
-picture flickers: it is for timing only. It has been checked on a
-development host only. Run each once and compare the frame rates; keep the
+picture flickers: it is for timing only. On the Ultra 60 with the Elite3D m6
+it gave `timedemo demo3` at `medium` 128.7 FPS at 320x240, 100.8 at 640x480,
+86.3 at 800x600 and 69.0 at 1024x768; it has not been run on the Sun ZX.
+Run each once and compare the frame rates; keep the
 runs to one demo each.
 
 ```sh
