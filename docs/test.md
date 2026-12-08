@@ -211,7 +211,7 @@ checked on a development host only, against stand-ins for XGL and X. On the
 Sun, start with a short run and watch it:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_profile 0 +timedemo demo1 > demo1-swapthread.log 2>&1
+./xglquake -winsize 320 240 +xgl_profile 0 +timedemo demo1 > demo1-swapthread.log 2>&1
 ```
 
 The log should have the line `XGL buffer switch: on a thread of its own` and
@@ -221,7 +221,7 @@ flickers, text missing for a frame. Then the same with the switch on the
 main thread, which draws exactly as 0.1.25 did:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_swapthread 0 +xgl_profile 0 +timedemo demo1 > demo1-swapmain.log 2>&1
+./xglquake -winsize 320 240 +xgl_swapthread 0 +xgl_profile 0 +timedemo demo1 > demo1-swapmain.log 2>&1
 ```
 
 Compare the two frame rates. For where the time went, repeat both with
@@ -262,8 +262,8 @@ for both runs. The 320×240 window matches the supplied `demo1` profile.
 On Solaris, `psrinfo` lists the processors and their online state.
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_smp 0 +xgl_profile 0 +timedemo demo1 > demo1-serial.log 2>&1
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_smp 1 +xgl_profile 0 +timedemo demo1 > demo1-smp.log 2>&1
+./xglquake -winsize 320 240 +xgl_smp 0 +xgl_profile 0 +timedemo demo1 > demo1-serial.log 2>&1
+./xglquake -winsize 320 240 +xgl_smp 1 +xgl_profile 0 +timedemo demo1 > demo1-smp.log 2>&1
 ```
 
 Keep the console closed during playback and quit after each result appears.

@@ -192,7 +192,7 @@ The `sx` tier draws well under half the triangles and has not been timed
 there yet:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_quality sx +xgl_profile 2 +timedemo demo1 > xglquake-sx.txt 2>&1
+./xglquake -winsize 320 240 +xgl_quality sx +xgl_profile 2 +timedemo demo1 > xglquake-sx.txt 2>&1
 ```
 
 What Sun's documentation says of the board:

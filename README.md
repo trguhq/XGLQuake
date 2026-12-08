@@ -47,7 +47,7 @@ and `id1/pak1.pak`. Game data is not included.
 Run from that Quake directory:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +map e1m1
+./xglquake -winsize 320 240 +map e1m1
 ```
 
 Official Quake 1.00, 1.01, and 1.06 shareware PAK directories are recognized.
@@ -65,7 +65,7 @@ by quake.
 rough tiers. Without it the renderer runs at **medium**. See [quality settings](docs/render.md).
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_quality high
+./xglquake -winsize 640 480 +xgl_quality high
 ```
 
 | Tier | Also called | In short |
@@ -113,7 +113,7 @@ Most useful first. Everything else is in the
 | Command-line option | Purpose |
 | --- | --- |
 | `-winsize 640 480` | Set the window size. Smaller is faster. |
-| `+_snd_mixahead 0.3` | Buffer 0.3 seconds of audio, which low frame rates need; see [audio](#solaris-audio-and-hardware-interfaces). |
+| `+_snd_mixahead 0.1` | Mix less sound ahead, for less sound delay on a fast machine. The default is 0.3 seconds, which low frame rates need, and the value is saved in `config.cfg`; see [audio](#solaris-audio-and-hardware-interfaces). |
 | `+xgl_quality low` | Set all the detail settings together; see [quality](#quality). |
 | `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
@@ -132,13 +132,13 @@ is not a cap on all drawn triangles; see
 Measure FPS without profiling:
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
+./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
 ```
 
 Then collect a detailed profile with the same resolution and detail settings:
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_profile 2 +timedemo demo1 > xglquake-profile.txt 2>&1
+./xglquake -winsize 640 480 +xgl_profile 2 +timedemo demo1 > xglquake-profile.txt 2>&1
 ```
 
 Keep the console closed during playback and quit after each timedemo finishes.
