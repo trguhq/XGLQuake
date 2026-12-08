@@ -777,7 +777,10 @@ static int wait_window(int width, int height)
             XNextEvent(b.display, &event);
             if (event.type == VisibilityNotify)
                 b.obscured = event.xvisibility.state != VisibilityUnobscured;
-            if (event.type == DestroyNotify) {
+            /* The windows tried for the other visuals were destroyed while
+             * one was chosen, and their notices are still in the queue:
+             * only this window's own counts. */
+            if (event.type == DestroyNotify && event.xdestroywindow.window == b.window) {
                 b.window = 0;
                 b.quit = 1;
                 fail("window destroyed while waiting for resize");
@@ -1712,7 +1715,7 @@ static int configure_lighting(const xb_case *test)
     }
     if (b.hardware_lighting && (test->lighting != XB_LIGHT_LAMBERT ||
         b.light_count < 1 || b.light_count > XB_MAX_LIGHTS)) {
-        fail_kind(XB_FAILURE_UNSUPPORTED, "native lighting requires the Lambert model and 1..4 diffuse lights");
+        fail_kind(XB_FAILURE_UNSUPPORTED, "native lighting requires the Lambert model and 1..16 diffuse lights");
         return 0;
     }
     if (b.hardware_lighting && b.inquiry.lighting != XGL_INQ_HARDWARE &&
@@ -2465,7 +2468,7 @@ int xb_backend_events(void)
                 b.failure = XB_FAILURE_NONE;
             }
         }
-        if (event.type == DestroyNotify) {
+        if (event.type == DestroyNotify && event.xdestroywindow.window == b.window) {
             b.quit = 1; b.window = 0;
             if (!b.errors) {
                 b.error[0] = '\0';
@@ -2914,6 +2917,89 @@ static int probe_mesh(const xb_case *test, char *note, size_t size)
     return !b.errors;
 }
 
+/* What does translucent water cost? The mesh of probe/mesh/polygons, sent
+ * the same way, but blended over the background at the case's opacity with
+ * the Z buffer frozen, as the game draws water. First the mesh is drawn
+ * opaque and read back; then blended over the black background, where each
+ * pixel must come out as the opacity's share of the opaque one. A device
+ * that ignores the blend, or takes the opacity the other way round, is
+ * rejected instead of being timed. The blend is left on for the timing. */
+static int probe_water(const xb_case *test, char *note, size_t size)
+{
+    xb_rgb reference[XB_MESH_COLUMNS * XB_MESH_ROWS], actual;
+    char text[240];
+    size_t calls;
+    int x, y, n, px, py, pass, shown;
+    if (b.shading != XB_SMOOTH || b.hardware_lighting || !b.color_points ||
+        b.texture_filter != XB_TEXTURE_OFF || test->work != XB_DRAW ||
+        test->update != XB_STATIC || test->perspective || !b.triangles ||
+        b.method != XB_MULTI || !b.current_z ||
+        !(test->opacity > 0 && test->opacity < 1)) {
+        fail_kind(XB_FAILURE_UNSUPPORTED,
+            "the water probe needs static, unlit, smooth-colored multi-polygon draws with Z");
+        return 0;
+    }
+    if (b.inquiry.transparency != XGL_INQ_HARDWARE &&
+        (!b.allow_fallback || b.inquiry.transparency == XGL_INQ_NOT_SUPPORTED)) {
+        fail_kind(XB_FAILURE_UNSUPPORTED,
+            "XGL does not report hardware transparency; use -allow-fallback for a diagnostic path");
+        return 0;
+    }
+    shown = 0;
+    for (pass = 0; pass < 2; ++pass) {
+        if (pass && !set_transparency(1, (double)test->opacity, 0)) return 0;
+        xb_backend_clear(1, 1);
+        calls = xb_backend_draw(b.method, b.batch);
+        xb_backend_sync();
+        if (b.errors || xb_cancel_requested()) return 0;
+        if (!calls) {
+            fail_kind(XB_FAILURE_VALIDATION, "water probe: nothing was submitted");
+            return 0;
+        }
+        for (y = 0; y < XB_MESH_ROWS; ++y) {
+            for (x = 0; x < XB_MESH_COLUMNS; ++x) {
+                n = y * XB_MESH_COLUMNS + x;
+                /* Inside the mesh, which spans the middle nine tenths. */
+                px = (int)((.08 + .84 * (x + .5) / XB_MESH_COLUMNS) * (b.width - 1));
+                py = (int)((.08 + .84 * (y + .5) / XB_MESH_ROWS) * (b.height - 1));
+                if (!pass) {
+                    if (!read_pixel(px, py, &reference[n])) return 0;
+                    if (reference[n].r + reference[n].g + reference[n].b > .5f) ++shown;
+                    continue;
+                }
+                if (!read_pixel(px, py, &actual)) return 0;
+                if (!(fabs(actual.r - test->opacity * reference[n].r) <= 0.065) ||
+                    !(fabs(actual.g - test->opacity * reference[n].g) <= 0.065) ||
+                    !(fabs(actual.b - test->opacity * reference[n].b) <= 0.065)) {
+                    sprintf(text, "water probe: blended at opacity %.2g over black, pixel "
+                            "(%d,%d) is RGB (%.5g,%.5g,%.5g); opaque it was (%.5g,%.5g,%.5g)",
+                            (double)test->opacity, px, py,
+                            (double)actual.r, (double)actual.g, (double)actual.b,
+                            (double)reference[n].r, (double)reference[n].g,
+                            (double)reference[n].b);
+                    fail_kind(XB_FAILURE_VALIDATION, text);
+                    return 0;
+                }
+            }
+        }
+        /* Dim pixels would pass blended or not: most must be bright. */
+        if (!pass && shown * 2 < XB_MESH_COLUMNS * XB_MESH_ROWS) {
+            fail_kind(XB_FAILURE_VALIDATION,
+                      "water probe: the opaque picture is mostly dark or empty");
+            return 0;
+        }
+    }
+    xb_backend_clear(1, 1);
+    xb_backend_sync();
+    sprintf(text, "%lu smooth triangles blended at opacity %.2g, Z frozen; picture is "
+            "that share of the opaque one at %d pixels%s",
+            (unsigned long)b.triangles, (double)test->opacity,
+            XB_MESH_COLUMNS * XB_MESH_ROWS,
+            b.inquiry.transparency == XGL_INQ_HARDWARE ? "" : " (not reported in hardware)");
+    copy_text(note, size, text);
+    return !b.errors;
+}
+
 #ifdef XB_THREADS
 /* Can the buffer switch, which waits for the next vertical retrace, be issued
  * by a second thread while the main thread computes? The main thread makes
@@ -3100,6 +3186,7 @@ static int apply_probe(const xb_case *test, char *note, size_t size)
         return 0;
 #endif
     case XB_PROBE_MESH: return probe_mesh(test, note, size);
+    case XB_PROBE_WATER: return probe_water(test, note, size);
     default: break;
     }
     if (!b.hardware_lighting || b.shading != XB_SMOOTH || test->method != XB_MULTI ||

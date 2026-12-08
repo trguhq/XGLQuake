@@ -160,7 +160,7 @@ static void event(char code)
 }
 cvar_t crosshair, cl_crossx, cl_crossy;
 double realtime;
-qboolean r_cache_thrash, con_initialized;
+qboolean con_initialized;
 refdef_t r_refdef;
 void Sys_Error(char *format, ...) { (void)format; abort(); }
 qboolean scr_skipupdate;

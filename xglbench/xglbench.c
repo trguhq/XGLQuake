@@ -50,9 +50,9 @@ static void usage(FILE *f)
     fprintf(f,
         "xglbench " XB_VERSION " - native Sun XGL geometry and lighting benchmark\n"
         "Usage: xglbench [options]\n"
-        "  -quick             Default: representative tests, about 1 minute, 320x240\n"
-        "  -medium            More comparisons at 320x240, about 3 minutes\n"
-        "  -long              Broader comparisons at both sizes, about 7 minutes\n"
+        "  -quick             Default: a board's key numbers, about 1 minute, 320x240\n"
+        "  -medium            The rest of the board questions at 320x240, about 3 minutes\n"
+        "  -long              The medium cases at both sizes, about 7 minutes\n"
         "  -extralong         Full suite at both sizes; 45-minute maximum\n"
         "  -winsize W H       Run only this drawable size\n"
         "  -seconds S         Minimum elapsed time per trial (profile default)\n"
@@ -465,6 +465,13 @@ static int make_cases(xb_case *cases)
         add_lighting_case(cases, &n, name, 3, XB_LIGHT_LAMBERT, lights, 0, 0, 0, 1, 0);
         cases[n - 1].vertex_material = 1;
     }
+    /* Past the four lights the renderer uses: does the device take more,
+     * and at what price for each? */
+    for (lights = 8; lights <= XB_MAX_LIGHTS; lights *= 2) {
+        sprintf(name, "probe/lighting/lit-point-%d", lights);
+        add_lighting_case(cases, &n, name, 3, XB_LIGHT_LAMBERT, lights, 0, 0, 0, 1, 0);
+        cases[n - 1].vertex_material = 1;
+    }
     for (mode = 0; mode < 2; ++mode) {
         add_lighting_case(cases, &n, mode ? "probe/state/lit-unlit-alternating" :
                           "probe/state/lit-unlit-grouped", 3,
@@ -494,6 +501,12 @@ static int make_cases(xb_case *cases)
         c->batch = mesh_batches[mode];
         c->probe = XB_PROBE_MESH;
     }
+    /* Translucent water as the renderer draws it: the mesh and the calls of
+     * probe/mesh/polygons, blended at the opacity the ultra tier uses. */
+    c = add_case(cases, &n, "probe/water/blended-mesh");
+    c->connected = 1; c->depth = 1; c->shade = XB_SMOOTH; c->vertex_material = 1;
+    c->method = XB_MULTI; c->batch = 256;
+    c->probe = XB_PROBE_WATER; c->opacity = .4f;
     c = add_case(cases, &n, "probe/persist/depth-only-clear");
     c->work = XB_DEPTH_CLEAR; c->probe = XB_PROBE_PERSIST_DEPTH;
     c = add_case(cases, &n, "probe/persist/viewport-clear");
@@ -524,40 +537,38 @@ static int filter_matches(const char *name, const char *filter)
     return 0;
 }
 
-/* Sampled-color defaults keep related comparisons together. Native texture
- * mapping remains available through -test and the full extralong registry.
- * Leave setup/readback headroom within the unchanged cooling/time budgets.
+/* The short profiles ask what is still open about a graphics board, in the
+ * renderer's own terms: what a triangle and a call cost, what lights cost
+ * and how many the board takes, what translucent water costs, whether
+ * pixels or triangles hold it up, and what a frame costs apart from its
+ * triangles. The comparisons that chose the rendering path (CPU against
+ * XGL lighting, baked light, menus, sampled-texture controls) are settled;
+ * they stay in the registry for -test and extralong. Order is priority: a
+ * run that meets its time limit loses the last cases first.
  */
 static int select_cases(const xb_case *cases, int count, const xb_options *o, int *order)
 {
     static const char *quick[] = {
-        "submit/polygon/batch-1", "submit/multi_polygon/batch-128",
-        "submit/triangle_list/batch-128",
-        "texture/facet-flat/depth-1", "texture/vertex-smooth/depth-1",
-        "scene/texture/facet-flat/depth-1", "scene/texture/vertex-smooth/depth-1",
-        "texture-map/facet-flat/frame/depth-1", "texture-map/vertex-smooth/frame/depth-1",
-        "lighting/submit/multi_polygon/cpu-smooth/point-1/depth-1",
-        "lighting/submit/multi_polygon/xgl-smooth/point-1/depth-1",
-        "lighting/quake-like/cpu-flat/point-1/depth-1",
-        "lighting/quake-like/cpu-smooth/point-1/depth-1",
-        "lighting/baked/cpu-flat/cached/depth-1",
-        "lighting/baked/cpu-smooth/cached/depth-1",
-        "overhead/color-depth-clear"
+        "probe/mesh/polygons", "probe/mesh/polygons-8", "probe/mesh/strips-8",
+        "probe/lighting/unlit-color-points", "probe/lighting/lit-lights-off-1",
+        "probe/lighting/lit-point-1", "probe/lighting/lit-point-4",
+        "probe/lighting/lit-point-8",
+        "probe/water/blended-mesh",
+        "transparency/opaque/far-to-near", "transparency/blended-zfreeze/far-to-near",
+        "overhead/color-depth-clear", "overhead/swap",
+        "frame/cached/depth-1",
+        "fill/small/z-on", "fill/large/z-on"
     };
     static const char *long_extra[] = {
-        "scene/lighting/cpu-flat/quake-point-1/depth-1",
-        "scene/lighting/cpu-smooth/quake-point-1/depth-1",
-        "frame/lighting/cpu-flat/quake-point-1/depth-1",
-        "frame/lighting/cpu-smooth/quake-point-1/depth-1",
-        "lighting/baked/cpu-flat/styles-4/depth-1",
-        "lighting/baked/cpu-smooth/styles-4/depth-1",
-        "transparency/opaque/near-to-far", "transparency/opaque/far-to-near",
-        "transparency/blended-zfreeze/near-to-far", "transparency/blended-zfreeze/far-to-near",
-        "transparency/blended-zwrite/near-to-far", "transparency/blended-zwrite/far-to-near",
-        "ui/menu", "ui/console",
-        "texture/facet-flat/depth-2", "texture/vertex-smooth/depth-2",
-        "pipeline/serialized/quake-cpu-smooth/depth-1",
-        "pipeline/streaming/quake-cpu-smooth/depth-1"
+        "probe/mesh/strips-32", "probe/mesh/triangle-list",
+        "probe/mesh/triangle-list-8", "probe/mesh/strips-2", "probe/mesh/strips-4",
+        "probe/lighting/unlit-normal-points", "probe/lighting/lit-directional-1",
+        "probe/lighting/lit-point-16",
+        "probe/state/lit-unlit-grouped", "probe/state/lit-unlit-alternating",
+        "probe/swap/interval", "probe/swap/busy-6ms",
+        "probe/persist/depth-only-clear", "probe/persist/viewport-clear",
+        "overhead/depth-clear",
+        "area/16px", "area/100px", "area/1024px"
     };
     const char *name;
     int i, j, n, quick_count, wanted;
@@ -1550,6 +1561,67 @@ static void mesh_findings(const xb_result *r, int count, int width, int height)
     mesh_strip_line("a triangle list", lengths, strip_time, n, time[2], quickest[2], slowest[2]);
 }
 
+/* What lights and translucent water cost on this device: the questions the
+ * short profiles put, read off the rows that answer them. */
+static void board_findings(const xb_result *r, int count, int width, int height)
+{
+    static const char *const light_names[7] = {
+        "unlit-color-points", "lit-lights-off-1", "lit-point-1", "lit-point-4",
+        "lit-point-8", "lit-point-16", NULL
+    };
+    static const char *const light_labels[6] = {
+        "unlit", "lit with no light on", "1 point light", "4 point lights",
+        "8 point lights", "16 point lights"
+    };
+    static const int light_counts[6] = {0, 0, 1, 4, 8, 16};
+    const xb_result *a, *b;
+    char name[80];
+    double time[6], quickest, slowest;
+    int i, last, shown;
+    shown = 0;
+    for (i = 0; light_names[i]; ++i) {
+        sprintf(name, "probe/lighting/%s", light_names[i]);
+        time[i] = mesh_microseconds(r, count, width, height, name, &quickest, &slowest);
+        if (!(time[i] > 0)) continue;
+        printf("%s%s %.2f", shown ? ", " :
+               "  Lights probe, render microseconds a triangle (medians of the trials): ",
+               light_labels[i], time[i]);
+        ++shown;
+    }
+    if (shown) printf(".\n");
+    last = -1; shown = 0;
+    for (i = 2; i < 6; ++i) {
+        if (!(time[i] > 0)) continue;
+        if (last >= 0) {
+            printf("%sabout %.2f from %d to %d", shown ? ", " :
+                   "  Each further point light adds, in microseconds a triangle: ",
+                   (time[i] - time[last]) / (light_counts[i] - light_counts[last]),
+                   light_counts[last], light_counts[i]);
+            ++shown;
+        }
+        last = i;
+    }
+    if (shown) printf(".\n");
+    a = find_result(r, count, width, height, "probe/mesh/polygons");
+    b = find_result(r, count, width, height, "probe/water/blended-mesh");
+    if (a && b && a->render_median > 0 && b->render_median > 0)
+        printf("  Water probe: the same %lu small triangles take %.2fx as long blended as opaque\n"
+               "    (%.3f against %.3f ms; probe/water/blended-mesh against probe/mesh/polygons).\n",
+               (unsigned long)b->triangles, b->render_median / a->render_median,
+               b->render_median * 1000, a->render_median * 1000);
+    a = find_result(r, count, width, height, "transparency/opaque/far-to-near");
+    b = find_result(r, count, width, height, "transparency/blended-zfreeze/far-to-near");
+    if (a && b && a->render_median > 0 && b->render_median > 0)
+        printf("  Four large layers, each over more than half the window, take %.2fx as long\n"
+               "    blended as opaque (%.3f against %.3f ms): what blending costs in pixels.\n",
+               b->render_median / a->render_median,
+               b->render_median * 1000, a->render_median * 1000);
+    a = find_result(r, count, width, height, "overhead/swap");
+    if (a && a->median > 0)
+        printf("  Buffer switches alone come one every %.2f ms, %.1f a second: no frame\n"
+               "    rate on this display can be higher.\n", a->median * 1000, 1.0 / a->median);
+}
+
 static void findings(const xb_result *r, int count, int width, int height)
 {
     int i, d, update, shade, lights;
@@ -1702,6 +1774,7 @@ static void findings(const xb_result *r, int count, int width, int height)
         }
     }
     mesh_findings(r, count, width, height);
+    board_findings(r, count, width, height);
     printf("  Choose depth 1 only if its measured frame budget leaves enough CPU time;\n"
            "  reserve depth 2 for selected surfaces and retain a complete coarse mesh.\n");
 }

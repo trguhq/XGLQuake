@@ -87,7 +87,6 @@ cvar_t		scr_viewsize = {"viewsize","100", true, false, 0, NULL};
 cvar_t		scr_fov = {"fov","90", false, false, 0, NULL};	// 10 - 170
 cvar_t		scr_conspeed = {"scr_conspeed","300", false, false, 0, NULL};
 cvar_t		scr_centertime = {"scr_centertime","2", false, false, 0, NULL};
-cvar_t		scr_showram = {"showram","1", false, false, 0, NULL};
 cvar_t		scr_showturtle = {"showturtle","0", false, false, 0, NULL};
 cvar_t		scr_showpause = {"showpause","1", false, false, 0, NULL};
 cvar_t		scr_printspeed = {"scr_printspeed","8", false, false, 0, NULL};
@@ -109,7 +108,6 @@ extern	cvar_t	crosshair;
 
 qboolean	scr_initialized;		// ready to draw
 
-qpic_t		*scr_ram;
 qpic_t		*scr_net;
 qpic_t		*scr_turtle;
 
@@ -128,8 +126,6 @@ qboolean	scr_disabled_for_loading;
 qboolean	scr_drawloading;
 float		scr_disabled_time;
 
-qboolean	block_drawing;
-
 void SCR_ScreenShot_f (void);
 
 /*
@@ -144,8 +140,6 @@ char		scr_centerstring[1024];
 float		scr_centertime_start;	// for slow victory printing
 float		scr_centertime_off;
 int			scr_center_lines;
-int			scr_erase_lines;
-int			scr_erase_center;
 
 /*
 ==============
@@ -186,7 +180,6 @@ void SCR_DrawCenterString (void)
 	else
 		remaining = 9999;
 
-	scr_erase_center = 0;
 	start = scr_centerstring;
 
 	if (scr_center_lines <= 4)
@@ -222,8 +215,6 @@ void SCR_DrawCenterString (void)
 void SCR_CheckDrawCenterString (void)
 {
 	scr_copytop = 1;
-	if (scr_center_lines > scr_erase_lines)
-		scr_erase_lines = scr_center_lines;
 
 	scr_centertime_off -= host_frametime;
 
@@ -388,7 +379,6 @@ void SCR_Init (void)
 	Cvar_RegisterVariable (&scr_fov);
 	Cvar_RegisterVariable (&scr_viewsize);
 	Cvar_RegisterVariable (&scr_conspeed);
-	Cvar_RegisterVariable (&scr_showram);
 	Cvar_RegisterVariable (&scr_showturtle);
 	Cvar_RegisterVariable (&scr_showpause);
 	Cvar_RegisterVariable (&scr_centertime);
@@ -402,7 +392,6 @@ void SCR_Init (void)
 	Cmd_AddCommand ("sizeup",SCR_SizeUp_f);
 	Cmd_AddCommand ("sizedown",SCR_SizeDown_f);
 
-	scr_ram = Draw_PicFromWad ("ram");
 	scr_net = Draw_PicFromWad ("net");
 	scr_turtle = Draw_PicFromWad ("turtle");
 
@@ -411,21 +400,6 @@ void SCR_Init (void)
 
 
 
-/*
-==============
-SCR_DrawRam
-==============
-*/
-void SCR_DrawRam (void)
-{
-	if (!scr_showram.value)
-		return;
-
-	if (!r_cache_thrash)
-		return;
-
-	Draw_Pic (scr_vrect.x+32, scr_vrect.y, scr_ram);
-}
 
 /*
 ==============
@@ -590,13 +564,6 @@ void SCR_DrawConsole (void)
 ==============================================================================
 */
 
-typedef struct _TargaHeader {
-	unsigned char 	id_length, colormap_type, image_type;
-	unsigned short	colormap_index, colormap_length;
-	unsigned char	colormap_size;
-	unsigned short	x_origin, y_origin, width, height;
-	unsigned char	pixel_size, attributes;
-} TargaHeader;
 
 
 /*
@@ -884,9 +851,6 @@ void SCR_UpdateScreen (void)
 {
     double ui_start;
 
-	if (block_drawing)
-		return;
-
 	scr_copytop = 0;
 	scr_copyeverything = 0;
 
@@ -985,7 +949,6 @@ void SCR_UpdateScreen (void)
 			Draw_Character (scr_vrect.x + scr_vrect.width/2 + cl_crossx.value,
 				scr_vrect.y + scr_vrect.height/2 + cl_crossy.value, '+');
 
-		SCR_DrawRam ();
 		SCR_DrawNet ();
 		SCR_DrawTurtle ();
 		SCR_DrawPause ();

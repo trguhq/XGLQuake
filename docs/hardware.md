@@ -252,22 +252,224 @@ What Sun's documentation says of the board:
 - With 4 MB of video memory the larger resolutions (1280x1024 and up) have
   8 bits a pixel only, and so no 24-bit visual to run in.
 
+## Elite3D m6
+
+These figures come from one [xglbench](../xglbench/README.md) 0.9.8 run of
+8 December 2026 on an Ultra 60 with two 450 MHz UltraSPARC-II, Solaris 7
+and an Elite3D m6 (reported by XGL as `Sun:AFB`), in a 1024x768 window: the
+`-medium` profile, 34 cases of two trials each, all completed and every
+check of the picture passed. They are measurements of that one machine, not
+specifications. The subsections are those of the [ZX](#sun-zx) above, but
+the window is not: the same cases draw triangles of ten times the area
+here, so triangle times are not to be set beside the ZX's directly.
+
+```sh
+./xglbench -medium -winsize 1024 768 -csv elite-1024.csv >elite-1024.txt 2>&1
+```
+
+Times are drawing times without the clear, which adds 0.12 ms. Where two
+trials differed both are given. The program has one thread, and its
+processor was busy for the whole of every draw; whether it was computing or
+waiting for the board these figures do not say.
+
+### The buffer switch waits for retrace
+
+As on the ZX, a buffer switch does not return until the next vertical
+retrace. The interval between consecutive switches, with nothing drawn, was
+15.12 ms (median of 200, least 5.64, most 24.59): 66.1 switches a second on
+this display as it was set, measured and not assumed. That agrees with the
+video mode the board was set to, 1152x900 at 66 Hz. With 6 ms of
+computing before each switch the interval stayed 15.12 ms and the switch
+call took 9.12 ms, so work done before the switch only uses up part of the
+wait.
+
+| Periods per frame | Frame time | Frame rate |
+| ---: | ---: | ---: |
+| 1 | 15.1 ms | 66.1 FPS |
+| 2 | 30.2 ms | 33.1 FPS |
+| 3 | 45.4 ms | 22.0 FPS |
+| 4 | 60.5 ms | 16.5 FPS |
+
+No frame rate on this display can be above 66.1 FPS. That is what holds
+this machine's `medium` timedemo figures so close together whatever the
+window's size (64.8, 62.1 and 59.5 FPS at 320x240, 640x480 and 800x600; see
+[measured performance](../README.md#measured-performance)): an average just
+under 66 is what most frames of one period and a few of two give.
+
+The switch sleeps: the process used under 0.6 ms of processor time for each
+15.1 ms switch. The switch from a second thread (`probe/swap/thread`) has
+not been run on this board.
+
+### Triangles: illumination and lights
+
+2,048 smooth-shaded triangles of 224 pixels each:
+
+| Submission | Time | Per triangle |
+| --- | ---: | ---: |
+| Unlit, color-only points | 1.65–1.74 ms | 0.81–0.85 µs |
+| Unlit, points that also carry normals | 1.65–1.66 ms | 0.81 µs |
+| Illuminated, ambient light only | 1.65 ms | 0.81 µs |
+| Illuminated, one directional light | 1.66 ms | 0.81 µs |
+| Illuminated, one point light | 2.55 ms | 1.24 µs |
+| Illuminated, four point lights | 5.24 ms | 2.56 µs |
+| Illuminated, eight point lights | 8.84 ms | 4.32 µs |
+| Illuminated, sixteen point lights | 16.02 ms | 7.82 µs |
+
+- Illumination costs nothing by itself here, with ambient light only or
+  with one directional light. On the ZX it adds 40%.
+- Each point light adds 0.44 µs to every lit triangle, 0.90 ms for the
+  2,048, the same for the sixteenth as for the first. The ZX's figure is
+  1.8 µs.
+- The board takes sixteen point lights at once. The pictures with eight and
+  with sixteen passed their check, which a board using only half of the
+  lights would fail, and the time grew by the same amount for each. The
+  renderer's limit of four was its own, not the board's: from 0.1.45
+  `ultra` has eight (`xgl_maxlights`), not yet timed in the game.
+- One point light still adds half again to the unlit time, and four make it
+  three times as long. Illuminating only the walls a light reaches, with
+  only the lights that reach something, pays here as on the ZX.
+
+At this size the unlit rows are set by the pixels, not by the number of
+triangles; see [triangle size](#triangle-size-and-filling). A smooth-shaded
+triangle of 22 pixels, the size in the ZX's table, has not been timed on
+this board.
+
+### State changes
+
+Changing between illuminated and unlit drawing (three attribute calls, as
+the renderer issues them) costs about 5 µs per change: 16 changes in a
+frame took 0.08 ms longer than 2, which is less than the 0.1 ms by which
+two trials of one case differed. The ZX's figure is 0.54 ms. Ordering the
+frame by native state, which the renderer does for the ZX, gains nothing
+that can be measured here.
+
+Replacing the model transform was not timed.
+
+### Clears
+
+| Clear | 1024x768 |
+| --- | ---: |
+| Color and depth together | 0.12 ms |
+| Depth only | 0.12 ms |
+| Color and depth within a viewport of 80% of the window | 0.11 ms |
+
+All three are fast here, where the ZX has a fast path for the first alone.
+A color-only clear was not timed.
+
+A region that is neither cleared nor redrawn kept its contents on both
+buffers over four buffer switches, through a depth-only clear and a repaint
+of the view, and geometry and a clear both stayed inside a device viewport
+set shorter than the window. With the shortened clear costing nothing extra,
+`xgl_keepbar` -1 [leaves an unchanged status bar in place](render.md#status-bar)
+in a window of any size on this board. As on the ZX, the probe checked the
+middle of the view and of the band, not the row where they meet.
+
+### Submission calls
+
+2,048 smooth-shaded triangles of 310 pixels each, in a connected mesh:
+
+| Submission | Calls | Time |
+| --- | ---: | ---: |
+| `xgl_multi_simple_polygon`, 256 per call | 8 | 2.36–2.47 ms |
+| `xgl_multi_simple_polygon`, 8 per call | 256 | 2.36–2.46 ms |
+| `xgl_triangle_list`, 256 per call | 8 | 2.36–2.46 ms |
+| `xgl_triangle_list`, 8 per call | 256 | 2.36 ms |
+| `xgl_triangle_strip`, 2 triangles per strip | 1,024 | 2.36 ms |
+| `xgl_triangle_strip`, 4 per strip | 512 | 2.36 ms |
+| `xgl_triangle_strip`, 8 per strip | 256 | 2.36 ms |
+| `xgl_triangle_strip`, 32 per strip | 64 | 2.36–2.46 ms |
+
+Every form took 2.36 ms; the longer times are the first trial of four of
+them. At this size the board is filling pixels for those 2.36 ms whatever
+it is sent, so the comparison does not tell the forms apart. It shows only
+that 1,024 calls fit in the time 8 take, which puts a call under about 2 µs
+where the ZX's costs 33. Whether strips pay on this board needs the same
+run in the default 320x240 window, where these triangles are 30 pixels.
+
+### Triangle size and filling
+
+512 flat triangles in four calls, with the depth test on:
+
+| Triangle | Time | Each | Pixels a second |
+| --- | ---: | ---: | ---: |
+| 16 pixels | 0.33–0.35 ms | 0.64 µs | |
+| 78 pixels | 0.33–0.35 ms | 0.64 µs | |
+| 100 pixels | 0.33 ms | 0.64 µs | |
+| 1,024 pixels | 3.25–3.39 ms | 6.5 µs | 160 million |
+| 11,172 pixels | 30.7–31.3 ms | 61 µs | 185 million |
+
+Up to 100 pixels the size does not matter: a flat triangle costs 0.64 µs,
+about 1.5 million a second. Beyond that the pixels set the time. The rate
+of filling differed from case to case: 160 to 185 million pixels a second
+for the large flat triangles above, which lie over one another; 225 million
+for four large layers of two triangles each; 270 to 280 million for the
+smooth-shaded triangles of 224 and 310 pixels in the tables above.
+
+A 1024x768 window is 786,000 pixels, so by these rates covering the picture
+once takes 3 to 5 ms of the 15.1 ms between retraces.
+
+### Translucency
+
+XGL reports blending in hardware on this board, and the picture was
+checked: each pixel of a mesh blended at opacity 0.4 over black was that
+share of the opaque one.
+
+| | Opaque | Blended, depth not written |
+| --- | ---: | ---: |
+| 2,048 smooth-shaded triangles of 310 pixels | 2.36–2.47 ms | 2.36 ms |
+| Four large layers, 8 triangles of 230,000 pixels | 8.14–8.21 ms | 8.14–8.42 ms |
+
+Blending costs nothing that can be measured by itself. What
+[translucent water](render.md#translucent-water) costs in the game, 9 to
+12% of the frame rate of `demo2` on this machine, is therefore the further
+drawing behind the water and not the blending.
+
+### Native stroke text
+
+Not timed by itself. A frame of 2,048 flat triangles with a status bar of
+stroke text and rectangles drew in 3.3 ms, clear included, and then waited
+11.8 ms for the retrace: one period, 66 frames a second. The text passed
+its check of the picture, in the font `Roman_M`.
+
+### Native texture mapping
+
+Not run: xglbench runs it only when named, and the renderer does not use
+it.
+
 ## Other Sun graphics hardware
 
 XGLQuake was written and measured on a Sun ZX. It has also run on an SX,
 described [above](#sx), and on a Creator3D and an Elite3D, with results in
-the [README](../README.md#measure-performance). For the other boards what
+the [README](../README.md#measure-performance); the Elite3D m6 has been
+measured with xglbench too, [above](#elite3d-m6). For the other boards what
 follows is from Sun's documentation, not from trial.
 
 Without `+xgl_quality` on the command line, XGLQuake 0.1.43 and later
 choose the tier from the `XGL device` name: `Sun:SX` low, `Sun:LEO`
 medium, `Sun:FFB` high, `Sun:AFB` ultra, and medium for any other.
 
+What a board costs for the things the renderer does is measured by
+[xglbench](../xglbench/README.md#run), whose short profiles from 0.9.7 put
+the questions still open for each board: what a triangle and a call cost,
+what each light costs and whether more than four are taken, what
+translucent water costs, and how often the buffers can be switched. One
+minute for the key numbers, or three for all of them, from `xglbench`:
+
+```sh
+./xglbench -csv board-quick.csv >board-quick.txt 2>&1
+./xglbench -medium -csv board-medium.csv >board-medium.txt 2>&1
+```
+
+Add `-winsize 800 600` to measure at the size the game is played at. The
+Elite3D m6's answers are [above](#elite3d-m6), from a 1024x768 run. The ZX,
+the SX and the Creator3D have not been run with 0.9.7 or later, so what
+more than four lights and translucent water cost on them is still open.
+
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
 | Creator3D | `creator`, `high` | Works, and has been run at `high`. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
-| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures seem to be limited by something, perhaps the display's refresh rate. [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
+| Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures are held by the buffer switch, which waits for retrace and came 66.1 times a second on this display; see [Elite3D m6](#elite3d-m6). [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
 | GT (Graphics Tower) | `gt`, `low` | Unknown: Sun's Solaris 2.6 frame buffer handbook does not list it. If XGL supports it, about the SX's speed. |

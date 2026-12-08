@@ -30,11 +30,28 @@ cd xglbench
 gmake
 ```
 
-The default paths follow the XGL Programmer's Guide:
+XGL's headers are taken from `/usr/openwin/include/xgl`, where Solaris 2.6
+and 7 install them, and its libraries from
+`/opt/SUNWits/Graphics-sw/xgl/lib`, as for the game. `OPENWINHOME` and
+`XGLHOME` change those two places:
 
 ```sh
-gmake XGLHOME=/opt/SUNWits/Graphics-sw/xgl OPENWINHOME=/usr/openwin
+gmake XGLHOME=/path/to/xgl OPENWINHOME=/path/to/openwin
 ```
+
+On Solaris 7, whose `xgl.h` GCC cannot use as it stands, build with the
+same option as the game:
+
+```sh
+gmake XGL_FIXED_HEADERS=1
+```
+
+It copies XGL's headers into `build/include/xgl`, removing any backslash
+followed only by spaces at the end of a line, searches the copy first and
+defines `SUNXGL_WARNING_DISABLE`; see
+[Solaris 7's XGL header](../docs/build.md#solaris-7s-xgl-header). The
+system's headers are not changed, and `clean` removes the copy. Without the
+option the build stops at its first check when it finds such a header.
 
 `CC`, `CFLAGS`, `CPPFLAGS`, `LANGFLAGS`, `WARNFLAGS`, `LDFLAGS`, `XGL_LIBS`,
 and `XGL_RPATH` can be overridden. For example, a compiler that does not
@@ -68,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-Version 0.9.6 defaults to the **quick** profile at **320x240**, with a one-minute
+Version 0.9.8 defaults to the **quick** profile at **320x240**, with a one-minute
 elapsed-time limit:
 
 ```sh
@@ -96,20 +113,51 @@ continues with the next case.
 | `-quick` (default) | 16 | 320x240 | 0.2 | 1 | 0.02 s | 1.5 s | 60 s |
 | `-medium` | 34 | 320x240 | 0.25 | 2 | 0.03 s | 2.5 s | 180 s |
 | `-long` | 34 | 320x240, 640x480 | 0.4 | 2 | 0.05 s | 3.0 s | 420 s |
-| `-extralong` | 229 | 320x240, 640x480 | 0.5 | 3 | 0.1 s | 2.0 s | 2700 s (45 min) |
+| `-extralong` | 240 | 320x240, 640x480 | 0.5 | 3 | 0.1 s | 2.0 s | 2700 s (45 min) |
 
-Quick compares individual polygons and two batched submission APIs, sampled
-flat/smooth draws at depth one, matching frames with and without the HUD,
-CPU/XGL smooth lighting with vertex-sampled materials, CPU Quake-like dynamic
-lighting, cached baked lighting, and a combined color/depth clear.
-Medium adds Quake-like frames with and without the HUD, four-layer lightstyle
-updates, six transparency cases with four overlapping quads, native-text menu
-and console workloads, depth-two sampled colors, and serialized/streaming
-Quake-like smooth lighting.
-Long runs the same 34 cases at both resolutions with longer trials.
+From 0.9.7 the three short profiles ask what is still open about a graphics
+board, in the renderer's own terms. The comparisons that chose the rendering
+path (CPU against XGL lighting, baked light, sampled-texture controls, menu
+and console text) are settled; they stay in the registry for `-test` and
+`-extralong`. The cases run in the order below, which is their priority: a
+run that meets its time limit loses the last ones first.
+
+**Quick**, 16 cases, a board's key numbers:
+
+| Cases | What they tell |
+| --- | --- |
+| `probe/mesh/polygons`, `polygons-8`, `strips-8` | What a small smooth triangle costs, what a call costs, and whether strips pay. |
+| `probe/lighting/unlit-color-points`, `lit-lights-off-1`, `lit-point-1`, `lit-point-4`, `lit-point-8` | What illumination costs, what each light costs, and whether the board takes more than the four lights the renderer uses. |
+| `probe/water/blended-mesh` | What translucent water costs in triangles: compare with `probe/mesh/polygons`. |
+| `transparency/opaque/far-to-near`, `transparency/blended-zfreeze/far-to-near` | What blending costs in pixels: four large layers, opaque and blended. |
+| `overhead/color-depth-clear`, `overhead/swap` | The clear, and how often the buffers can be switched, which no frame rate can exceed. |
+| `frame/cached/depth-1` | One whole frame: clear, 2,048 triangles, native HUD and switch. |
+| `fill/small/z-on`, `fill/large/z-on` | Whether triangles or pixels hold the board up. |
+
+**Medium** adds 18:
+
+| Cases | What they tell |
+| --- | --- |
+| `probe/mesh/strips-32`, `triangle-list`, `triangle-list-8`, `strips-2`, `strips-4` | The rest of the mesh probe, so its findings are complete: lists, and how short a strip still pays. |
+| `probe/lighting/unlit-normal-points`, `lit-directional-1`, `lit-point-16` | Normals without illumination, a directional light, and sixteen lights. |
+| `probe/state/lit-unlit-grouped`, `-alternating` | What a change between lit and unlit drawing costs. |
+| `probe/swap/interval`, `busy-6ms` | The period between buffer switches and where the wait is. |
+| `probe/persist/depth-only-clear`, `viewport-clear` | Whether an unchanged status bar may be left in place. |
+| `overhead/depth-clear` | A depth clear on its own. |
+| `area/16px`, `area/100px`, `area/1024px` | Time against triangle size at a fixed count. |
+
+**Long** runs the same 34 at both resolutions with longer trials, which
+shows where pixels begin to matter. An explicit `-winsize` runs any profile
+at the size the game is played at instead:
+
+```sh
+./xglbench -medium -winsize 800 600 -csv board-800.csv >board-800.txt 2>&1
+```
+
 Native texture mapping runs only when named with `-test`: on the Sun ZX it
-executes in software, at seconds per frame. `-extralong` runs the other 229
-of the registry's 250 cases. The later sections describe all available
+executes in software, at seconds per frame. `-extralong` runs 240 of the
+registry's 262 cases: all but native texture mapping and the threaded
+switch probe. The later sections describe all available
 families; a short profile need not include every case described there.
 
 Keep both standard output and standard error when collecting a hardware run,
@@ -188,7 +236,7 @@ warm-up work are outside the measured rendering intervals.
 ./xglbench -quick -test lighting/ -seconds .2 -warmup .02 -pause 0 -csv lighting.csv
 ```
 
-`-test TEXT` selects matching names from the **full 250-case registry**, even
+`-test TEXT` selects matching names from the **full 262-case registry**, even
 when they are outside the profile's usual subset. The chosen profile still
 supplies resolutions, timings, pauses and any elapsed-time limit.
 `-list` shows the selected profile or filter without opening XGL. Every name
@@ -423,9 +471,10 @@ it absent after a buffer clear. This benchmark does not modify engine files.
 
 ## Hardware probes
 
-The `probe/` cases answer specific questions about the target device. They are
-selected only by `-test` or `-extralong`. Each prints its finding on the
-`note:` line; the timed columns keep their usual meaning.
+The `probe/` cases answer specific questions about the target device. Most
+are in the quick and medium profiles; any can be named with `-test`. Each
+prints its finding on the `note:` line; the timed columns keep their usual
+meaning.
 
 | Case | Question | How to read it |
 | --- | --- | --- |
@@ -433,12 +482,14 @@ selected only by `-test` or `-extralong`. Each prints its finding on the
 | `probe/lighting/unlit-normal-points` | Does sending normals cost anything when illumination is off? | Compare with the baseline. |
 | `probe/lighting/lit-lights-off-1`, `-4` | What does per-vertex illumination cost with only ambient light, and does the number of allocated but switched-off lights matter? | Compare with `unlit-normal-points` and with each other. |
 | `probe/lighting/lit-directional-1`, `lit-point-1`, `lit-point-4` | Cost of static directional and positional lights. | Compare with `lit-lights-off-*`. |
+| `probe/lighting/lit-point-8`, `lit-point-16` | Does the device take more lights than the four the renderer uses, and at what price? | Compare with `lit-point-4`. A case that fails names what XGL or the readback refused; a step in cost far above the others suggests the device stopped doing the lights itself. Each light is dimmed so that all together give four lights' worth. The readback before timing expects the sum of all the lights, so a device that drops a good part of them fails it; one light in sixteen going missing is within its tolerance. |
 | `probe/state/lit-unlit-grouped`, `-alternating` | Price of changing between lit and unlit state within a frame. | Both draw half the batches unlit. The `render_ms` difference divided by the difference in state changes (in the notes) is the cost of one change. |
 | `probe/mesh/polygons` | Baseline for the mesh rows below: a mesh of 2,048 small triangles shaded between vertex colors, each triangle on its own, 256 to a call. This is how the renderer submits triangles. | Reference `render_ms`. All eight draw the same triangles with the same colors. |
 | `probe/mesh/triangle-list` | Is one `xgl_triangle_list` of independent triangles per 256 quicker than 256 polygons? | Compare with `polygons`. The point data is the same size. |
 | `probe/mesh/strips-8`, `strips-32` | Do triangle strips pay? Strips of at most 8 and 32 triangles; a strip of n triangles sends n+2 points instead of 3n. | Compare with `polygons`. The note gives the points and calls per frame. |
 | `probe/mesh/polygons-8`, `triangle-list-8` | What does a call cost in itself? The same polygons and the same list, 8 triangles to a call: 256 calls a frame instead of 8, with the same points. | Compare each with its row at 256 to a call. The difference is the price of 248 more calls. |
 | `probe/mesh/strips-2`, `strips-4` | How short may a strip be and still pay? Strips of 2 and 4 triangles: 1,024 and 512 calls a frame, and 2 and 1.5 points a triangle. | Compare with `polygons`, and with the longer strips to see what a strip call costs. |
+| `probe/water/blended-mesh` | What does translucent water cost? The mesh and calls of `probe/mesh/polygons`, blended at opacity 0.4 with the Z buffer frozen, as the renderer draws water at `r_wateralpha 0.4`. | Compare with `probe/mesh/polygons`. Before timing the mesh is drawn opaque, then blended over black, and read back at the same 48 pixels: each must show 0.4 of its opaque color. A device that ignores the blend fails validation and is not timed; one whose XGL does not report transparency in hardware is reported unsupported unless `-allow-fallback` is given. |
 | `probe/persist/depth-only-clear` | Does an undrawn region survive buffer switches when frames clear only Z? | PASS means it did, on both buffers. Timed work is a Z-only clear. |
 | `probe/persist/viewport-clear` | Do geometry and a color+Z clear stay inside a reduced DC viewport? | PASS means both did. Timed work is the clear within the 80% viewport; compare with `overhead/color-depth-clear`. A validation failure names the first check that failed. |
 | `probe/swap/interval` | How long is a buffer switch, and where is the delay? | The note gives the period between 200 consecutive switches (the retrace period if switches wait for retrace) and the median time in the switch call and in the following completion wait. |
@@ -502,6 +553,23 @@ brackets. These are fits through the medians of a few short trials: read them
 with the `trial-mean range` of each row, and repeat the run before relying on
 a difference of one triangle.
 
+The findings also read the lighting and water rows together, with the
+buffer switch:
+
+```text
+  Lights probe, render microseconds a triangle (medians of the trials): unlit ..., lit with no light on ..., 1 point light ..., 4 point lights ..., 8 point lights ..., 16 point lights ....
+  Each further point light adds, in microseconds a triangle: about ... from 1 to 4, about ... from 4 to 8, about ... from 8 to 16.
+  Water probe: the same 2048 small triangles take ...x as long blended as opaque
+    (... against ... ms; probe/water/blended-mesh against probe/mesh/polygons).
+  Four large layers, each over more than half the window, take ...x as long
+    blended as opaque (... against ... ms): what blending costs in pixels.
+  Buffer switches alone come one every ... ms, ... a second: no frame
+    rate on this display can be higher.
+```
+
+A light count that did not run is left out and the step is taken across it.
+The switch figure is what was measured; no refresh rate is assumed.
+
 ### XGL error detection
 
 The game, and this benchmark by default, switch on
@@ -525,8 +593,8 @@ Run the probes with the existing cases they are compared against:
 ./xglbench -extralong -winsize 320 240 -test probe/,overhead/,ui/,submit/strip,submit/multi_polygon/batch-128,submit/triangle_list/batch-128,transform/,subdivide/relight -csv zx-probe.csv >zx-probe.txt 2>&1
 ```
 
-The Sun ZX results of these probes, and what the renderer does about them,
-are in [docs/hardware.md](../docs/hardware.md).
+The Sun ZX and Elite3D m6 results of these probes, and what the renderer
+does about them, are in [docs/hardware.md](../docs/hardware.md).
 
 ## Combined clears and transparency
 

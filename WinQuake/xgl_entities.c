@@ -52,7 +52,7 @@ float r_avertexnormals[XGL_VERTEX_NORMALS][3] = {
 #include "anorms.h"
 };
 
-static cvar_t xgl_alias_subdivide = {"xgl_alias_subdivide", "1", true, false, 0, NULL};
+static cvar_t xgl_alias_subdivide = {"xgl_alias_subdivide", "1", false, false, 0, NULL};
 /* How many times the view weapon's triangles are divided in four, 0 to 2:
  * its own setting, apart from the other models'. Dividing it once costs
  * 162 to 570 triangles in every frame, by the weapon. It is divided once
@@ -67,8 +67,8 @@ static cvar_t xgl_flame_subdivide = {"xgl_flame_subdivide", "0", false, false, 0
 /* Whether a model's corners have the colors that fit its skin best
  * (xgl_aliasfit.c) or, at 0, each the texel it lands on. */
 static cvar_t xgl_alias_fit = {"xgl_alias_fit", "1", false, false, 0, NULL};
-static cvar_t xgl_sprite_cells = {"xgl_sprite_cells", "8", true, false, 0, NULL};
-static cvar_t xgl_entity_triangles = {"xgl_entity_triangles", "512", true, false, 0, NULL};
+static cvar_t xgl_sprite_cells = {"xgl_sprite_cells", "8", false, false, 0, NULL};
+static cvar_t xgl_entity_triangles = {"xgl_entity_triangles", "512", false, false, 0, NULL};
 static cvar_t xgl_playercolors = {"xgl_playercolors", "1", true, false, 0, NULL};
 static cvar_t xgl_alias_shade = {"xgl_alias_shade", "1", false, false, 0, NULL};
 /* The fewest triangles a run of a model's triangles must have to be sent as
@@ -347,6 +347,8 @@ static void XGL_FreeAliasColors(xgl_alias_cache_t *cache)
     memset(cache, 0, sizeof(*cache));
 }
 
+static void XGL_FreeSpriteColors(void);
+
 void XGL_EntitiesShutdown(void)
 {
     int i;
@@ -361,6 +363,7 @@ void XGL_EntitiesShutdown(void)
     xgl_alias_topology_used = 0;
     xgl_alias_divided_count = 0;
     XGL_FreeAliasFits();
+    XGL_FreeSpriteColors();
 }
 
 static int XGL_OldestAliasColors(void)
@@ -1888,8 +1891,8 @@ static void XGL_EntityTriangleCached(const xgl_entity_vertex_t *a,
     if (draw->cache && draw->index < draw->cache->triangle_count)
         colors = &draw->cache->colors[draw->index++];
     /* Alpha index 255 is coverage, not a black vertex. The centroid decides
-     * coverage of each small sprite triangle. Transparent corners inherit
-     * its opaque color so that interpolation cannot introduce black fringes. */
+     * coverage of each small triangle. Transparent corners inherit its
+     * opaque color so that interpolation cannot introduce black fringes. */
     source[0] = a; source[1] = b; source[2] = c;
     if (colors == &sampled || draw->building) {
         colors->visible = 0;
@@ -1899,8 +1902,8 @@ static void XGL_EntityTriangleCached(const xgl_entity_vertex_t *a,
              * triangles: translated already, and of a skin with no holes. */
             for (i = 0; i < 3; ++i) colors->index[i] = draw->fit[3 * (draw->index - 1) + i];
         } else {
-            /* Opaque alias skins need no coverage sample. Sprites retain their
-             * centroid coverage rule; cached aliases also retain alpha holes. */
+            /* Opaque alias skins need no coverage sample; one with holes
+             * has the centroid coverage rule, as sprites have. */
             if (!draw->opaque) {
                 if (!XGL_SampleTextureIndex(material, (a->s + b->s + c->s) / 3,
                                             (a->t + b->t + c->t) / 3, &center)) return;
@@ -2453,36 +2456,119 @@ static int XGL_SpriteAxes(entity_t *entity, int type, vec3_t right, vec3_t up, v
     return 1;
 }
 
-static void XGL_SpriteVertex(const mspriteframe_t *frame, const vec3_t origin,
-                            const vec3_t right, const vec3_t up, const vec3_t normal,
-                            float s, float t, xgl_entity_vertex_t *vertex)
+/* A sprite frame is drawn as a lattice of cells, two triangles a cell, each
+ * corner in the color of the texel under it. Which triangles show and what
+ * color each corner has depends on the frame's image and the number of
+ * cells alone, so it is worked out once and kept: until 0.1.50 every sprite
+ * in view sampled its image again in every frame, 512 samples at 8 cells,
+ * and its vertices were written twice. */
+#define XGL_SPRITE_SLOTS 32
+#define XGL_SPRITE_CELLS 16
+typedef struct {
+    int material, cells, width, height, visible, used;
+    unsigned int revision;
+    /* For each triangle, in the order they are drawn: whether it shows, and
+     * the palette index of each of its corners. */
+    byte (*triangles)[4];
+} xgl_sprite_colors_t;
+static xgl_sprite_colors_t xgl_sprite_colors[XGL_SPRITE_SLOTS];
+
+static void XGL_FreeSpriteColors(void)
 {
-    float x, y;
     int i;
-    x = frame->left + (frame->right - frame->left) * s;
-    y = frame->up + (frame->down - frame->up) * t;
-    for (i = 0; i < 3; ++i) {
-        vertex->position[i] = origin[i] + right[i] * x + up[i] * y;
-        vertex->normal[i] = normal[i];
+    for (i = 0; i < XGL_SPRITE_SLOTS; ++i) free(xgl_sprite_colors[i].triangles);
+    memset(xgl_sprite_colors, 0, sizeof(xgl_sprite_colors));
+}
+
+/* Where along an image of `size` texels the lattice line at `part` of the
+ * way samples it: endpoint samples stay on the outermost texel rather than
+ * wrapping exactly 1.0 back to the opposite edge. */
+static float XGL_SpriteSample(float part, int size)
+{
+    return (.5f + part * (size - 1)) / size;
+}
+
+/* The two triangles of the cell at (x, y), as corners of the lattice. */
+static void XGL_SpriteCorners(int triangle, int x, int y, int corner[3][2])
+{
+    corner[0][0] = x; corner[0][1] = y;
+    corner[1][0] = x + 1; corner[1][1] = triangle ? y + 1 : y;
+    corner[2][0] = triangle ? x : x + 1; corner[2][1] = y + 1;
+}
+
+/* Alpha index 255 is coverage, not a black vertex. The centroid decides
+ * whether each small triangle shows. A transparent corner takes the
+ * centroid's color, so that interpolation cannot bring in black fringes. */
+static void XGL_FillSpriteColors(xgl_sprite_colors_t *colors)
+{
+    float s[3], t[3];
+    byte *triangle;
+    int x, y, i, k, center, index, corner[3][2];
+    colors->visible = 0;
+    for (y = 0; y < colors->cells; ++y)
+        for (x = 0; x < colors->cells; ++x)
+            for (i = 0; i < 2; ++i) {
+                triangle = colors->triangles[(y * colors->cells + x) * 2 + i];
+                triangle[0] = 0;
+                XGL_SpriteCorners(i, x, y, corner);
+                for (k = 0; k < 3; ++k) {
+                    s[k] = XGL_SpriteSample((float)corner[k][0] / colors->cells, colors->width);
+                    t[k] = XGL_SpriteSample((float)corner[k][1] / colors->cells, colors->height);
+                }
+                if (!XGL_SampleTextureIndex(colors->material, (s[0] + s[1] + s[2]) / 3,
+                                            (t[0] + t[1] + t[2]) / 3, &center)) continue;
+                for (k = 0; k < 3; ++k)
+                    triangle[1 + k] = (byte)(XGL_SampleTextureIndex(colors->material, s[k], t[k], &index) ?
+                                             index : center);
+                triangle[0] = 1;
+                ++colors->visible;
+            }
+}
+
+/* The colors of a frame at a number of cells: found, or worked out in the
+ * place of the entry longest unused. NULL only with no memory. */
+static xgl_sprite_colors_t *XGL_SpriteColors(const mspriteframe_t *frame, int cells)
+{
+    xgl_sprite_colors_t *colors, *oldest;
+    unsigned int revision;
+    int i;
+    revision = XGL_TextureRevision(frame->gl_texturenum);
+    oldest = &xgl_sprite_colors[0];
+    for (i = 0; i < XGL_SPRITE_SLOTS; ++i) {
+        colors = &xgl_sprite_colors[i];
+        if (colors->triangles && colors->material == frame->gl_texturenum &&
+            colors->revision == revision && colors->cells == cells &&
+            colors->width == frame->width && colors->height == frame->height) {
+            colors->used = r_framecount;
+            return colors;
+        }
+        if (!colors->triangles ? oldest->triangles != NULL :
+            oldest->triangles && colors->used < oldest->used) oldest = colors;
     }
-    /* Keep endpoint samples on the outermost texel rather than wrapping
-     * exactly 1.0 back to the opposite edge of a sprite image. */
-    vertex->s = (.5f + s * (frame->width - 1)) / frame->width;
-    vertex->t = (.5f + t * (frame->height - 1)) / frame->height;
-    /* One normal throughout, so nothing ever cancels and asks for the key. */
-    vertex->shade = 1;
-    vertex->key = 0;
+    colors = oldest;
+    free(colors->triangles);
+    memset(colors, 0, sizeof(*colors));
+    colors->triangles = (byte (*)[4])malloc((size_t)cells * cells * 2 * sizeof(colors->triangles[0]));
+    if (!colors->triangles) return NULL;
+    colors->material = frame->gl_texturenum; colors->revision = revision;
+    colors->cells = cells; colors->width = frame->width; colors->height = frame->height;
+    colors->used = r_framecount;
+    XGL_FillSpriteColors(colors);
+    return colors;
 }
 
 static void XGL_DrawSprite(entity_t *entity)
 {
+    static float lattice[(XGL_SPRITE_CELLS + 1) * (XGL_SPRITE_CELLS + 1)][3];
     msprite_t *sprite;
     mspriteframe_t *frame;
-    xgl_entity_vertex_t corners[4];
-    xgl_alias_draw_t draw;
+    xgl_sprite_colors_t *colors;
+    xgl_color_vertex_t *vertex;
+    const byte *triangle;
+    const float *point;
     vec3_t right, up, normal, origin, mins, maxs;
-    int x, y, cells, i;
-    float s0, s1, t0, t1, radius;
+    int x, y, cells, i, k, left, room, corner[3][2];
+    float across, down, radius;
     sprite = (msprite_t *)entity->model->cache.data;
     if (!sprite) return;
     frame = XGL_SpriteFrame(entity, sprite);
@@ -2497,26 +2583,38 @@ static void XGL_DrawSprite(entity_t *entity)
         }
         if (R_CullBox(mins, maxs)) return;
     }
-    cells = XGL_EntitySetting(xgl_sprite_cells.value, 2, 16);
-    /* Reuse the bounded fallback batch while keeping per-triangle cutout
-     * sampling. No sampled colors or geometry survive this sprite draw. */
-    draw.cache = NULL; draw.shade = NULL; draw.fit = NULL;
-    draw.count = draw.index = draw.building = draw.opaque = 0;
-    for (y = 0; y < cells; ++y) {
-        t0 = (float)y / cells; t1 = (float)(y + 1) / cells;
-        for (x = 0; x < cells; ++x) {
-            s0 = (float)x / cells; s1 = (float)(x + 1) / cells;
-            XGL_SpriteVertex(frame, origin, right, up, normal, s0, t0, &corners[0]);
-            XGL_SpriteVertex(frame, origin, right, up, normal, s1, t0, &corners[1]);
-            XGL_SpriteVertex(frame, origin, right, up, normal, s1, t1, &corners[2]);
-            XGL_SpriteVertex(frame, origin, right, up, normal, s0, t1, &corners[3]);
-            XGL_EntityTriangleCached(&corners[0], &corners[1], &corners[2],
-                               frame->gl_texturenum, NULL, 1, 0, 0, &draw);
-            XGL_EntityTriangleCached(&corners[0], &corners[2], &corners[3],
-                               frame->gl_texturenum, NULL, 1, 0, 0, &draw);
+    cells = XGL_EntitySetting(xgl_sprite_cells.value, 2, XGL_SPRITE_CELLS);
+    colors = XGL_SpriteColors(frame, cells);
+    if (!colors || !colors->visible) return;
+    /* Each corner of the lattice is placed once. */
+    for (y = 0; y <= cells; ++y) {
+        down = frame->up + (frame->down - frame->up) * ((float)y / cells);
+        for (x = 0; x <= cells; ++x) {
+            across = frame->left + (frame->right - frame->left) * ((float)x / cells);
+            for (i = 0; i < 3; ++i)
+                lattice[y * (cells + 1) + x][i] = origin[i] + right[i] * across + up[i] * down;
         }
     }
-    XGL_AliasFlush(&draw, 0);
+    /* The triangles that show go straight into the backend's batch, in
+     * colors ready for the device. */
+    left = colors->visible * 3; room = 0; vertex = NULL;
+    for (i = 0; i < cells * cells * 2 && left + room; ++i) {
+        triangle = colors->triangles[i];
+        if (!triangle[0]) continue;
+        if (!room) {
+            room = left;
+            vertex = XGL_ReserveColorTriangles(&room, 1.0f, 1);
+            if (!vertex || room < 3) return;
+            left -= room;
+        }
+        XGL_SpriteCorners(i & 1, (i >> 1) % cells, (i >> 1) / cells, corner);
+        for (k = 0; k < 3; ++k, ++vertex) {
+            point = lattice[corner[k][1] * (cells + 1) + corner[k][0]];
+            VectorCopy(point, vertex->position);
+            XGL_PreparePaletteColor(triangle[1 + k], vertex->color.rgb);
+        }
+        room -= 3;
+    }
 }
 
 /* Brush entities that a dynamic light reaches are drawn illuminated, with

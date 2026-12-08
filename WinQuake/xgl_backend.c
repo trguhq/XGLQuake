@@ -30,6 +30,13 @@ typedef char xgl_color_vertex_layout[
 #define XGL_BATCH_TRIANGLES 256
 #define XGL_FONT_CACHE 128
 #define XGL_POINT_LIGHTS XGL_MAX_POINT_LIGHTS
+/* XGL's lights are the ambient light, the point lights, and after them the
+ * models' fill light. The scene begins with four point lights, as on the
+ * Sun ZX it was measured with, and is given them all the first time
+ * xgl_maxlights asks for more. */
+#define XGL_BASE_POINT_LIGHTS 4
+#define XGL_LIGHTS (XGL_POINT_LIGHTS + 2)
+typedef char xgl_light_bits[XGL_LIT_AMBIENT >= (1 << XGL_POINT_LIGHTS) ? 1 : -1];
 #define XGL_UI_GLYPHS 2048
 #define XGL_UI_TEXT_BYTES (XGL_UI_GLYPHS * 2)
 #define XGL_UI_TEXT_RUN 128
@@ -55,12 +62,17 @@ typedef struct {
     Xgl_win_ras raster;
     Xgl_ctx scene, ui;
     Xgl_trans model, view;
-    Xgl_light lights[6];
-    Xgl_boolean light_switches[6];
+    Xgl_light lights[XGL_LIGHTS];
+    Xgl_boolean light_switches[XGL_LIGHTS];
+    /* Point lights the scene has room for, and whether XGL refused more. */
+    int light_capacity, light_refused;
     Xgl_usgn32 buffers;
     /* Started with -xglanydevice on a device that is not all the renderer
      * was made for: the status bar is not kept from frame to frame. */
     int any_device;
+    /* -xglnowait: one buffer by choice, each frame drawn where it is seen
+     * and no buffer switch made, so that nothing waits for the retrace. */
+    int nowait;
     xgl_native_vertex_t points[XGL_BATCH_TRIANGLES * 3];
     /* The owned batch for points without normals; a batch is all of one
      * kind, and `format` says which the pending one is. */
@@ -110,14 +122,13 @@ typedef struct {
     float gamma_output[256];
     unsigned int color_revision;
     float opacity, applied_opacity, current_text_height, current_text_spacing;
-    double maximum_z;
     const char *stage;
     char error[768];
 } xgl_backend_t;
 
 static xgl_backend_t xb;
 static cvar_t xgl_ambient = {"xgl_ambient", "1", true, false, 0, NULL};
-static cvar_t xgl_maxlights = {"xgl_maxlights", "4", true, false, 0, NULL};
+static cvar_t xgl_maxlights = {"xgl_maxlights", "4", false, false, 0, NULL};
 /* A dynamic light's strength at distance d is 1 / (1 + falloff * d / radius).
  * Geometry further than range radii from a light is not illuminated by it.
  * A falloff of 8 proved too steep on the Sun ZX: a muzzle flash added a
@@ -427,10 +438,10 @@ static void apply_draw_state(void)
         /* World geometry (1) uses the lights that reach it; natively lit
          * models (2) use them all, with the directional fill. */
         xb.light_switches[0] = TRUE;
-        for (i = 0; i < XGL_POINT_LIGHTS; ++i)
+        for (i = 0; i < xb.light_capacity; ++i)
             xb.light_switches[i+1] = i < xb.light_count &&
                 (xb.lit == 2 || ((xb.light_mask >> i) & 1)) ? TRUE : FALSE;
-        xb.light_switches[5] = xb.lit == 2 ? TRUE : FALSE;
+        xb.light_switches[xb.light_capacity + 1] = xb.lit == 2 ? TRUE : FALSE;
         xb.stage = "light switches";
         xgl_object_set(xb.scene, XGL_3D_CTX_LIGHT_SWITCHES, xb.light_switches, 0);
         native_check();
@@ -683,6 +694,7 @@ static void choose_lights(void)
     limit = (int)xgl_maxlights.value;
     if (limit < 0) limit = 0;
     if (limit > XGL_POINT_LIGHTS) limit = XGL_POINT_LIGHTS;
+    if (xb.light_refused && limit > XGL_BASE_POINT_LIGHTS) limit = XGL_BASE_POINT_LIGHTS;
     if (!r_dynamic.value) limit = 0;
     for (i = 0; i < MAX_DLIGHTS; ++i) {
         if (cl_dlights[i].die < cl.time || cl_dlights[i].radius <= 0) continue;
@@ -708,6 +720,64 @@ static void choose_lights(void)
     /* The switches are set with the illumination state, when and if lit
      * geometry is drawn: most frames have none. */
     xb.light_mask = (1 << xb.light_count) - 1;
+}
+
+/* Fetch the scene's lights and set up the two that stay as they are: the
+ * ambient light first, and the models' fill light after `points` point
+ * lights. The fill light travels down and away from +x+y+z;
+ * XGL_ALIAS_FILL_AXIS is the vector toward it, which CPU model shading uses
+ * instead. */
+static int fetch_lights(int points)
+{
+    Xgl_color color;
+    Xgl_pt_f3d direction;
+    int i;
+    memset(xb.lights, 0, sizeof(xb.lights));
+    xgl_object_get(xb.scene, XGL_3D_CTX_LIGHTS, xb.lights);
+    if (xb.errors) return 0;
+    for (i = 0; i < points + 2; ++i) if (!xb.lights[i]) return 0;
+    xgl_object_set(xb.lights[0], XGL_LIGHT_TYPE, XGL_LIGHT_AMBIENT, 0);
+    memset(&color, 0, sizeof(color));
+    color.rgb.r = color.rgb.g = color.rgb.b = XGL_ALIAS_FILL;
+    direction.x = direction.y = direction.z = -XGL_ALIAS_FILL_AXIS;
+    xgl_object_set(xb.lights[points + 1], XGL_LIGHT_TYPE, XGL_LIGHT_DIRECTIONAL,
+                   XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &direction, 0);
+    xb.light_capacity = points;
+    return !xb.errors;
+}
+
+/* Change the number of point lights the scene has room for, by the calls
+ * xglbench makes between its lighting cases: the number, the lights, the
+ * switches. Every light is off until illuminated geometry is next drawn. */
+static int resize_lights(int points)
+{
+    xb.stage = "number of lights";
+    xgl_object_set(xb.scene, XGL_3D_CTX_LIGHT_NUM, (Xgl_usgn32)(points + 2), 0);
+    if (xb.errors || !fetch_lights(points)) return 0;
+    memset(xb.light_switches, 0, sizeof(xb.light_switches));
+    xb.light_switches[0] = TRUE;
+    xgl_object_set(xb.scene, XGL_3D_CTX_LIGHT_SWITCHES, xb.light_switches, 0);
+    return !xb.errors;
+}
+
+/* xgl_maxlights has chosen more point lights than the scene has room for.
+ * xglbench found an Elite3D to take sixteen; a device that will not is left
+ * with the four it began with, and the setting held to them. */
+static void more_lights(void)
+{
+    if (!resize_lights(XGL_POINT_LIGHTS)) {
+        if (xb.fatal || !xb.errors) Sys_Error("XGL did not create all requested lights: %s", xb.error);
+        Con_Printf("XGL: no more than %d point lights on this device: %s\n",
+                   XGL_BASE_POINT_LIGHTS, xb.error);
+        xb.errors = 0; xb.error[0] = 0;
+        xb.light_refused = 1;
+        if (!resize_lights(XGL_BASE_POINT_LIGHTS))
+            Sys_Error("XGL did not restore its lights: %s", xb.error);
+    }
+    if (xb.light_count > xb.light_capacity) {
+        xb.light_count = xb.light_capacity;
+        xb.light_mask &= (1 << xb.light_count) - 1;
+    }
 }
 
 /* Give the chosen lights to XGL. */
@@ -875,6 +945,7 @@ static void begin_scene_native(void)
     xb.stage = "camera transform";
     xgl_transform_write(xb.view, xb.scene_matrix);
     native_check();
+    if (xb.light_count > xb.light_capacity) more_lights();
     set_lights();
     xb.applied_lit = xb.applied_zwrite = xb.applied_mask = -1; xb.applied_opacity = -1;
     native_check();
@@ -1344,6 +1415,49 @@ void XGL_UIFillRGB(float x, float y, float width, float height, const float rgb[
     native_check();
 }
 
+/* The opaque rectangles of one picture. The status bar is some hundreds of
+ * them, drawn in every frame it is not kept: here the frame's state, the
+ * window's scale and the records' constant parts are seen to once for a
+ * picture, and each color is three reads of the gamma table. What reaches
+ * XGL, and in what order, is what one XGL_UIFillRGB call a rectangle sent. */
+void XGL_UIFillPieces(float x, float y, const xgl_ui_piece_t *pieces, int count)
+{
+    const xgl_ui_piece_t *piece;
+    Xgl_pt_f2d *points;
+    Xgl_pt_list list;
+    Xgl_color_facet color;
+    float sx, sy, left, top, width, height;
+    int i, index;
+    if (!xb.frame || !pieces || count <= 0) return;
+    begin_ui();
+    if (!xb.color_revision) update_gamma();
+    sx = (float)xb.width / vid.width; sy = (float)xb.height / vid.height;
+    memset(&list, 0, sizeof(list)); memset(&color, 0, sizeof(color));
+    list.pt_type = XGL_PT_F2D; list.num_pts = 4;
+    for (i = 0, piece = pieces; i < count; ++i, ++piece) {
+        left = x + piece->x; top = y + piece->y; width = piece->w; height = piece->h;
+        if (left < 0) { width += left; left = 0; }
+        if (top < 0) { height += top; top = 0; }
+        if (left + width > vid.width) width = vid.width - left;
+        if (top + height > vid.height) height = vid.height - top;
+        if (width <= 0 || height <= 0) continue;
+        /* Text already asked for that this would cover is drawn first. */
+        if (ui_text_overlaps(left, top, left + width, top + height)) submit_ui_text();
+        if (xb.ui_quad_count == XGL_UI_QUADS) XGL_UIFlush();
+        index = xb.ui_quad_count++;
+        points = xb.ui_points[index];
+        points[0].x = left*sx; points[0].y = top*sy;
+        points[1].x = (left+width)*sx; points[1].y = top*sy;
+        points[2].x = (left+width)*sx; points[2].y = (top+height)*sy;
+        points[3].x = left*sx; points[3].y = (top+height)*sy;
+        list.pts.f2d = points;
+        color.color.rgb.r = xb.gamma_output[piece->rgb[0]];
+        color.color.rgb.g = xb.gamma_output[piece->rgb[1]];
+        color.color.rgb.b = xb.gamma_output[piece->rgb[2]];
+        xb.ui_lists[index] = list; xb.ui_colors[index] = color;
+    }
+    native_check();
+}
 void XGL_UIFill(float x, float y, float width, float height, int index, float opacity)
 {
     float rgb[3];
@@ -1360,6 +1474,14 @@ void XGL_EndFrame(void)
     if (!xb.frame) return;
     native_ready();
     XGL_Flush(); XGL_UIFlush(); complete_scene();
+    if (xb.nowait) {
+        /* The frame was drawn in the buffer on display and the device has
+         * finished it: there is nothing to switch, and no retrace to wait
+         * for. The next frame's clear begins at once. */
+        xb.frame = xb.scene_active = xb.ui_active = 0;
+        XGL_ProfileEndFrame();
+        return;
+    }
     xb.stage = "buffer switch state";
     xgl_object_set(xb.scene, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_SWITCH_BUFFER, 0);
     native_check();
@@ -1449,7 +1571,6 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     Xgl_obj_desc descriptor;
     Xgl_color color;
     Xgl_pt_f2d up;
-    Xgl_pt_f3d direction;
     Xgl_pt_d3d maximum;
     Xgl_hlhsr_data clear;
     Xgl_sfont font;
@@ -1461,6 +1582,7 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     memset(&xb, 0, sizeof(xb));
     xb.width = width; xb.height = height;
     xb.current_text_height = xb.current_text_spacing = -1;
+    xb.nowait = COM_CheckParm("-xglnowait") != 0;
     xb.stage = "native initialization";
     Cvar_RegisterVariable(&xgl_ambient); Cvar_RegisterVariable(&xgl_maxlights);
     Cvar_RegisterVariable(&xgl_lightfalloff); Cvar_RegisterVariable(&xgl_lightrange);
@@ -1504,14 +1626,19 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     descriptor.win_ras.type = XGL_WIN_X | XGL_WIN_X_PROTO_DGA;
     xb.raster = xgl_object_create(xb.system, XGL_WIN_RAS, &descriptor,
         XGL_DEV_COLOR_TYPE, XGL_COLOR_RGB, XGL_WIN_RAS_BACKING_STORE, FALSE,
-        XGL_WIN_RAS_BUFFERS_REQUESTED, 2, 0);
+        XGL_WIN_RAS_BUFFERS_REQUESTED, xb.nowait ? 1 : 2, 0);
     native_check();
     if (!xb.raster) Sys_Error("XGL window raster creation failed");
     xgl_object_get(xb.raster, XGL_WIN_RAS_BUFFERS_ALLOCATED, &xb.buffers);
     native_check();
-    if (xb.buffers < 2 && !COM_CheckParm("-xglanydevice"))
+    if (xb.nowait) {
+        /* Whatever was allocated, the buffer on display is the one drawn
+         * in: that is how a new raster stands. */
+        Con_SafePrintf("XGL: -xglnowait: frames are drawn in view and flicker; "
+                       "no buffer switch, no wait for retrace. For timing only.\n");
+    } else if (xb.buffers < 2 && !COM_CheckParm("-xglanydevice"))
         Sys_Error("XGL did not allocate two window buffers (-xglanydevice draws in one)");
-    if (xb.buffers < 2) {
+    else if (xb.buffers < 2) {
         /* One buffer: each frame is drawn where it is seen, and flickers. */
         xb.any_device = 1;
         Con_SafePrintf("XGL: -xglanydevice: one window buffer; frames are drawn in view\n");
@@ -1535,7 +1662,7 @@ void XGLB_Init(Display *display, Window window, int width, int height)
         XGL_3D_CTX_SURF_FRONT_LIGHT_COMPONENT, XGL_LIGHT_ENABLE_COMP_AMBIENT | XGL_LIGHT_ENABLE_COMP_DIFFUSE,
         XGL_3D_CTX_HLHSR_MODE, XGL_HLHSR_Z_BUFFER,
         XGL_3D_CTX_Z_BUFFER_COMP_METHOD, XGL_Z_COMP_LESS_THAN_OR_EQUAL,
-        XGL_3D_CTX_LIGHT_NUM, (Xgl_usgn32)6, 0);
+        XGL_3D_CTX_LIGHT_NUM, (Xgl_usgn32)(XGL_BASE_POINT_LIGHTS + 2), 0);
     native_check();
     if (!xb.scene) Sys_Error("XGL 3D context creation failed");
     xgl_object_get(xb.scene, XGL_CTX_LOCAL_MODEL_TRANS, &xb.model);
@@ -1547,19 +1674,12 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     identity_transform(xb.model); identity_transform(xb.view);
     xgl_object_get(xb.raster, XGL_DEV_MAXIMUM_COORDINATES, &maximum);
     native_check();
-    xb.maximum_z = maximum.z;
     memset(&clear, 0, sizeof(clear)); clear.z_buffer.z_value = (float)maximum.z;
     xgl_object_set(xb.scene, XGL_3D_CTX_HLHSR_DATA, &clear, 0);
-    xgl_object_get(xb.scene, XGL_3D_CTX_LIGHTS, xb.lights);
-    native_check();
-    for (i = 0; i < 6; ++i) if (!xb.lights[i]) Sys_Error("XGL did not create all requested lights");
-    xgl_object_set(xb.lights[0], XGL_LIGHT_TYPE, XGL_LIGHT_AMBIENT, 0);
-    /* The fill light travels down and away from +x+y+z; XGL_ALIAS_FILL_AXIS
-     * is the vector toward it, which CPU model shading uses instead. */
-    color.rgb.r = color.rgb.g = color.rgb.b = XGL_ALIAS_FILL;
-    direction.x = direction.y = direction.z = -XGL_ALIAS_FILL_AXIS;
-    xgl_object_set(xb.lights[5], XGL_LIGHT_TYPE, XGL_LIGHT_DIRECTIONAL,
-                   XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &direction, 0);
+    if (!fetch_lights(XGL_BASE_POINT_LIGHTS)) {
+        native_check();
+        Sys_Error("XGL did not create all requested lights");
+    }
     up.x = 0; up.y = 1;
     color.rgb.r = color.rgb.g = color.rgb.b = 1;
     xb.ui = xgl_object_create(xb.system, XGL_2D_CTX, NULL,

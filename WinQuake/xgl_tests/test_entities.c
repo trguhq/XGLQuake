@@ -19,6 +19,7 @@ int cl_numvisedicts;
 viddef_t vid;
 entity_t *currententity;
 vec3_t r_origin, vpn, vright, vup;
+int r_framecount;
 int c_alias_polys;
 cvar_t r_fullbright, r_drawentities, r_drawviewmodel, chase_active, r_dynamic;
 dlight_t cl_dlights[MAX_DLIGHTS];
@@ -119,6 +120,13 @@ void XGL_SMPWait(void)
     pending_jobs = 0;
 }
 
+void XGL_PreparePaletteColor(int index, float rgb[3])
+{
+    int i;
+    for (i = 0; i < 3; ++i)
+        rgb[i] = test_gamma ? gamma_output[xgl_palette[(index & 255) * 3 + i]] :
+                              xgl_palette[(index & 255) * 3 + i] * (1.0f / 255.0f);
+}
 void XGL_CopyGammaOutput(float out[256])
 {
     assert(!worker_running);
@@ -673,6 +681,7 @@ static void test_sprite_groups_coverage_axes(void)
         sprite.type = type;
         captured_count = draw_calls = 0;
         XGL_DrawSprite(&entity);
+        capture_reserved();
         assert(captured_count == 24 && native_lit == 0 && material_seen == 21);
         assert(draw_calls == 1);
         for (i = 0; i < captured_count; ++i) {
@@ -680,19 +689,38 @@ static void test_sprite_groups_coverage_axes(void)
             assert(fabs(captured[i].position[1]) <= 4 && fabs(captured[i].position[2]) <= 4);
         }
     }
-    coverage_mode = 1; captured_count = 0;
+    /* The frame's colors were worked out once, 8 triangles of four samples
+     * each, and kept: the other two draws sampled nothing. */
+    assert(sample_calls == 32);
+    /* Each corner has the color of the texel under it and its own place:
+     * two triangles a cell, the cells row by row. */
+    for (i = 0; i < captured_count; ++i) {
+        static const int corner[2][3][2] = {{{0, 0}, {1, 0}, {1, 1}}, {{0, 0}, {1, 1}, {0, 1}}};
+        int cx = (i / 6) % 2 + corner[i / 3 % 2][i % 3][0], cy = i / 12 + corner[i / 3 % 2][i % 3][1];
+        int tx = (int)((.5f + cx * .5f * 7) / 8 * 16), ty = (int)((.5f + cy * .5f * 7) / 8 * 16);
+        assert(captured[i].color[0] == xgl_palette[material_pixels[ty * 16 + tx] * 3] * (1.0f / 255.0f));
+        assert(captured[i].color[1] == xgl_palette[material_pixels[ty * 16 + tx] * 3 + 1] * (1.0f / 255.0f));
+        /* The last type drawn faces the view: right and up are the view's. */
+        assert(fabs(captured[i].position[1] - (-4 + 4 * cx) * vright[1]) < .0001);
+        assert(fabs(captured[i].position[2] - (4 - 4 * cy)) < .0001);
+    }
+    /* Until the image changes. */
+    coverage_mode = 1; captured_count = 0; ++material_revision;
     XGL_DrawSprite(&entity);
-    assert(captured_count == 0);
-    coverage_mode = 2; captured_count = 0;
+    capture_reserved();
+    assert(captured_count == 0 && sample_calls == 40);
+    coverage_mode = 2; captured_count = 0; ++material_revision;
     XGL_DrawSprite(&entity);
+    capture_reserved();
     assert(captured_count == 12);
     for (cells = 8; cells <= 16; cells += 8) {
         xgl_sprite_cells.value = (float)cells;
         triangles = cells * cells * 2;
         for (coverage = 0; coverage <= 2; ++coverage) {
-            coverage_mode = coverage;
+            coverage_mode = coverage; ++material_revision;
             captured_count = draw_calls = sample_calls = 0;
             XGL_DrawSprite(&entity);
+            capture_reserved();
             if (coverage == 1) {
                 assert(!captured_count && !draw_calls);
                 assert(sample_calls == triangles);
@@ -704,6 +732,26 @@ static void test_sprite_groups_coverage_axes(void)
             }
         }
     }
+    /* More frames in turn than there are places: the one longest unused
+     * gives way, and a frame still held is not sampled again. */
+    coverage_mode = 0; xgl_sprite_cells.value = 2;
+    for (i = 0; i < 40; ++i) {
+        ++r_framecount;
+        frames[1].gl_texturenum = 100 + i;
+        sample_calls = captured_count = 0;
+        XGL_DrawSprite(&entity);
+        capture_reserved();
+        assert(sample_calls == 32 && captured_count == 24);
+    }
+    frames[1].gl_texturenum = 139; sample_calls = 0;
+    XGL_DrawSprite(&entity);
+    capture_reserved();
+    assert(!sample_calls);
+    frames[1].gl_texturenum = 100;
+    XGL_DrawSprite(&entity);
+    capture_reserved();
+    assert(sample_calls == 32);
+    XGL_EntitiesShutdown();
 }
 
 static void test_view_weapon_scope(void)

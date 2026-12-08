@@ -27,7 +27,8 @@ settings, might higher detail than the default `medium`.
 
 ### Build
 
-Tested on Solaris 2.6 and 2.7. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
+Tested on Solaris 2.6 and 2.7. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the Sun XGL SDK ([packages installed from CD](docs/build.md#solaris-packages) in Solaris 2.6 or 7),
+and OpenWindows development files.
 From the repository root:
 
 ```sh
@@ -83,7 +84,7 @@ setting of the tier chosen. See [quality settings](docs/render.md).
 | `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
 | `medium` | `zx` | The settings for a ZX and for any board not in the table above. The intended settings for a Sun ZX and SM61 processor. |
 | `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`). |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`), and a scene can have eight dynamic lights where the other tiers have four (`xgl_maxlights 8`). |
 
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
@@ -96,7 +97,7 @@ A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
 will not, and what each needs is listed under
 [other Sun graphics hardware](docs/hardware.md#other-sun-graphics-hardware):
-in short the ZX, SX and Creator3D work, the Elite3D should, and the
+in short the ZX, SX, Creator3D and Elite3D work, and the
 CG12 and GT (Graphics Tower) are unknown.
 
 Options take effect in the order given, and the last word wins. A setting
@@ -110,14 +111,9 @@ setting before it is replaced by the tier's value:
 is `high` with a detail allowance of 4096. The same works in the console:
 `xgl_quality low`, and `xgl_quality` alone names the tiers.
 
-Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
-`xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
-command line are applied after `config.cfg` and override it, `+xgl_quality`
-included; a saved setting that is in use and is not the default is named in
-one `XGL: saved settings in use` line at startup. The tier chosen
-from the board replaces those four as well, so a run without `+xgl_quality`
-is not left with pieces of the tier of the run before; one of them given
-by name on the command line is kept.
+No tier setting is saved in `config.cfg`: each run takes its tier from the
+board or from `+xgl_quality`. A setting to keep from run to run goes on the
+command line or in `id1/autoexec.cfg`.
 
 ### Translucent water
 
@@ -170,7 +166,7 @@ Most useful first. Everything else is in the
 | `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
 | `+xgl_detailcache 16` | Set the memory for wall meshes, in MiB, 8 to 64. The default is 8; `high` sets 12 and `ultra` 16. When it is full, detailed walls not drawn lately are dropped and built again when next seen, so more helps where the detail allowance is large. Given after `+xgl_quality`, it replaces the tier's figure. |
 | `+xgl_shapeface 1024` | Set the most triangles one wall face cut along texture shapes may have, 256 to 1024. The default is 256; `high` sets 512 and `ultra` 1024. A face that would need more is cut more coarsely. Given after `+xgl_quality`, it replaces the tier's figure. |
-| `+xgl_shapefigures 1` | Look wall textures over for closed figures (discs, stars, runes, signs) and cut walls along their outlines. It is on at `high` and `ultra` and off by default: maps take longer to load with it, and that has not been timed on a SPARCstation 10 yet. `+xgl_shapefigures 0` turns it off at any tier. Given after `+xgl_quality`, it replaces the tier's setting. |
+| `+xgl_shapefigures 0` | Do not look wall textures over for closed figures (discs, stars, runes, signs) to cut walls along their outlines. The look is on at `medium` and above, and so by default, and off at `low` and `ultralow`: maps take longer to load with it, by an estimated few seconds for a map of new textures on a SPARCstation 10, not yet timed there. `+xgl_shapefigures 1` turns it on at any tier. Given after `+xgl_quality`, it replaces the tier's setting. |
 | `+r_wateralpha 0.4` | Make water translucent; 1 is opaque. `ultra` sets 0.4 and every other tier 1; it may only work well on the higher-end boards. Given after `+xgl_quality`, it replaces the tier's value. See [translucent water](#translucent-water). |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
@@ -178,6 +174,7 @@ Most useful first. Everything else is in the
 | `+xgl_flatwall 0` | Sample the texture at each vertex of a wall that is not cut along shapes. By default such a wall is drawn in the one mean color of its texture, still lit across its triangles. |
 | `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
 | `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
+| `-xglnowait` | For timing only: draw each frame straight into the window and make no buffer switch, so that `timedemo` is not held to the display's retrace. The picture flickers. From 0.1.51; on the Ultra 60's Elite3D it lifts `demo3` at `medium` from the display's 66 a second to 128.7 FPS at 320x240. See [timing without the retrace](docs/render.md#timing-without-the-retrace). |
 
 More detail draws more triangles and costs frame rate. The detail allowance
 is not a cap on all drawn triangles; see
@@ -189,6 +186,15 @@ Measure FPS without profiling:
 
 ```sh
 ./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
+```
+
+The buffer switch that ends each frame waits for the display's retrace, so
+that figure is held to the display's rate and moves in steps. To measure the
+drawing alone, as `vid_vsync 0` would elsewhere, add `-xglnowait`: each frame
+is drawn in view, flickering, and nothing waits.
+
+```sh
+./xglquake -winsize 640 480 -xglnowait +xgl_profile 0 +timedemo demo1 > xglquake-nowait.txt 2>&1
 ```
 
 Then collect a detailed profile with the same resolution and detail settings:
@@ -216,22 +222,30 @@ SPARCstation 10.
 
 Approximate XGLQuake 0.1.8 - 0.1.32 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
-current performance on the latest build and is for rough comparison only. There have been modest improvements
-to performance in some circumstances since then.
+current performance on the latest build and is for rough comparison only.
 
-| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 |
-| --- | --- | --- | --- | ---: | ---: | ---: |
-| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | |
-| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | |
-| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | |
-| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | |
-| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | |
-| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | |
-| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
-| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
+| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 | 1024x768 |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | | |
+| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | | |
+| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | | |
+| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | | |
+| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | | |
+| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | | |
+| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6, `-xglnowait` | 128.3 | 98.8 | 83.7 | 66.4 |
 
-- The Ultra 60's figures barely change with the window's size and seem to be
-  limited by something, perhaps the display's refresh rate.
+- The Ultra 60's figures in the row without `-xglnowait` barely change with
+  the window's size. The buffer switch waits for the display's retrace,
+  which `xglbench` measured on that machine at 66.1 a second, so no frame
+  rate on that display can be higher; see
+  [Elite3D m6](docs/hardware.md#elite3d-m6).
+- The last row is the same machine with `-xglnowait`, which makes no buffer
+  switch and so does not wait: the frame rate is then what the drawing
+  takes, and falls with the window's size as it should. The picture flickers in
+  this mode; see
+  [timing without the retrace](docs/render.md#timing-without-the-retrace).
 - The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
   0.1.29 gave 23.1 to 24.0. What the second processor does is under
   [SMP](#smp).

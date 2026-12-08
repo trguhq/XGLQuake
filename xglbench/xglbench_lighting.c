@@ -165,7 +165,8 @@ static void baked_samples(const xb_point *point, float *samples)
 void xb_lighting_state(const xb_case *test, unsigned long sequence,
                        xb_light_state *state)
 {
-    double phase, angle, x, y, length;
+    double phase, angle, x, y, length, spacing;
+    float strength;
     int i;
     if (!state) return;
     memset(state, 0, sizeof(*state));
@@ -185,15 +186,20 @@ void xb_lighting_state(const xb_case *test, unsigned long sequence,
     state->direction.x = (float)(x / length);
     state->direction.y = (float)(y / length);
     state->direction.z = (float)(-1.0 / length);
+    /* Up to four lights stand a quarter turn apart at full strength, as
+     * they always have. More are spread evenly round the circle and dimmed
+     * to four lights' worth together, so the picture does not saturate. */
+    spacing = state->count > 4 ? 6.2831853071795862 / state->count : 1.5707963267948966;
+    strength = state->count > 4 ? 4.0f / (float)state->count : 1.0f;
     for (i = 0; i < state->count; ++i) {
-        angle = phase + i * 1.5707963267948966;
+        angle = phase + i * spacing;
         state->position[i].x = (float)(0.65 * cos(angle));
         state->position[i].y = (float)(0.60 * sin(angle));
         state->position[i].z = (float)(1.10 + 0.10 * sin(angle * 2.0));
         state->radius[i] = 1.10f;
-        state->color[i].r = 0.65f;
-        state->color[i].g = 0.58f;
-        state->color[i].b = 0.50f;
+        state->color[i].r = 0.65f * strength;
+        state->color[i].g = 0.58f * strength;
+        state->color[i].b = 0.50f * strength;
     }
 }
 

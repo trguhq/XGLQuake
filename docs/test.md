@@ -202,6 +202,27 @@ with a native build and game run on the target Sun, including map startup,
 gameplay, audio, fonts, lighting, and transparency. No game assets are bundled
 with the host checks, and host test results do not establish hardware FPS.
 
+## Time a demo without the wait for retrace
+
+Since XGLQuake 0.1.51 `-xglnowait` draws each frame in view and makes no
+buffer switch, so that nothing waits for the display's retrace; see
+[timing without the retrace](render.md#timing-without-the-retrace). The
+picture flickers: it is for timing only. On the Ultra 60 with the Elite3D m6
+it gave `timedemo demo3` at `medium` 128.7 FPS at 320x240, 100.8 at 640x480,
+86.3 at 800x600 and 69.0 at 1024x768; it has not been run on the Sun ZX.
+Run each once and compare the frame rates; keep the
+runs to one demo each.
+
+```sh
+./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > demo1-switch.log 2>&1
+./xglquake -winsize 640 480 -xglnowait +xgl_profile 0 +timedemo demo1 > demo1-nowait.log 2>&1
+```
+
+The second should be the faster, and on the Elite3D may pass the display's
+rate. The startup lines of its log say `XGL: -xglnowait: frames are drawn in
+view and flicker`. If the two come out the same, the frame clear waits for
+the retrace too on that board, and the option gains nothing there.
+
 ## Compare the buffer switch on and off its own thread
 
 Since XGLQuake 0.1.26 a thread of its own makes the buffer switch that ends
@@ -358,6 +379,14 @@ What these do not show:
 For a frame rate without the cost of the profile, give `+xgl_profile 0`
 instead and run it three times.
 
+From 0.1.45 `ultra` has eight dynamic lights where it had four. To compare
+the two, three runs of each:
+
+```sh
+./xglquake -winsize 800 600 +xgl_quality ultra +xgl_maxlights 4 +xgl_profile 0 +timedemo demo3 > demo3-lights4.log 2>&1
+./xglquake -winsize 800 600 +xgl_quality ultra +xgl_profile 0 +timedemo demo3 > demo3-lights8.log 2>&1
+```
+
 ### Measured on the Ultra 60: XGLQuake 0.1.32 and 0.1.35
 
 Runs of 8 December 2026 on an Ultra 60 with two 450 MHz UltraSPARC-II and an
@@ -397,6 +426,7 @@ What these do not show:
 - The Creator3D, which takes the same status bar change, has not been run
   with it.
 - At `medium` this machine gave 64.8, 62.1 and 59.5 FPS in `demo1` at
-  320x240, 640x480 and 800x600 before these changes, figures that seem
-  limited by something other than the renderer; `medium` has not been run
+  320x240, 640x480 and 800x600 before these changes, figures held by the
+  66.1 buffer switches a second that xglbench later measured on this
+  display ([Elite3D m6](hardware.md#elite3d-m6)); `medium` has not been run
   again with 0.1.35.

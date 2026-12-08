@@ -479,11 +479,56 @@ static void vertex_texture_lighting(void)
     }
 }
 
+static int near(double actual, double expected)
+{
+    return fabs(actual - expected) < 1e-5;
+}
+
+/* Up to four lights are as they always were. More stand evenly round the
+ * circle, no two in one place, and together give four lights' worth. */
+static void many_lights(void)
+{
+    xb_case test;
+    xb_light_state state, four;
+    double dx, dy, nearest, total;
+    int count, i, j;
+    test_case(&test, XB_LIGHT_LAMBERT, XB_SMOOTH);
+    test.xgl_lighting = 1; test.moving = 0; test.vertex_material = 1;
+    test.lights = 4;
+    xb_lighting_state(&test, 0, &four);
+    assert(four.count == 4 && near(four.color[3].r, 0.65));
+    assert(near(four.position[1].x, 0.0) && near(four.position[1].y, 0.60));
+    assert(near(four.position[2].x, -0.65) && near(four.position[2].y, 0.0));
+    for (count = 8; count <= XB_MAX_LIGHTS; count *= 2) {
+        test.lights = count;
+        xb_lighting_state(&test, 0, &state);
+        assert(state.count == count);
+        total = 0; nearest = 9;
+        for (i = 0; i < count; ++i) {
+            total += state.color[i].r;
+            assert(near(state.color[i].g, 0.58 * 4 / count));
+            assert(state.position[i].z > 0.99f && state.position[i].z < 1.21f);
+            for (j = 0; j < i; ++j) {
+                dx = state.position[i].x - state.position[j].x;
+                dy = state.position[i].y - state.position[j].y;
+                if (sqrt(dx * dx + dy * dy) < nearest) nearest = sqrt(dx * dx + dy * dy);
+            }
+        }
+        assert(near(total, 4 * 0.65));
+        assert(nearest > 0.6 * 6.2831853 / count * 0.9);
+        /* A quarter of the way round is where the second of four stands. */
+        assert(near(state.position[count / 4].x, four.position[1].x) &&
+               near(state.position[count / 4].y, four.position[1].y));
+    }
+    assert(XB_MAX_LIGHTS == 16);
+}
+
 int main(void)
 {
+    many_lights();
     equations(); geometry_and_materials(); smoothing_and_native_materials();
     lightstyles(); simulation_cadence(); animation_cycles(); quake_falloff();
     invalid_inputs(); vertex_texture_lighting();
-    puts("lighting tests: equations, materials, 15/60 FPS style cadence/cache, overflow, complete animation phases, finite falloff and cleanup passed");
+    puts("lighting tests: more than four lights, equations, materials, 15/60 FPS style cadence/cache, overflow, complete animation phases, finite falloff and cleanup passed");
     return 0;
 }

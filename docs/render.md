@@ -45,13 +45,19 @@ What each tier sets:
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
-| `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
+| `xgl_shapefigures` | 0 | 0 | 1 | 1 | 1 |
 | `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
+| `xgl_maxlights` | 4 | 4 | 4 | 4 | 8 |
 
-The last row is Quake's own setting: only `ultra` has
+`r_wateralpha` is Quake's own setting: only `ultra` has
 [translucent water](#translucent-water), since 0.1.42. It may only work
 well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
 frame rate of `demo2`.
+
+From 0.1.45 `ultra` also has eight dynamic lights where the other tiers
+have four. [xglbench on the Elite3D m6](hardware.md#elite3d-m6) found the
+board to take sixteen, each at a quarter of what one costs on the ZX. What
+eight cost in the game has not been timed yet.
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
@@ -87,7 +93,7 @@ fared.
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
-| `xgl_shapefigures` | 0 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `high` until that is measured on the SPARCstation 10. |
+| `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -96,10 +102,10 @@ fared.
 | `xgl_alias_strips` | 4 | Fewest triangles a run of a model's triangles must have to be sent as a triangle strip; 0 sends every triangle separately. |
 | `xgl_alias_fit` | 1 | Give the corners of a model's triangles the colors that fit its skin best, worked out when a map loads; 0 gives each the texel it lands on. A change takes full effect at the next map load. See [model colors](#model-colors). |
 | `xgl_entity_triangles` | 512 | Additional alias subdivision triangles per frame, for every model but the weapon in hand, the nearest models first; original model triangles remain. |
-| `xgl_sprite_cells` | 8 | Sample grid per sprite dimension, clamped to 2–16. |
+| `xgl_sprite_cells` | 8 | Sample grid per sprite dimension, clamped to 2–16. From 0.1.50 a frame's colors are sampled once and kept (32 frames at most), not in every frame it is drawn. |
 | `xgl_playercolors` | 1 | Apply original player shirt/pants palette translations to sampled skins. |
 | `xgl_ambient` | 1 | Ambient contribution, clamped to 0–1; below 1 keeps the world illuminated. |
-| `xgl_maxlights` | 4 | Maximum native point lights, clamped to 0–4. |
+| `xgl_maxlights` | 4, 8 at `ultra` | The most dynamic lights in a scene, as XGL point lights: 0 to 8. Set by the quality tier and not saved in `config.cfg`. Until 0.1.44 the most was 4. |
 | `xgl_lightfalloff` | 2 | How fast a dynamic light fades with distance, clamped to 1–64; 1 is the slowest and brightest. |
 | `xgl_lightrange` | 4 | Distance, in light radii, beyond which geometry is not illuminated by a dynamic light; 0 removes the limit. |
 | `xgl_alias_shade` | 1 | Shade models on the CPU and submit them unlit; 0 uses native illumination. |
@@ -120,8 +126,7 @@ again as when the map loaded: which of them have shapes, and how they are
 divided, was settled the other way.
 
 Settings in configuration files or command-line options override these
-defaults. In particular, `xgl_entity_triangles` is saved in `config.cfg`, so
-an older saved value remains in effect until changed.
+defaults.
 
 The original `r_dynamic`, `r_fullbright`, `r_novis`, `r_drawentities`,
 `r_drawviewmodel`, `viewsize`, `fov`, `gamma` and `r_speeds` controls are also
@@ -136,7 +141,13 @@ multiply the vertex color, still show on them. This intentionally
 approximates Quake's additive dynamic lighting.
 
 Dynamic lights are XGL point lights: the `xgl_maxlights` lights nearest the
-viewer, at most four. XGL attenuates a light by 1/(C1 + C2·d) and offers
+viewer, four at every tier but `ultra`, which has eight, the most there can
+be. XGL is given six lights at startup: the ambient one, four point lights
+and the models' fill light. The first scene that needs more than four point
+lights has XGL make room for eight, by the calls xglbench makes between its
+lighting cases, and that room is kept. A board that refuses is left with
+its four, with a line in the console that begins `XGL: no more than 4 point
+lights`. XGL attenuates a light by 1/(C1 + C2·d) and offers
 nothing steeper, so a light's strength at distance d is
 1/(1 + `xgl_lightfalloff`·d/radius). With the default of 2 that is two thirds
 at a quarter of the light's radius, a third at its radius and a ninth at four
@@ -194,7 +205,10 @@ value, and it can be typed in the console. It is not saved in
 `config.cfg`. It may only work well on the higher-end boards, which is why
 only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
 `demo2` at 800x600 and 12% at 1024x768
-([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)). The
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)).
+By xglbench blending itself costs nothing there
+([Elite3D m6](hardware.md#elite3d-m6)), so that is the cost of the further
+drawing behind the water. The
 Creator3D and Elite3D report blending in hardware
 (`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
 one board it has been seen working on; for the ZX and SX the line has not
@@ -564,7 +578,11 @@ are made depends on a step of detail that follows the distance:
   so that they do not wait behind the walls of a room just entered, and
   drawn from one of their own, a quarter of `xgl_detailtris`, so that they
   are not left plain when the walls have spent theirs. Neither takes
-  anything from the walls. Doors and platforms are walls.
+  anything from the walls. Doors and platforms are walls. Every box of one
+  model has the same meshes, so all of them in view are cut as the nearest
+  asks: until 0.1.47 each asked for the cut of its own distance, and with
+  one near and one far the mesh was built over every few frames and the
+  near box flickered, as the shell boxes did where `demo3` begins.
 
 An animated texture keeps one division for all its frames, that of the
 frame with the most pieces, and each piece takes the color it has in the
@@ -668,7 +686,7 @@ third more vertices in each frame. Twice the pieces to a repeat adds under
 quarter of a level by it. None of this has been timed on the machine.
 
 **Closed figures.** Straight cuts can only box in a star, a disc or an
-arrow. With `xgl_shapefigures` on, as it is at `high` and `ultra`, each texture
+arrow. With `xgl_shapefigures` on, as it is at `medium` and above, each texture
 is also looked over for such figures, the way contours are commonly found
 in pictures (`xgl_figures.c`): its colors are gathered into five or six
 classes, touching texels of one class are a region, and a region that
@@ -707,15 +725,25 @@ of a map takes 24% (`e1m1`) to 231% (`e1m7`) longer with it on, 11 to 23
 milliseconds more a map, and 64% longer over all 314 textures at `medium`
 (60% at `ultra`): two thirds of that is the look itself, which every
 texture gets, and the rest is dividing the textures that have figures a
-second time. It has not been timed on the machine; by the one timing there
+second time. (Until 0.1.49 a texture whose figures were then turned down
+was divided a third time to get back what the first had made; that
+division is now put by and taken up again. The same version rounds in
+integers where the examination called the mathematics library for every
+row of every line it tried. Every division of the 314 textures is
+unchanged by both; on the build host neither is worth 1%, and what the
+rounding saves on the machine, whose library call is far dearer, has not
+been timed.) It has not been timed on the machine; by the one timing there
 is of the examination there, it would be some seconds more for a map whose
 textures are all new, and about four tenths less than that with a second
 processor.
 `xgl_shapefigures 0` takes all of it off again, and the engine reports the
-time at each map load either way. Because of that cost it was on at
-`medium` in 0.1.39 only: since 0.1.40 it is off there, and so by default,
-until it has been timed on the SPARCstation 10; `+xgl_shapefigures 1`
-turns it on at any tier.
+time at each map load either way. It was on at `medium` in 0.1.39 and off
+there from 0.1.40 to 0.1.45, waiting to be timed on the SPARCstation 10.
+From 0.1.46 it is on at `medium` and above, and so by default, and off at
+`low` and `ultralow`: by the estimate above it costs a map of new textures
+a few seconds on that machine and a frame nothing that shows. It still has
+not been timed there. `+xgl_shapefigures 0` turns it off at any tier and
+`+xgl_shapefigures 1` on.
 
 ### Frame order
 
@@ -933,13 +961,13 @@ is first drawn, and reported in one `XGL SMP:` line: a value saved in
 `config.cfg` that the command line overrides is neither acted on nor
 reported.
 
-Quake saves nine of the renderer's settings in `config.cfg`: `xgl_smp`,
-`xgl_alias_subdivide`, `xgl_entity_triangles`, `xgl_sprite_cells`,
-`xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and
-`xgl_swapthread`. The
-command line is applied after that file and overrides it, as does
-`+xgl_quality`, or the tier chosen from the board without it, for the
-settings a tier sets. Any of the nine that is not
+Quake saves four of the renderer's settings in `config.cfg`: `xgl_smp`,
+`xgl_playercolors`, `xgl_ambient` and `xgl_swapthread`.
+None of them is set by a quality tier; until 0.1.43 four tier settings
+were saved as well, and until 0.1.44 `xgl_maxlights`, which `ultra` now
+sets. A `config.cfg` written by an earlier version still has its line for
+one more run, and that run has the number of lights saved there. The
+command line is applied after that file and overrides it. Any of the four that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.
@@ -1117,6 +1145,33 @@ half a millisecond. None of this has been timed on the machine.
 Measure the benefit on the target with the
 [Sun ZX timedemo comparison](test.md#compare-single-cpu-and-smp-rendering-on-the-sun-zx).
 
+### Timing without the retrace
+
+On the Sun ZX and the Elite3D the buffer switch does not return before the
+display's next retrace, so a frame lasts a whole number of retrace periods
+and `timedemo` cannot report more than the display's rate: 66.1 frames a
+second on the Elite3D that was measured. Other ports have a setting for
+this (`vid_vsync 0`, a swap interval of 0). Here the wait is in the switch
+itself, so the way round it is to make no switch: started with
+`-xglnowait`, XGLQuake asks XGL for one window buffer where it asks for two,
+draws each frame in the buffer on display, and ends the frame when the
+device has completed the drawing, which it waited for before the switch in
+any case. The next frame's clear follows at once.
+
+- It is for timing. Every frame is seen being cleared and drawn, and the
+  picture flickers.
+- The work of a frame is what it is with two buffers: the same clears, the
+  same drawing, the same waits for completion, the status bar kept from
+  frame to frame where it would be. Only the switch and its wait are left
+  out, and the switch thread has nothing to do.
+- It is an option given at startup and not a setting: the buffers are
+  asked for when the window is made.
+- From 0.1.51. On the Ultra 60 with the Elite3D m6 it does what it is for:
+  `timedemo demo3` at `medium` gave 128.7 FPS at 320x240, 100.8 at 640x480,
+  86.3 at 800x600 and 69.0 at 1024x768, where the display allows 66.1 with
+  the switch. So the frame clear of a one-buffer window waits for nothing
+  on that board. It has not been run on the Sun ZX.
+
 ### Sky and water
 
 Sky and water faces are cut on regular grids aligned to the world axes, so
@@ -1175,7 +1230,13 @@ With the shareware pictures a digit takes 8 to 35 rectangles, and at the
 default of 16 a face, a weapon or an ammunition box 16 each, as does either
 bar: recognisable, not detailed. A full bar comes to some 400 to 500
 rectangles, sent in the polygon calls the bar already made, where it had
-about 40 and a dozen pieces of text. Their cost has not been timed on the
+about 40 and a dozen pieces of text. From 0.1.50 the rectangles of a
+picture go to the backend in one call, which sets up once for them all and
+reads each color straight from the gamma table: until then each rectangle
+was a call of its own that clamped, rounded and looked up its color and
+did two divisions for a window scale that is always 1, an estimated 1.5 to
+2.5 milliseconds a bar on the SPARCstation 10. What reaches XGL is the
+same, call for call. Their cost has not been timed on the
 Sun ZX. In a small window the bar is drawn only when it changes; in a large
 one it is drawn every frame, and a lower setting then saves time. 0 draws
 the earlier stand-ins, which the menus and the larger pictures still use:
@@ -1201,9 +1262,11 @@ That is the ZX, whose clear of a whole window is a fast path of the board's.
 On the Elite3D the bar kept at 800x600 was the faster (`xgl_keepbar 1`
 against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
 the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
-`Sun:FFB` (Creator3D). The Creator3D is taken to be like the Elite3D and has
-not been measured: if it proves slower there, `+xgl_keepbar 0` is as
-before.
+`Sun:FFB` (Creator3D). xglbench has since found every clear on the Elite3D
+m6 to take about 0.1 ms at 1024x768, the shortened one included
+([Elite3D m6](hardware.md#elite3d-m6)). The Creator3D is taken to be like
+the Elite3D and has not been measured: if it proves slower there,
+`+xgl_keepbar 0` is as before.
 
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line
@@ -1236,7 +1299,12 @@ views submit no 3D geometry; simulation continues normally.
 The [README](../README.md#memory-limits) has the summary and an approximate
 total.
 
-The existing Solaris main allocates a 16 MiB engine heap. World geometry
+The existing Solaris main allocates a 16 MiB engine heap. From 0.1.48 a
+map's wall textures and a model's skins are no longer kept in it: the
+renderer's own copy, in the material pixels below, is the only one, and the
+sky is read from there. The copies were never read; they took 1.33 times a
+map's texture pixels and each cached model's skins, an estimated 1 to 2 MiB
+a map. World geometry
 cache storage is capped at another 8 MiB (12 at `high` and 16 at `ultra`:
 `xgl_detailcache`, up to 64), CPU material pixels and optional
 filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias
@@ -1254,7 +1322,7 @@ texels square and about 4 MiB for the largest examined, 256 square; with a
 worker two are examined at a time.
 Looking textures over for [closed figures](#texture-shapes) has 1.6 MiB of
 fixed scratch space for each of the two examinations, 3.2 MiB in all, none
-of it touched while `xgl_shapefigures` is 0.
+of it touched while `xgl_shapefigures` is 0, as at `low` and `ultralow`.
 Native contexts, window buffers, program data and
 library allocations are additional. These limits are not a measurement of
 total process memory.

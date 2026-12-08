@@ -54,12 +54,6 @@ void XGL_TextureMarkMap (int id);
 void XGL_TextureClearMap (void);
 void XGL_TextureSweepMap (void);
 
-void XGL_TextureInit (void)
-{
-    /* Static storage starts empty. Repeated renderer setup must not invalidate
-     * material IDs retained by the engine alias cache. Shutdown owns freeing. */
-}
-
 void XGL_TextureShutdown (void)
 {
     int i;

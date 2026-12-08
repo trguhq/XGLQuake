@@ -1,7 +1,7 @@
 ## Build details
 
 The native target requires 32-bit SPARC Solaris. Development and hardware
-testing use Solaris 2.6 and the [tgcware](https://jupiterrise.com/tgcware/)
+testing use Solaris 2.6 and Solaris 7 and the [tgcware](https://jupiterrise.com/tgcware/)
 GNU utilities. The current target is the single-SM61 SPARCstation 10
 described in the [README](../README.md). Since 3 December 2026 the test
 machine has a second SM61 fitted, for the two-processor measurements in
@@ -87,10 +87,12 @@ make -f Makefile.XGL XGL_FIXED_HEADERS=1
 It copies XGL's headers into `WinQuake/build/xgl/include/xgl`, removing any
 backslash followed only by spaces at the end of a line, searches the copy before
 `/usr/openwin/include`, and defines `SUNXGL_WARNING_DISABLE`. The system's
-headers are not changed, and `clean` removes the copy.
+headers are not changed, and `clean` removes the copy. `xglbench` takes the
+same option: `gmake XGL_FIXED_HEADERS=1` in its directory.
 
 ### Target platform
-The target uses the native compiler's 32-bit SPARC default. Use a compiler
+The target uses the native compiler's 32-bit SPARC default. `-msupersparc` is
+set and offers some improvement if used with an appropriate CPU. Use a compiler
 configured for that ABI; a 64-bit build is not supported by the original
 engine or the XGL renderer. The build enables `-ffast-math`, matching the
 original Solaris release recipe, and omits `-ansi`. `CC`, `CPPFLAGS`, `CFLAGS`,
