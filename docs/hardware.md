@@ -1,6 +1,6 @@
 # Hardware specifics
 
-## Boards data
+## Board data
 
 What XGL reported on each board XGLQuake has run on, from the startup
 lines that begin `XGL device:` and `XGL: 24-bit TrueColor visual`. In the
