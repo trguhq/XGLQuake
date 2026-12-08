@@ -223,6 +223,7 @@ and 1 presumably software. A dash is a value not yet recorded.
 | SX | SPARCstation 20, two 125 MHz HyperSPARC | – | `Sun:SX` | 2, 2, 2, –, – | – |
 | Creator3D | Ultra 1, 200 MHz UltraSPARC | – | – | – | – |
 | Creator3D Series 3 | – | – | `Sun:FFB` | 2, 2, 2, 1, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
+| Elite3D m6 | Ultra 60, two 450 MHz UltraSPARC-II | 7, – | `Sun:AFB` | – | – |
 
 ## Other Sun graphics hardware
 
