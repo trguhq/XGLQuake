@@ -87,6 +87,9 @@ typedef struct {
      * device's own viewport has been read, then 1 if it is the plain row
      * range a cut can be made in, or -1. */
     int keep_request, kept_rows, keep_streak, viewport_state;
+    /* Whether the board is one on which a status bar left in place pays
+     * at any size of window. */
+    int keeps_bar;
     Xgl_bounds_d3d full_viewport;
     int count, lit, zwrite, applied_lit, applied_zwrite;
     int errors, fatal, font_next, ui_glyph_count, ui_quad_count, ui_text_used;
@@ -766,6 +769,31 @@ void XGL_SetFrameKeep(int lines)
 int XGL_FrameKeepStreak(void)
 {
     return xb.keep_streak;
+}
+
+/* Whether leaving the status bar in place pays on a board at any size of
+ * window, by the name XGL gives it. On the ZX it does not: the whole window
+ * is cleared by a fast path of the board's, which a clear that stops above
+ * the bar misses, and that costs more than the bar in all but small
+ * windows. The Elite3D (Sun:AFB) was the faster for keeping the bar at
+ * 800x600. The Creator3D (Sun:FFB), the same design with less geometry
+ * hardware, is taken to be like it; that has not been measured. */
+static int device_keeps_bar(const char *name)
+{
+    return name && (!strncmp(name, "Sun:AFB", 7) || !strncmp(name, "Sun:FFB", 7));
+}
+
+int XGL_DeviceKeepsBar(void)
+{
+    return xb.keeps_bar;
+}
+
+/* The name XGL gave the device, as "Sun:LEO"; empty before the device is
+ * opened or if XGL gave none. */
+static char xgl_device_name[64];
+const char *XGL_DeviceName(void)
+{
+    return xgl_device_name;
 }
 
 /* Restrict the scene to the rows above the lowest `rows`, so that the clear
@@ -1451,6 +1479,9 @@ void XGLB_Init(Display *display, Window window, int width, int height)
     Con_SafePrintf("XGL device: %s; RGB=%d Z=%d shading=%d lighting=%d transparency=%d\n",
         inquiry->name ? inquiry->name : "unknown", inquiry->true_color, inquiry->hlhsr,
         inquiry->shading, inquiry->lighting, inquiry->transparency);
+    xb.keeps_bar = device_keeps_bar(inquiry->name);
+    xgl_device_name[0] = 0;
+    if (inquiry->name) strncat(xgl_device_name, inquiry->name, sizeof(xgl_device_name) - 1);
     if (!inquiry->dga_flag || inquiry->true_color != XGL_INQ_HARDWARE ||
         inquiry->hlhsr != XGL_INQ_HARDWARE || inquiry->shading != XGL_INQ_HARDWARE ||
         inquiry->maximum_buffer < 2) {

@@ -2,7 +2,7 @@
 
 XGLQuake is a port of WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
 10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics (released July 5, 1993).
-Due to lack of hardware accelerated texture mapping, on the ZX, XGLQuake approximates textures
+Because the ZX lacks hardware-accelerated texture mapping, XGLQuake approximates textures
 with sampled-color polygons and draws the HUD and menus with native XGL text and geometry.
 A similar approach can be seen at [testglobe.dev](https://testglobe.dev/web).
 
@@ -16,15 +16,18 @@ texture-sampled smooth-shaded triangles which yielded acceptable results on its
 own but clashed with the cut-shape style so it is disabled by default for walls. It
 is still used for models to imitate the appearance of their textures.
 
-The intent here is provide software demonstrating 3D hardware that has very little
+The intent here is to provide software demonstrating 3D hardware that has very little
 other software available. That it runs in a playable manner would be a bonus. It
-does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on the test system.
+does achieve approximately 17 FPS at 640x480 and 22 FPS at 320x240 on a Sun SPARCStation 10
+with 60MHz SM61 processor and ZX graphics. For comparison, a Sun Ultra 60 with 2x 450MHz
+UltraSPARC II and Elite3D-m6 graphics gets about 40 FPS at 800x600 with `ultra` graphics
+settings, might higher detail than the default `medium`.
 
 ## Quick start
 
 ### Build
 
-Tested on Solaris 2.6. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
+Tested on Solaris 2.6 and 2.7. Install GNU make (tested on 3.8.2), GCC (tested on 4.3.6, for example from [tgcware](https://jupiterrise.com/tgcware/sunos5.6_sparc/stable/)), the [Sun XGL SDK](https://archive.org/details/xgl-solaris2.6), and OpenWindows development files.
 From the repository root:
 
 ```sh
@@ -47,7 +50,7 @@ and `id1/pak1.pak`. Game data is not included.
 Run from that Quake directory:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +map e1m1
+./xglquake -winsize 320 240 +map e1m1
 ```
 
 Official Quake 1.00, 1.01, and 1.06 shareware PAK directories are recognized.
@@ -56,28 +59,46 @@ locations and shareware restrictions.
 
 ### config.cfg
 If you use the `+` command line options you may find them sticking in unexpected ways
-after being saved to `id1\config.cfg` which you may want to remove as it is recreated
+after being saved to `id1/config.cfg` which you may want to remove as it is recreated
 by quake.
 
 ### Quality
 
 `+xgl_quality` sets the renderer's detail settings together, as one of five
-rough tiers. Without it the renderer runs at **medium**. See [quality settings](docs/render.md).
+rough tiers. Without it the renderer picks the tier from the graphics board
+XGL reports, and says so in one line at startup
+(`XGL: quality ultra chosen for Sun:AFB; +xgl_quality overrides`):
+
+| XGL device | Board | Tier |
+| --- | --- | --- |
+| `Sun:SX` | SX | `low` |
+| `Sun:LEO` | ZX | `medium` |
+| `Sun:FFB` | Creator3D | `high` |
+| `Sun:AFB` | Elite3D | `ultra` |
+| anything else | | `medium` |
+
+`+xgl_quality` on the command line always wins, and a single setting on the
+command line (`+xgl_detailtris 4096`, `+r_wateralpha 1`) replaces that one
+setting of the tier chosen. See [quality settings](docs/render.md).
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_quality high
+./xglquake -winsize 640 480 +xgl_quality high
 ```
 
 | Tier | Also called | In short |
 | --- | --- | --- |
-| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Hypothetical settings for a Sun CG12. |
-| `low` | `sx` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
-| `medium` | `zx` | The default settings. The intended settings for a Sun ZX and SM61 processor. |
-| `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice. For a Creator3D. |
-| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance. For an Elite3D in theory, subject to tuning on real hardware. |
+| `ultralow` | `cg12`, `cg` | The coarsest walls the renderer makes, detail only close by, a twelfth of medium's detail allowance. Originally intended for CG12 but more realistically low settings for SX or GT. CG12 and CG6 would be too slow. |
+| `low` | `sx`, `gt` | Coarse walls near the viewer only, original model triangles, a sixth of medium's detail allowance. For a Sun SX or GT, or for the highest frame rate on a ZX. |
+| `medium` | `zx` | The settings for a ZX and for any board not in the table above. The intended settings for a Sun ZX and SM61 processor. |
+| `high` | `creator` | Finer wall meshes to twice the range, four times the detail allowance, models subdivided twice, 12 MiB of memory for wall meshes instead of 8. For a Creator3D. |
+| `ultra` | `elite` | The finest meshes the renderer makes, to four times the range, with ten times the detail allowance, and 16 MiB of memory for wall meshes. For an Elite3D. Water is translucent (`r_wateralpha 0.4`). |
 
 
 `+xgl_quality sx` is the same as `+xgl_quality low`, and so on.
+
+`ultra` also turns on [translucent water](#translucent-water)
+(`r_wateralpha 0.4`); at the other tiers water is opaque unless
+`+r_wateralpha` asks otherwise.
 
 A tier named after a board is a guess at settings for it, not a statement
 that the board works. Which boards are expected to run XGLQuake at all, which
@@ -116,9 +137,48 @@ Quake saves four of a tier's settings in `config.cfg`: `xgl_alias_subdivide`,
 `xgl_entity_triangles`, `xgl_sprite_cells` and `xgl_hudpieces`. Options on the
 command line are applied after `config.cfg` and override it, `+xgl_quality`
 included; a saved setting that is in use and is not the default is named in
-one `XGL: saved settings in use` line at startup. So after a
-run at another tier give `+xgl_quality` again, `medium` included, rather
-than leaving it out.
+one `XGL: saved settings in use` line at startup. The tier chosen
+from the board replaces those four as well, so a run without `+xgl_quality`
+is not left with pieces of the tier of the run before; one of them given
+by name on the command line is kept.
+
+### Translucent water
+
+`r_wateralpha` makes water translucent, so that what is under it shows.
+`ultra` sets it to 0.4, whether asked for or chosen for an Elite3D; at
+every other tier water is opaque until it is asked for:
+
+```sh
+./xglquake -winsize 640 480 +xgl_quality high +r_wateralpha 0.4
+```
+
+| Value | What it gives |
+| --- | --- |
+| `1` | Opaque water. The default, and what every tier but `ultra` sets. |
+| `0.7` | A strong tint: the water still looks like water and what is under it shows faintly. The value id's GLQuake notes give as an example. |
+| `0.4` | What is under the water shows clearly. What `ultra` sets, and the value this was tried with, on an Elite3D m6 in an Ultra 60, where it works. |
+| `0.3` | Very faint, "almost like fog" in id's words. |
+| `0` | Water is not drawn at all. |
+
+- Like the other tier settings it follows the order of the command line:
+  `+xgl_quality ultra +r_wateralpha 1` is `ultra` with opaque water, and
+  any `+xgl_quality` after a `+r_wateralpha` replaces it. It can also be
+  typed in the console, `r_wateralpha 0.4`. It is not saved in
+  `config.cfg`.
+- It may only work well on the higher-end boards, which is why only `ultra`
+  has it. The water is blended by the board, and while water is in view
+  more of the map is drawn to show what is behind it. On the Elite3D m6 it
+  cost 9% of the frame rate of `demo2` at 800x600 and 12% at 1024x768; see
+  [measured performance](#translucent-water-on-the-ultra-60-timedemo-demo2).
+  The Creator3D and Elite3D report blending in
+  hardware (`transparency=2` in the `XGL device:` line printed at startup),
+  and the Elite3D m6 is the one board it has been seen working on; for the
+  ZX and SX the line has not been recorded and it has not been tried.
+- Slime, lava and teleporters take the same opacity as water.
+- Unlike GLQuake it needs neither specially processed maps nor `r_novis 1`.
+  Monsters and items under water still do not show from above it.
+
+More under [translucent water](docs/render.md#translucent-water).
 
 ### Common options
 
@@ -128,9 +188,13 @@ Most useful first. Everything else is in the
 | Command-line option | Purpose |
 | --- | --- |
 | `-winsize 640 480` | Set the window size. Smaller is faster. |
-| `+_snd_mixahead 0.3` | Buffer 0.3 seconds of audio, which low frame rates need; see [audio](#solaris-audio-and-hardware-interfaces). |
+| `+_snd_mixahead 0.1` | Mix less sound ahead, for less sound delay on a fast machine. The default is 0.3 seconds, which low frame rates need, and the value is saved in `config.cfg`; see [audio](#solaris-audio-and-hardware-interfaces). |
 | `+xgl_quality low` | Set all the detail settings together; see [quality](#quality). |
 | `+xgl_detailtris 3072` | Set the allowance of detailed wall triangles a frame (3072 is the default). Larger shows more of the textures and costs frame rate. |
+| `+xgl_detailcache 16` | Set the memory for wall meshes, in MiB, 8 to 64. The default is 8; `high` sets 12 and `ultra` 16. When it is full, detailed walls not drawn lately are dropped and built again when next seen, so more helps where the detail allowance is large. Given after `+xgl_quality`, it replaces the tier's figure. |
+| `+xgl_shapeface 1024` | Set the most triangles one wall face cut along texture shapes may have, 256 to 1024. The default is 256; `high` sets 512 and `ultra` 1024. A face that would need more is cut more coarsely. Given after `+xgl_quality`, it replaces the tier's figure. |
+| `+xgl_shapefigures 1` | Look wall textures over for closed figures (discs, stars, runes, signs) and cut walls along their outlines. It is on at `high` and `ultra` and off by default: maps take longer to load with it, and that has not been timed on a SPARCstation 10 yet. `+xgl_shapefigures 0` turns it off at any tier. Given after `+xgl_quality`, it replaces the tier's setting. |
+| `+r_wateralpha 0.4` | Make water translucent; 1 is opaque. `ultra` sets 0.4 and every other tier 1; it may only work well on the higher-end boards. Given after `+xgl_quality`, it replaces the tier's value. See [translucent water](#translucent-water). |
 | `+xgl_alias_subdivide 0` | Keep the original triangles of models. By default near models are divided once; 2 divides them twice. |
 | `+xgl_weapon_subdivide 0` | The same for the weapon in hand, which has its own setting. |
 | `+xgl_shapes 0` | Draw every wall as a smooth mesh. By default walls whose textures have clear shapes are cut along them; see [texture shapes](docs/render.md#texture-shapes). |
@@ -147,34 +211,77 @@ is not a cap on all drawn triangles; see
 Measure FPS without profiling:
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
+./xglquake -winsize 640 480 +xgl_profile 0 +timedemo demo1 > xglquake-timedemo.txt 2>&1
 ```
 
 Then collect a detailed profile with the same resolution and detail settings:
 
 ```sh
-./xglquake -winsize 640 480 +_snd_mixahead 0.3 +xgl_profile 2 +timedemo demo1 > xglquake-profile.txt 2>&1
+./xglquake -winsize 640 480 +xgl_profile 2 +timedemo demo1 > xglquake-profile.txt 2>&1
 ```
+
+These run at the tier chosen for the board. To compare one board with
+another, or with the figures below, name the tier: `+xgl_quality medium`.
 
 Keep the console closed during playback and quit after each timedemo finishes.
 See [profiling details](docs/profile.md#profiling-details) for interpreting the
 results. According to AI analysis, in the Sun ZX the frame rate moves in
 steps of whole retrace periods (12.7, 15.2, 19.1 FPS), so small savings may not
-change the result, however this stepped behavior is not observed directly in real results:
+change the result, however this stepped behavior is not observed directly in real results.
 
-Approximate XGLQuake 0.1.8 - 0.1.18 +timedemo 1 results at medium/normal quality (there was some variance
+### Measured performance
+
+All figures are `timedemo` results in frames a second (FPS), one run each
+unless noted. A single run differs from the next by about 0.5 FPS on the
+SPARCstation 10.
+
+#### Medium quality, `timedemo demo1`
+
+Approximate XGLQuake 0.1.8 - 0.1.32 results at medium/normal quality (there was some variance
 between testing parameters in these runs so these aren't all analogous results to each other). This may not reflect
 current performance on the latest build and is for rough comparison only. There have been modest improvements
 to performance in some circumstances since then.
 
-| Machine | CPU | SMP | Graphics | 320x240 | 640x480 |
-| --- | --- | --- | --- | --- | --- |
-| SS20 | 2x 125 MHz HyperSparc | off | SX | 10.3 | |
-| SS20 | 2x 125 MHz HyperSparc | on | SX | 10.6 | |
-| SS20 | 200 MHz HyperSparc | off | SX | 12.6 | |
-| SS10 | 60MHz SuperSparc | off | ZX | 22.3 | 15.7 |
-| SS20 | 200 MHz HyperSparc | off | ZX | 25.2 | 17.6 |
-| U1 | 200 MHz UltraSparc | off | Creator3D | 38 | 29 |
+| Machine | CPU | SMP | Graphics | 320x240 | 640x480 | 800x600 |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| SS20 | 2x 125 MHz hyperSPARC | off | SX | 10.3 | | |
+| SS20 | 2x 125 MHz hyperSPARC | on | SX | 10.6 | | |
+| SS20 | 200 MHz hyperSPARC | off | SX | 12.6 | | |
+| SS10 | 60 MHz SuperSPARC | off | ZX | 22.3 | 15.7 | |
+| SS10 | 2x 60 MHz SuperSPARC | on | ZX | 23.5 | | |
+| SS20 | 200 MHz hyperSPARC | off | ZX | 25.2 | 17.6 | |
+| U1 | 200 MHz UltraSPARC | off | Creator3D | 38 | 29 | |
+| U60 | 2x 450 MHz UltraSPARC-II | auto | Elite3D m6 | 64.8 | 62.1 | 59.5 |
+
+- The Ultra 60's figures barely change with the window's size and seem to be
+  limited by something, perhaps the display's refresh rate.
+- The two-processor SPARCstation 10 figure is 0.1.29; runs of 0.1.26 to
+  0.1.29 gave 23.1 to 24.0. What the second processor does is under
+  [SMP](#smp).
+
+#### Ultra quality on the Ultra 60, `timedemo demo3`
+
+About 11,500 triangles a frame are drawn in the first two. Where the time went is in
+[Measured on the Ultra 60](docs/test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
+The Creator3D has been run at `high`, without figures recorded; it has not been run at `ultra`.
+From 0.1.42 `ultra` also draws [translucent water](#translucent-water),
+which the runs up to 0.1.36 did not have.
+
+#### Translucent water on the Ultra 60, `timedemo demo2`
+
+The same machine, `+xgl_quality ultra`, with water translucent
+(`r_wateralpha 0.4`, what `ultra` sets from 0.1.42) and opaque
+(`+r_wateralpha 1`). One run each, with 0.1.41 or 0.1.42, which draw
+alike; whether `+xgl_profile` was on is not recorded.
+
+| Window | Opaque water | Translucent water, 0.4 | Cost |
+| --- | ---: | ---: | --- |
+| 800x600 | 47.5 FPS, 21.1 ms | 43.4 FPS, 23.0 ms | 4.1 FPS, 9%: 2.0 ms a frame |
+| 1024x768 | 40.1 FPS, 24.9 ms | 35.4 FPS, 28.2 ms | 4.7 FPS, 12%: 3.3 ms a frame |
+
+The cost grows with the window, which suggests that most of it is the
+blending itself, paid for each pixel of water, and less of it the extra
+walls drawn behind the water.
 
 [SMP](#smp) can help with performance and does improve map load time. 
 
@@ -194,8 +301,11 @@ Minimum system memory has not been determined.
 Measured during a game on the SPARCstation 10 with the ZX (one reading,
 3 December 2026): **about 28 MiB in RAM**, and 95 MiB of address space.
 
-The game's own storage is limited to **about 40 MiB**, the sum of the table
-below, with up to 8 MiB more for a moment while a map loads. RAM in use is
+The game's own storage is limited to **about 41 MiB**, the sum of the table
+below, with up to 8 MiB more for a moment while a map loads. The limit on
+world meshes is a setting, `xgl_detailcache`, in MiB from 8 to 64: `high`
+sets it to 12 and `ultra` to 16, so those tiers may take 4 and 8 MiB more
+than the table says, and `+xgl_detailcache 32` gives 24 MiB more. RAM in use is
 less than that until the caches fill, and Quake's heap takes RAM only as it
 is used. The address space is larger because it also counts the XGL and X
 libraries and whatever the ZX maps into the process; how that 95 MiB divides
@@ -205,12 +315,12 @@ the current test machine's 512 MB of memory.
 | What | At most |
 | --- | ---: |
 | Quake's own heap, taken whole at startup | 16 MiB |
-| World meshes | 8 MiB |
+| World meshes (`xgl_detailcache`: 12 MiB at `high`, 16 MiB at `ultra`) | 8 MiB |
 | Texture pixels | 8 MiB |
 | Model colors and model meshes, 1 MiB each | 2 MiB |
-| Program and fixed work space (estimated from a build on another machine) | about 4 MiB |
+| Program and fixed work space (estimated from a build on another machine) | about 5 MiB |
 | Helper thread on a multiprocessor, with meshes waiting to be taken | about 1 to 2 MiB |
-| **Total** | **about 40 MiB** |
+| **Total** | **about 41 MiB** |
 | Examining textures for shapes, only while a map loads | up to 8 MiB |
 
 The mesh, texture and model limits fill only as far as a map needs. When the world mesh

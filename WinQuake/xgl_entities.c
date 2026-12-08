@@ -32,9 +32,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 #define XGL_ALIAS_CACHE_BYTES (1024UL * 1024UL)
 #define XGL_ALIAS_TOPOLOGY_SLOTS 16
 #define XGL_ALIAS_TOPOLOGY_BYTES (1024UL * 1024UL)
-/* The most vertices a model's commands and subdivision may name between
- * them for it to have a mesh; its points are fewer. */
-#define XGL_ALIAS_POSE_VERTICES 4096
+/* The most points a model's mesh may have: its vertices and the middles of
+ * its divided edges, each placed and lit once for a pose. Room for a model
+ * of some 600 triangles divided twice. */
+#define XGL_ALIAS_POSE_POINTS 8192
+/* The most vertices the commands and subdivision may name between them, and
+ * the most triangles they may make: a vertex has a 16-bit number, and so
+ * has each corner of a strip, at four to a triangle. */
+#define XGL_ALIAS_POSE_VERTICES 65535
+#define XGL_ALIAS_POSE_TRIANGLES 16383
 #define XGL_ENTITY_BATCH_VERTICES (256 * 3)
 /* The mean of two unit normals shorter than this has no direction. */
 #define XGL_ALIAS_NORMAL_LEAST .001f
@@ -238,7 +244,7 @@ typedef struct {
     xgl_native_vertex_t output[XGL_ALIAS_FRAME_CORNERS];
     /* The FIFO has one worker. Its temporary transforms can be reused after
      * each job; the assembled output is retained separately for each draw. */
-    xgl_alias_work_vertex_t work[XGL_ALIAS_POSE_VERTICES];
+    xgl_alias_work_vertex_t work[XGL_ALIAS_POSE_POINTS];
 } xgl_alias_frame_t;
 
 static xgl_alias_frame_t *xgl_alias_frame;
@@ -280,7 +286,7 @@ void XGL_AliasFinishFrame(void)
  * into Quake's movable model cache survives the draw; all tables and work
  * storage count in the cap. */
 static xgl_alias_topology_t xgl_alias_topologies[XGL_ALIAS_TOPOLOGY_SLOTS];
-static xgl_alias_work_vertex_t xgl_alias_work[XGL_ALIAS_POSE_VERTICES];
+static xgl_alias_work_vertex_t xgl_alias_work[XGL_ALIAS_POSE_POINTS];
 #define XGL_ALIAS_FIXED_BYTES (sizeof(xgl_alias_topologies) + sizeof(xgl_alias_work))
 static size_t xgl_alias_topology_bytes = XGL_ALIAS_FIXED_BYTES;
 static unsigned int xgl_alias_topology_used;
@@ -1262,7 +1268,13 @@ static xgl_alias_topology_t *XGL_AliasTopology(const aliashdr_t *header,
     int vertices, slot, i, index, count, consumed, fan, a, b;
     int vertex_count, index_count;
     vertices = header->poseverts + header->numtris * ((1 << (2 * colors->depth)) - 1);
-    if (vertices > XGL_ALIAS_POSE_VERTICES) return NULL;
+    if (vertices > XGL_ALIAS_POSE_VERTICES || colors->triangle_count > XGL_ALIAS_POSE_TRIANGLES)
+        return NULL;
+    /* The points can be no more than this, whatever the commands weld: a
+     * triangle divided once has three middles of its own at most, and one
+     * divided twice nine more, the inner three edges being named twice. */
+    if (header->poseverts + header->numtris * (colors->depth > 1 ? 12 : colors->depth > 0 ? 3 : 0) >
+        XGL_ALIAS_POSE_POINTS) return NULL;
     if (++xgl_alias_topology_used == 0) {
         for (i = 0; i < XGL_ALIAS_TOPOLOGY_SLOTS; ++i) xgl_alias_topologies[i].used = 0;
         xgl_alias_topology_used = 1;

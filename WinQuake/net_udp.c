@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 
+#define model_t solaris_model_t  /* Solaris 7's <sys/model.h> also declares a model_t */
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -32,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef __sun__
 #include <sys/filio.h>
 #endif
+#undef model_t
 
 #ifdef NeXT
 #include <libc.h>

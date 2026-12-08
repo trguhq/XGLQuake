@@ -31,7 +31,7 @@ cvar_t r_novis = {"r_novis", "0", false, false, 0, NULL};
 extern cvar_t xgl_subdivide, xgl_detailtris, xgl_detaildistance, xgl_detailbuild;
 extern cvar_t xgl_detailerror, xgl_detailface, xgl_detailedge, xgl_detaildensity;
 extern cvar_t xgl_shapes, xgl_shapeworth, xgl_shapedensity, xgl_shapereach, xgl_shapeshade, xgl_shapegrain;
-extern cvar_t xgl_flatwall;
+extern cvar_t xgl_flatwall, xgl_detailcache, xgl_shapeface, xgl_shapefigures;
 void V_SetContentsColor(int contents);
 
 void R_InitTextures (void)
@@ -79,37 +79,56 @@ static void XGL_TimeRefresh_f (void)
  * rough tier. It is a command, not a setting: it takes effect where it
  * stands among the others, so a setting given after it changes that one
  * setting and leaves the rest of the tier, and one given before it is
- * replaced. Medium is what the settings are to begin with. */
+ * replaced. Medium is what the settings are to begin with. The last of
+ * them is Quake's own: only ultra has water translucent. */
 static const char *const xgl_quality_settings[] = {
     "xgl_subdivide", "xgl_detailerror", "xgl_detailedge", "xgl_detailface", "xgl_detaildensity",
     "xgl_detailtris", "xgl_detaildistance", "xgl_detailbuild", "xgl_shapes",
     "xgl_shapeworth", "xgl_shapedensity", "xgl_shapereach", "xgl_shapegrain",
     "xgl_alias_subdivide", "xgl_weapon_subdivide", "xgl_flame_subdivide", "xgl_entity_triangles",
-    "xgl_sprite_cells", "xgl_hudpieces"
+    "xgl_sprite_cells", "xgl_hudpieces", "xgl_detailcache", "xgl_shapeface", "xgl_shapefigures",
+    "r_wateralpha"
 };
 #define XGL_QUALITY_SETTINGS ((int)(sizeof(xgl_quality_settings) / sizeof(xgl_quality_settings[0])))
 static const struct {
     const char *name;
     const char *values[XGL_QUALITY_SETTINGS];
 } xgl_quality_tiers[] = {
-    {"ultralow", {"256", "48", "48",   "32",  "30",   "256",  "256",   "32", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "2",  "4"}},
-    {"low",    {"256", "32", "32",   "64",  "60",   "512",  "320",   "48", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "4",  "8"}},
-    {"medium", {"128", "16", "16",  "192", "160",  "3072",  "512",  "192", "1", ".5", "2", "1.25",  ".6", "1", "1", "0",   "512",  "8", "16"}},
-    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32"}},
-    {"ultra",  { "32",  "6",  "6", "1024", "640", "32768", "2048", "3072", "1", ".5", "2", "1.25", ".85", "2", "2", "2", "16384", "16", "64"}}
+    {"ultralow", {"256", "48", "48",   "32",  "30",   "256",  "256",   "32", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "2",  "4",  "8",  "256", "0", "1"}},
+    {"low",    {"256", "32", "32",   "64",  "60",   "512",  "320",   "48", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "4",  "8",  "8",  "256", "0", "1"}},
+    {"medium", {"128", "16", "16",  "192", "160",  "3072",  "512",  "192", "1", ".5", "2", "1.25",  ".6", "1", "1", "0",   "512",  "8", "16",  "8",  "256", "0", "1"}},
+    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32", "12",  "512", "1", "1"}},
+    {"ultra",  { "64",  "6",  "6", "1024", "640", "32768", "2048", "3072", "1", ".5", "2", "1.25", ".85", "2", "2", "2", "16384", "16", "64", "16", "1024", "1", ".4"}}
 };
 /* Each tier is a guess at what one kind of Sun graphics hardware can draw,
  * and may be asked for by that hardware's name. Medium is the ZX the
  * renderer was made on. Sun's GBench figures give the SX about a quarter
  * of the ZX's shaded triangles, and the CG12, in a slower machine, is taken
- * as half of that again; the
+ * as half of that again; the GT (Graphics Tower), which has not been run,
+ * is taken as about the SX; the
  * Creator3D and Elite3D are taken as some four and some forty times the ZX,
  * on far faster processors. Only the ZX figures have been measured here. */
 static const struct { const char *name, *tier; } xgl_quality_names[] = {
-    {"cg", "ultralow"}, {"cg12", "ultralow"}, {"sx", "low"}, {"zx", "medium"},
+    {"cg", "ultralow"}, {"cg12", "ultralow"}, {"sx", "low"}, {"gt", "low"}, {"zx", "medium"},
     {"creator", "high"}, {"creator3d", "high"}, {"elite", "ultra"}, {"elite3d", "ultra"}
 };
 static const char *xgl_quality_last = "medium";
+/* The tier chosen from the device at startup, or -1 once a tier has been
+ * asked for by name. */
+static int xgl_quality_auto = -1;
+
+/* The tier for a device by the name XGL gives it. These four have been
+ * run; anything else gets medium. */
+static const char *XGL_QualityForDevice (const char *device)
+{
+    static const struct { const char *device, *tier; } known[] = {
+        {"Sun:LEO", "medium"}, {"Sun:SX", "low"}, {"Sun:FFB", "high"}, {"Sun:AFB", "ultra"}
+    };
+    int i;
+    for (i = 0; i < (int)(sizeof(known) / sizeof(known[0])); ++i)
+        if (device && !strncmp(device, known[i].device, strlen(known[i].device))) return known[i].tier;
+    return "medium";
+}
 
 static void XGL_Quality_f (void)
 {
@@ -124,11 +143,12 @@ static void XGL_Quality_f (void)
             for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
                 Cvar_Set((char *)xgl_quality_settings[j], (char *)xgl_quality_tiers[i].values[j]);
             xgl_quality_last = xgl_quality_tiers[i].name;
+            xgl_quality_auto = -1;
             return;
         }
     }
     Con_Printf("usage: xgl_quality ultralow | low | medium | high | ultra\n");
-    Con_Printf("or by hardware: cg12 (ultralow), sx (low), zx (medium), creator (high), elite (ultra)\n");
+    Con_Printf("or by hardware: cg12 (ultralow), sx or gt (low), zx (medium), creator (high), elite (ultra)\n");
     Con_Printf("last chosen: %s; settings given since may have changed it\n", xgl_quality_last);
 }
 
@@ -176,12 +196,45 @@ static int XGL_OnCommandLine (const char *name)
     return 0;
 }
 
+/* Without +xgl_quality on the command line the tier follows the device.
+ * This runs before any configuration is read, so config.cfg and settings
+ * on the command line are applied over it. */
+static void XGL_AutoQuality (void)
+{
+    const char *device, *tier;
+    int i, j;
+    xgl_quality_auto = -1;
+    for (i = 1; i < com_argc; ++i)
+        if (com_argv[i] && !Q_strcasecmp(com_argv[i], "+xgl_quality")) return;
+    device = XGL_DeviceName();
+    tier = XGL_QualityForDevice(device);
+    for (i = 0; i < (int)(sizeof(xgl_quality_tiers) / sizeof(xgl_quality_tiers[0])); ++i) {
+        if (strcmp(tier, xgl_quality_tiers[i].name)) continue;
+        for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
+            Cvar_Set((char *)xgl_quality_settings[j], (char *)xgl_quality_tiers[i].values[j]);
+        xgl_quality_last = xgl_quality_tiers[i].name;
+        xgl_quality_auto = i;
+        Con_SafePrintf("XGL: quality %s chosen for %s; +xgl_quality overrides\n", tier,
+                       device[0] ? device : "an unknown device");
+    }
+}
+
 void XGL_NoteSavedSettings (void)
 {
     char line[512];
-    int i, count;
+    int i, j, count;
     if (xgl_saved_noted) return;
     xgl_saved_noted = 1;
+    /* config.cfg may hold four of another tier's settings from an earlier
+     * run. As a tier on the command line would, the automatic one replaces
+     * them, unless the command line gives the setting itself. */
+    if (xgl_quality_auto >= 0)
+        for (i = 0; i < XGL_SAVED_SETTINGS; ++i)
+            for (j = 0; j < XGL_QUALITY_SETTINGS; ++j)
+                if (!strcmp(xgl_saved_settings[i], xgl_quality_settings[j]) &&
+                    !XGL_OnCommandLine(xgl_saved_settings[i]))
+                    Cvar_Set((char *)xgl_saved_settings[i],
+                             (char *)xgl_quality_tiers[xgl_quality_auto].values[j]);
     count = 0;
     strcpy(line, "XGL: saved settings in use, not the defaults:");
     for (i = 0; i < XGL_SAVED_SETTINGS; ++i) {
@@ -209,6 +262,8 @@ void R_Init (void)
     Cvar_RegisterVariable(&xgl_detailtris);
     Cvar_RegisterVariable(&xgl_detaildistance);
     Cvar_RegisterVariable(&xgl_detailbuild);
+    Cvar_RegisterVariable(&xgl_detailcache);
+    Cvar_RegisterVariable(&xgl_shapeface);
     Cvar_RegisterVariable(&xgl_detailerror);
     Cvar_RegisterVariable(&xgl_detailface);
     Cvar_RegisterVariable(&xgl_detailedge);
@@ -220,6 +275,7 @@ void R_Init (void)
     Cvar_RegisterVariable(&xgl_shapeshade);
     Cvar_RegisterVariable(&xgl_flatwall);
     Cvar_RegisterVariable(&xgl_shapegrain);
+    Cvar_RegisterVariable(&xgl_shapefigures);
     Cmd_AddCommand("timerefresh", XGL_TimeRefresh_f);
     Cmd_AddCommand("xgl_quality", XGL_Quality_f);
     Cmd_AddCommand("pointfile", R_ReadPointFile_f);
@@ -227,6 +283,7 @@ void R_Init (void)
     XGL_EntitiesInit();
     R_InitParticles();
     XGL_SMPInit();
+    XGL_AutoQuality();
     {
         int i;
         for (i = 0; i < XGL_SAVED_SETTINGS; ++i)

@@ -24,7 +24,7 @@ What each tier sets:
 
 | Setting | `ultralow` | `low` | `medium` | `high` | `ultra` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `xgl_subdivide` | 256 | 256 | 128 | 64 | 32 |
+| `xgl_subdivide` | 256 | 256 | 128 | 64 | 64 |
 | `xgl_detailerror` | 48 | 32 | 16 | 10 | 6 |
 | `xgl_detailedge` | 48 | 32 | 16 | 10 | 6 |
 | `xgl_detailface` | 32 | 64 | 192 | 384 | 1024 |
@@ -43,20 +43,35 @@ What each tier sets:
 | `xgl_entity_triangles` | 0 | 0 | 512 | 2048 | 16384 |
 | `xgl_sprite_cells` | 2 | 4 | 8 | 12 | 16 |
 | `xgl_hudpieces` | 4 | 8 | 16 | 32 | 64 |
+| `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
+| `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
+| `xgl_shapefigures` | 0 | 0 | 0 | 1 | 1 |
+| `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
+
+The last row is Quake's own setting: only `ultra` has
+[translucent water](#translucent-water), since 0.1.42. It may only work
+well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
+frame rate of `demo2`.
 
 The hardware names are guesses at what each board can draw. Sun's GBench
 figures give the SX about a quarter of the ZX's shaded, Z-buffered
 triangles (30,500 a second against 125,000); the CG12, an older board in a
 slower machine, is taken as half of the SX again, with no figure behind it. The Creator3D and Elite3D are taken as roughly four and forty times
-the ZX, with much faster processors to prepare the meshes. Only the ZX has
-been run. On the faster boards the 8 MiB mesh cache, not the board, may be
-what limits `ultra`.
+the ZX, with much faster processors to prepare the meshes. On the faster boards the mesh cache, not the board, may be
+what limits `ultra`: 8 MiB did on the Elite3D, where in `demo3` up to eight
+detailed meshes a frame were dropped for want of room and as many built
+again, so `high` has 12 MiB and `ultra` 16 (`xgl_detailcache`) from 0.1.35.
+With 16 the same demo dropped 0.11 meshes a frame on average where it had
+dropped 0.91, and 1.3 at the most where it had dropped 8.1; see
+[Measured on the Ultra 60](test.md#measured-on-the-ultra-60-xglquake-0132-and-0135).
+The `detail meshes evicted` figure of `xgl_profile 2` says how a run
+fared.
 
 ### Renderer settings
 
 | Setting | Default | Effect |
 | --- | ---: | --- |
-| `xgl_quality` | medium | A command, not a setting: `ultralow`, `low`, `medium`, `high` or `ultra`, or `cg12`, `sx`, `zx`, `creator` or `elite` for the same five by hardware, sets the detail settings below together. Settings given after it override it one at a time. See the [README](../README.md#quality) for what each tier sets. |
+| `xgl_quality` | by board | Without it on the command line the tier follows the XGL device: `Sun:SX` low, `Sun:LEO` (ZX) medium, `Sun:FFB` (Creator3D) high, `Sun:AFB` (Elite3D) ultra, anything else medium. A command, not a setting: `ultralow`, `low`, `medium`, `high` or `ultra`, or `cg12`, `sx` or `gt`, `zx`, `creator` or `elite` for the same five by hardware, sets the detail settings below together. Settings given after it override it one at a time. See the [README](../README.md#quality) for what each tier sets. |
 | `xgl_subdivide` | 128 | Edge length, in texels, above which a detailed mesh always splits an edge, clamped to 8–256; smaller is finer. |
 | `xgl_detailerror` | 16 | Color difference, of 255, that a new vertex must make to be worth adding, clamped to 1–255; smaller is finer. |
 | `xgl_detailedge` | 16 | Edges of this many texels or less are never split, clamped to 4–64; smaller is finer. |
@@ -64,12 +79,15 @@ what limits `ultra`.
 | `xgl_detaildensity` | 160 | Triangles a face may have for its apparent size: this times its area over its squared distance, up to `xgl_detailface`. Larger gives near faces their limit sooner; 0 gives every face `xgl_detailface`. |
 | `xgl_detailtris` | 3072 | Detailed wall and brush-entity triangles per frame; faces beyond the allowance draw their coarse mesh. |
 | `xgl_detaildistance` | 512 | Distance within which faces are considered for detail and water uses its finer grid. |
+| `xgl_detailcache` | 8 | Megabytes the world's meshes may take in all, 8 to 64. When they are full, the detailed meshes longest undrawn are dropped, and built again if they come back into view. |
 | `xgl_detailbuild` | 192 | Detailed-mesh triangles built per frame; one mesh is always allowed, 0 removes the limit. It does not apply while a worker on a second processor builds them: see [multiprocessor rendering](#multiprocessor-rendering). |
+| `xgl_shapeface` | 256 | The most triangles one face cut along texture shapes may have, 256 to 1024. A face that would have more is cut more coarsely; see [texture shapes](#texture-shapes). |
 | `xgl_shapes` | 1 | Cut walls along the shapes of their textures where a texture has them; 0 draws every wall as a smooth mesh. See [texture shapes](#texture-shapes). |
 | `xgl_shapeworth` | .5 | What a cut along a texture's shapes must gain, as a share of what `xgl_detailerror` and `xgl_detailedge` ask of a split in a smooth mesh, clamped to 1/16–4; smaller makes more cuts, and 1 asks the same of both. |
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
+| `xgl_shapefigures` | 0 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `high` until that is measured on the SPARCstation 10. |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -86,19 +104,20 @@ what limits `ultra`.
 | `xgl_lightrange` | 4 | Distance, in light radii, beyond which geometry is not illuminated by a dynamic light; 0 removes the limit. |
 | `xgl_alias_shade` | 1 | Shade models on the CPU and submit them unlit; 0 uses native illumination. |
 | `xgl_hudpieces` | 16 | Rectangles of color a status-bar picture is drawn in, besides those its outline takes; 0 draws labelled stand-ins instead. |
-| `xgl_keepbar` | -1 | Leave an unchanged status bar in place instead of clearing and redrawing it: -1 in small windows only, 0 never, 1 whenever possible. |
+| `xgl_keepbar` | -1 | Leave an unchanged status bar in place instead of clearing and redrawing it: -1 where that pays (in small windows only on most boards; in any window on the Elite3D and Creator3D), 0 never, 1 whenever possible. |
 | `xgl_smp` | -1 | Worker thread on a second processor, which prepares models, shares the work of loading a map and builds wall meshes: -1 or `auto` automatic, 0 or `off`, 1 or `on`. See [multiprocessor rendering](#multiprocessor-rendering). |
 | `xgl_swapthread` | 1 | Make the buffer switch on a thread of its own, so that the next frame's computing overlaps the wait for the retrace; 0 makes it on the main thread, as before 0.1.26. See [the buffer switch thread](#the-buffer-switch-thread). |
 | `xgl_profile` | 0 | 1 reports graphics timings and native call counts; 2 adds preparation and cache detail. Output goes to the terminal once per second. |
 | `_snd_mixahead` | 0.3 | Audio lookahead in seconds for XGL; an existing archived value overrides this default. |
-| `r_wateralpha` | 1 | Water opacity; values below 1 request native blending. |
+| `r_wateralpha` | 1 | Opacity of water, slime, lava and teleporter surfaces; values below 1 request native blending and show what is behind the surface, also on maps made for opaque water. `ultra` sets .4, the other tiers 1. See [translucent water](#translucent-water). |
 
 Changing `xgl_subdivide`, `xgl_detailerror`, `xgl_detailedge`,
 `xgl_detailface`, `xgl_detaildensity`, `xgl_shapes`, `xgl_shapeworth`,
 `xgl_shapedensity` or `xgl_shapeshade` rebuilds the mesh cache. Textures
-are not examined again for it. Changing `xgl_shapegrain` rebuilds it too,
-and has every wall texture examined again as when the map loaded: which of
-them have shapes was settled the other way.
+are not examined again for it. Changing `xgl_shapegrain` or
+`xgl_shapefigures` rebuilds it too, and has every wall texture examined
+again as when the map loaded: which of them have shapes, and how they are
+divided, was settled the other way.
 
 Settings in configuration files or command-line options override these
 defaults. In particular, `xgl_entity_triangles` is saved in `config.cfg`, so
@@ -150,6 +169,52 @@ illuminated.
 
 Translucent water and screen color effects use native blending; palette
 effects appear as native overlay geometry.
+
+### Translucent water
+
+`r_wateralpha` below 1 blends water, slime, lava and teleporter surfaces
+over what is behind them; they are drawn last, farthest first. The standard
+maps were made for opaque water: what can be seen from a place stops at
+every water surface, and GLQuake shows nothing through water on them
+unless `r_novis 1` has it draw the whole map. Here, while `r_wateralpha` is
+below 1, what is in view is widened instead: for each water face in view,
+whatever can be seen from just across it is in view too, looking down into
+water and up out of it. A map made for translucent water already has that
+in view, and nothing is added for it. At `r_wateralpha 1`, the default,
+nothing changes and nothing is spent.
+
+Useful values: 0.7 is a strong tint through which what is under the water
+shows faintly, the example in id's GLQuake notes; 0.4 shows it clearly and
+is the value this was tried with, on an Elite3D m6 in an Ultra 60, where
+it works; 0.3 is very faint,
+"almost like fog" in id's words; 0 does not draw the water at all. From
+0.1.42 the `ultra` tier sets 0.4 and every other tier 1; given after
+`+xgl_quality` on the command line, `+r_wateralpha` replaces the tier's
+value, and it can be typed in the console. It is not saved in
+`config.cfg`. It may only work well on the higher-end boards, which is why
+only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
+`demo2` at 800x600 and 12% at 1024x768
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)). The
+Creator3D and Elite3D report blending in hardware
+(`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
+one board it has been seen working on; for the ZX and SX the line has not
+been recorded and it has not been tried.
+
+It reaches one surface deep: seen through water, a second water surface
+has nothing drawn beyond it unless that was in view anyway. And the server
+decides which monsters and items a client is told of by the map's own
+visibility, so those under water do not show from above it, nor those
+above from under it, as in GLQuake.
+
+The cost is the extra drawing. Replayed off the machine with
+`r_wateralpha 0.4`, walks of `e1m1`, `e1m5` and `start` draw 5%, 2% and 2%
+more world triangles over the whole walk, and 9%, 8% and 5% more in the
+frames that have such a surface in view; the most in one frame is under
+water in `e1m1`, 1663 triangles where the pool alone was 372. Working out
+what is across the water is done once each time the view moves into
+another leaf of the map. None of this is timed on the machine, and whether
+each board blends in hardware is in the `XGL device:` line it prints at
+startup.
 
 ### World detail
 
@@ -232,8 +297,9 @@ with clear shapes are therefore drawn another way, described under
   colored, lit or animated and takes nothing from `xgl_detailtris`. It is
   still built, after the faces in view and as far as the same allowance
   would reach, so that turning toward it finds its detailed mesh ready.
-- When the 8 MiB world cache is full, detailed meshes that have not been
-  drawn recently are released to make room. Coarse meshes are kept.
+- When the world cache is full (8 MiB, or what `xgl_detailcache` says),
+  detailed meshes that have not been drawn recently are released to make
+  room. Coarse meshes are kept.
 - External brush models such as ammo and health boxes keep meshes of their
   own for the length of the map: up to 16 models of at most 64 faces each.
   Larger or further ones are streamed.
@@ -455,9 +521,36 @@ are made depends on a step of detail that follows the distance:
   .14 of 255 for under 1% more. The boxes are left out of it: every box of
   a model is drawn from the same meshes, and one too far off to be cut must
   not take what a nearer one is drawn from.
-- One face has at most 256 triangles. A large face of a busy texture is cut
-  at the finest step that fits; that is found out the first time and
-  remembered.
+- One face has at most `xgl_shapeface` triangles: 256 from `medium` down,
+  512 at `high`, 1024 at `ultra`. A face whose cuts come to more loses its
+  fine light before any of its cuts: the same cuts are tried with the baked
+  light carried over pieces twice as long as `xgl_subdivide` allows, then
+  four times, then over whole pieces, and only then the next step down,
+  which cuts less. What fits is found out the first time and remembered,
+  and only a face that nothing fits is left plain. In 0.1.36 the lower
+  steps were tried first, and at `ultra`, with pieces halved to 32 units
+  for the light, a large face of a busy texture gave up its cuts to keep
+  its light: in replays the slipgate's face in `start`, seen close, was as
+  far from its texture cut as uncut, 9 to 12 of 255, and is 7 to 8 with
+  the light given up first. Over that whole walk the walls' color error
+  falls from 6.70 to 5.96 for 6% more wall triangles; in `e1m1` and `e1m5`
+  nothing measurable changes. From 0.1.37 `ultra` also has `xgl_subdivide`
+  64 where it had 32: in the same replays 12% fewer wall triangles in
+  `e1m1`, 15% fewer in `e1m5` and 2% fewer in `start`, for a color error
+  .11 to .15 of 255 higher in the first two. Not yet timed on the Elite3D.
+  Until 0.1.36 the limit was 256 at every tier and a face that
+  no step fitted was left plain at once: at `ultra`, where pieces are many
+  and are halved down to 32 units for the light, a large face of a tiled
+  floor came to more than 256 at every step and showed as a smooth patch
+  of the texture's mean color among cut neighbors. In replays of walks
+  through `e1m1`, `e1m5` and `start`, 34 of the 2,063 faces of walls with
+  shapes in `e1m1` were left plain so at `ultra` and one at `high`, none at
+  `medium`; with 0.1.36 none is at any tier. The coarser light alone, at
+  256 triangles, left 10 of the 34. Faces that had been cut a step coarser
+  for want of room are now mostly cut as asked, which draws more: 3 to 10%
+  more wall triangles a frame at `ultra` in those walks, up to 4% at
+  `high`, and none at `medium`, whose meshes are the same triangle for
+  triangle.
 - These walls take part in the frame's detail allowance like others, with
   two differences. Their faces rank by nearness alone, so that when the
   allowance runs out it is the far walls that go plain and not the small
@@ -574,6 +667,56 @@ third more vertices in each frame. Twice the pieces to a repeat adds under
 1% and shows only close to a wall; in `start` the walls with shapes gain a
 quarter of a level by it. None of this has been timed on the machine.
 
+**Closed figures.** Straight cuts can only box in a star, a disc or an
+arrow. With `xgl_shapefigures` on, as it is at `high` and `ultra`, each texture
+is also looked over for such figures, the way contours are commonly found
+in pictures (`xgl_figures.c`): its colors are gathered into five or six
+classes, touching texels of one class are a region, and a region that
+stands out from its surroundings, alone of its color or round, has its
+outline followed and straightened into a polygon of at most 24 corners; a
+disc becomes a regular polygon of 8 to 16 sides. Tiles, bars, panels and
+upright crosses are not figures and are left to the straight cuts; rock,
+vines, bricks and machinery give none.
+
+A figure is then carved into the texture's division: a run of cuts along
+its sides, made one after another, which takes its turn among the other
+cuts by what it gains for each piece it adds, and no later than the
+verdict, so that a texture is judged with its figures in. The texture is
+divided twice, without its figures exactly as before and with them, and the
+division with them is kept only if it has shapes and leaves less color
+error in all than the other: a figure is drawn only where that is nearer
+the texture than the cuts made without it. So a texture with no figure, and
+one whose figure the straight cuts already cut out as well, are divided as
+they always were. A figure's cuts all carry one gain and one width, the
+figure's own, and no step of detail ends among them: a wall makes all of
+them or none, and none where the figure is too small on the screen to see.
+
+On the 314 wall textures of the shareware maps the look finds 34 figures in
+31 textures. With the rest of the settings as at `medium` that changes the
+division of 17 textures, and 10 that had no cuts have them: the Quake signs of the buttons, the floor
+switch and three of the runes; 114 textures have shapes where 104 had. At
+`ultra` 24 change, among them the stars of the shootable switches, and 184
+have shapes where 175 had. The round lights and the arched doorways are
+found too, but the cuts made without them are nearer the texture, and they
+stay as they were. Replayed off the machine, `e1m1`, `e1m5` and `start`
+draw 3, 0 and 6 more wall triangles a frame with it on, and the same color
+error to a hundredth of a level: it changes a few walls, not the scene.
+
+It costs load time. On the build host, one thread, examining the textures
+of a map takes 24% (`e1m1`) to 231% (`e1m7`) longer with it on, 11 to 23
+milliseconds more a map, and 64% longer over all 314 textures at `medium`
+(60% at `ultra`): two thirds of that is the look itself, which every
+texture gets, and the rest is dividing the textures that have figures a
+second time. It has not been timed on the machine; by the one timing there
+is of the examination there, it would be some seconds more for a map whose
+textures are all new, and about four tenths less than that with a second
+processor.
+`xgl_shapefigures 0` takes all of it off again, and the engine reports the
+time at each map load either way. Because of that cost it was on at
+`medium` in 0.1.39 only: since 0.1.40 it is off there, and so by default,
+until it has been timed on the SPARCstation 10; `+xgl_shapefigures 1`
+turns it on at any tier.
+
 ### Frame order
 
 Changing between illuminated and unlit drawing is expensive on the Sun ZX,
@@ -656,6 +799,22 @@ model carries an identity record, so a cache lookup compares a few numbers
 instead of the model's command list. All of this is bounded: 1 MiB for
 colors and 1 MiB for meshes, normal tables and work space. A model whose
 caches cannot be built is drawn by direct recursion instead.
+
+A mesh has room for 8192 points: the model's vertices and the middles of
+its divided edges. A model is held to the most its triangles could come to,
+its own vertices and 3 more a triangle divided once, 12 divided twice, so
+one of up to about 600 triangles has a mesh at either depth. The largest in
+the shareware episode, of 555, comes to 7,519 by that count and has 4,480
+points; all 61 of the episode's models have a mesh at both depths. Until
+0.1.35 the room was 4096 and was counted in vertices as the triangles name
+them, 15 a triangle divided twice, which left every model of more than
+about 250 triangles without a mesh at that depth: ten of the 61, the
+soldier, dog, ogre, zombie, demon, shambler and player among them. Only
+`ultra` allows such a model to be divided twice. On the Elite3D at `ultra`
+an ogre close by, 326 triangles made 5,216, cost about 16 ms a frame drawn
+by recursion. A twice-divided mesh of one of these takes 65 to 206 KiB of
+the 1 MiB; the allowance of `xgl_entity_triangles` lets about three be in
+use in one frame.
 
 `xgl_alias_subdivide` and `xgl_entity_triangles` bound the extra triangles.
 The allowance goes to the nearest models first. It is shared out among all
@@ -779,7 +938,8 @@ Quake saves nine of the renderer's settings in `config.cfg`: `xgl_smp`,
 `xgl_hudpieces`, `xgl_playercolors`, `xgl_ambient`, `xgl_maxlights` and
 `xgl_swapthread`. The
 command line is applied after that file and overrides it, as does
-`+xgl_quality` for the settings a tier sets. Any of the nine that is not
+`+xgl_quality`, or the tier chosen from the board without it, for the
+settings a tier sets. Any of the nine that is not
 at its default and was not given on the command line is named once at
 startup, in a line beginning `XGL: saved settings in use, not the
 defaults:`.
@@ -1037,6 +1197,14 @@ everything, by about 2 ms at 320x240 and in proportion to the view beyond
 that, so `xgl_keepbar` -1 does this only where the view above the bar is at
 most 100,000 pixels; 1 does it at any size and 0 never.
 
+That is the ZX, whose clear of a whole window is a fast path of the board's.
+On the Elite3D the bar kept at 800x600 was the faster (`xgl_keepbar 1`
+against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
+the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
+`Sun:FFB` (Creator3D). The Creator3D is taken to be like the Elite3D and has
+not been measured: if it proves slower there, `+xgl_keepbar 0` is as
+before.
+
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line
 or a center message clears and draws everything as before, and so do the two
@@ -1045,6 +1213,9 @@ bar is also drawn again when the window is moved, mapped or exposed, and
 every 128 frames whatever the game says. If the device's viewport is not the
 window's rows counted from the top, or the window is scaled, the bar is not
 kept at all; a line on the terminal says so.
+
+An overlay could hold the bar without either cost on the ZX; see
+[a status bar in the overlay](hardware.md#a-status-bar-in-the-overlay).
 
 ### Display mapping
 
@@ -1066,7 +1237,8 @@ The [README](../README.md#memory-limits) has the summary and an approximate
 total.
 
 The existing Solaris main allocates a 16 MiB engine heap. World geometry
-cache storage is capped at another 8 MiB, CPU material pixels and optional
+cache storage is capped at another 8 MiB (12 at `high` and 16 at `ultra`:
+`xgl_detailcache`, up to 64), CPU material pixels and optional
 filter levels at another 8 MiB, and alias color caches at 1 MiB. The alias
 mesh cache, its fixed entry table, the normal tables and the reusable work
 array together are capped at another 1 MiB. The XGL audio ring is 32 KiB,
@@ -1074,11 +1246,15 @@ building world meshes uses about 0.35 MiB of fixed scratch space, and a
 multiprocessor worker adds about 0.9 MiB, besides the meshes it has built
 and the main thread has not yet taken into the world cache, 32 at the most.
 Cutting walls along
-[texture shapes](#texture-shapes) uses another 0.25 MiB of
-fixed scratch space and keeps about 3 KiB for each texture that has shapes;
+[texture shapes](#texture-shapes) uses another 0.9 MiB of
+fixed scratch space (0.25 MiB until 0.1.36, when a face's limit of triangles
+went from 256 to as many as 1024; at `medium` most of it is never touched) and keeps about 3 KiB for each texture that has shapes;
 examining a texture borrows memory while a map loads, 0.3 MiB for one of 64
 texels square and about 4 MiB for the largest examined, 256 square; with a
 worker two are examined at a time.
+Looking textures over for [closed figures](#texture-shapes) has 1.6 MiB of
+fixed scratch space for each of the two examinations, 3.2 MiB in all, none
+of it touched while `xgl_shapefigures` is 0.
 Native contexts, window buffers, program data and
 library allocations are additional. These limits are not a measurement of
 total process memory.

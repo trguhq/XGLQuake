@@ -330,11 +330,23 @@ qboolean R_CullBox(vec3_t mins, vec3_t maxs)
     (void)mins; (void)maxs;
     return reject_box;
 }
+/* When set, what each leaf of the model sees: one byte for each leaf. As
+ * with the real one, what is returned is written over by the next call. */
+static const byte *test_vis_rows;
 byte *Mod_LeafPVS(mleaf_t *leaf, model_t *model)
 {
-    (void)leaf; (void)model;
+    static byte row;
     ++pvs_calls;
-    return &test_vis;
+    if (!test_vis_rows) return &test_vis;
+    row = test_vis_rows[leaf - model->leafs];
+    return &row;
+}
+mleaf_t *Mod_PointInLeaf(float *point, model_t *model)
+{
+    mnode_t *node = model->nodes;
+    while (node->contents >= 0)
+        node = node->children[DotProduct(point, node->plane->normal) - node->plane->dist > 0 ? 0 : 1];
+    return (mleaf_t *)node;
 }
 void R_StoreEfrags(efrag_t **efrags)
 {
@@ -650,7 +662,7 @@ static void setup_world(void)
      * but in the tests of them. */
     xgl_shapeworth.value = 1; xgl_shapedensity.value = 1; xgl_shapereach.value = 1;
     xgl_shapeshade.value = 0; xgl_shapegrain.value = 0;
-    xgl_flatwall.value = 0; average_calls = 0;
+    xgl_flatwall.value = 0; average_calls = 0; xgl_shapeface.value = 0;
     shape_texels[0] = shape_texels[1] = NULL; texel_calls = 0; printed[0] = 0;
     share_seconds = share_calls = 0;
     assert(!background_waiting_count && !background_finished_count && !scratch_held);
@@ -680,6 +692,7 @@ static void setup_world(void)
         xgl_palette[i * 3] = xgl_palette[i * 3 + 1] = xgl_palette[i * 3 + 2] = (byte)i;
     realtime = 0;
     test_vis = 1;
+    test_vis_rows = NULL;
     view_planes = 0;
     XGL_WorldNewMap();
 }
@@ -873,6 +886,42 @@ static void test_pvs_and_fallback(void)
     assert(captured_count == 0);
 }
 
+/* xgl_detailcache gives the meshes more than their 8 megabytes, never less,
+ * and no more than 64. A face that has no room at one limit has it at a
+ * larger; and a limit brought below what is kept leaves no room at all. */
+static void test_cache_limit(void)
+{
+    const size_t mb = 1024UL * 1024UL;
+    xgl_detailcache.value = 0;
+    assert(XGL_WORLD_CACHE_BYTES == 8 * mb);
+    xgl_detailcache.value = 4;
+    assert(XGL_WORLD_CACHE_BYTES == 8 * mb);
+    xgl_detailcache.value = 12;
+    assert(XGL_WORLD_CACHE_BYTES == 12 * mb);
+    xgl_detailcache.value = 16.9f;
+    assert(XGL_WORLD_CACHE_BYTES == 16 * mb);
+    xgl_detailcache.value = 4096;
+    assert(XGL_WORLD_CACHE_BYTES == 64 * mb);
+    xgl_detailcache.value = 8;
+    setup_world();
+    xgl_cache_bytes = 8 * mb;
+    begin_frame();
+    assert(captured_count == 6 && xgl_surfaces[0].coarse.vertices == NULL);
+    xgl_detailcache.value = 16;
+    setup_world();
+    xgl_cache_bytes = 8 * mb;
+    begin_frame();
+    /* Its coarse mesh, and a detailed one to draw. */
+    assert(xgl_surfaces[0].coarse.vertices && xgl_surfaces[0].detail.vertices);
+    assert(captured_count > 6);
+    assert(xgl_cache_bytes > 8 * mb && xgl_cache_bytes <= 16 * mb);
+    assert(XGL_CacheFits(1) && !XGL_CacheFits(8 * mb));
+    xgl_detailcache.value = 8;
+    assert(!XGL_CacheFits(0));
+    xgl_detailcache.value = 0;
+    setup_world();
+}
+
 static void test_profile_cache_events(void)
 {
     setup_world();
@@ -966,6 +1015,161 @@ static void test_brush_water_and_point_light(void)
     assert(captured_count == 24 && captured_lit == 0);
     assert(captured_opacity == .5f && captured_zwrite == 0);
     assert(xgl_water_count == 0);
+}
+
+/* Translucent water shows what is behind it on a map made for opaque
+ * water, whose leaves see nothing past a water surface: what the leaves
+ * just across each water face in view can see is in view too. */
+static void test_water_visibility(void)
+{
+    static mleaf_t leaves[5];
+    static mnode_t nodes[2];
+    static mplane_t planes[2];
+    static byte rows[5];
+    static msurface_t side_face, *pool_marks[2];
+    static mvertex_t vertices[8];
+    static medge_t edges[8];
+    static int surfedges[8];
+    int i, calls, marked;
+    setup_world();
+    /* Air above z = 0 and a pool below it, whose surface is the test face.
+     * The pool is two leaves, parted at x = 64, and past y = 1000 is a
+     * cave that only one of them sees. */
+    memset(leaves, 0, sizeof(leaves)); memset(nodes, 0, sizeof(nodes)); memset(planes, 0, sizeof(planes));
+    planes[0].normal[0] = 1; planes[0].dist = 64; planes[0].type = PLANE_X;
+    planes[1].normal[1] = 1; planes[1].dist = 1000; planes[1].type = PLANE_Y;
+    test_node.children[0] = (mnode_t *)&leaves[1];
+    test_node.children[1] = &nodes[0];
+    nodes[0].plane = &planes[0]; nodes[0].parent = &test_node;
+    nodes[0].children[0] = (mnode_t *)&leaves[2]; nodes[0].children[1] = &nodes[1];
+    nodes[1].plane = &planes[1]; nodes[1].parent = &nodes[0];
+    nodes[1].children[0] = (mnode_t *)&leaves[4]; nodes[1].children[1] = (mnode_t *)&leaves[3];
+    leaves[0].contents = CONTENTS_SOLID;
+    leaves[1].contents = leaves[4].contents = CONTENTS_EMPTY;
+    leaves[2].contents = leaves[3].contents = CONTENTS_WATER;
+    leaves[1].parent = &test_node; leaves[2].parent = &nodes[0];
+    leaves[3].parent = leaves[4].parent = &nodes[1];
+    for (i = 1; i <= 3; ++i) { leaves[i].firstmarksurface = test_marks; leaves[i].nummarksurfaces = 1; }
+    test_surface.flags = SURF_DRAWTURB;
+    test_surface.extents[0] = test_surface.extents[1] = 16384;
+    /* The pool's leaf under x < 64 has a second water face, where the
+     * cave's air meets it at y = 1000. */
+    memset(vertices, 0, sizeof(vertices)); memset(edges, 0, sizeof(edges));
+    memcpy(vertices, test_vertices, sizeof(test_vertices));
+    for (i = 4; i < 8; ++i) {
+        vertices[i].position[0] = i == 5 || i == 6 ? 48 : 16;
+        vertices[i].position[1] = 1000;
+        vertices[i].position[2] = i >= 6 ? -16 : -112;
+    }
+    for (i = 0; i < 8; ++i) {
+        edges[i].v[0] = i; edges[i].v[1] = (i & 4) + ((i + 1) & 3);
+        surfedges[i] = i;
+    }
+    test_model.vertexes = vertices; test_model.edges = edges; test_model.surfedges = surfedges;
+    side_face = test_surface;
+    side_face.plane = &planes[1];
+    side_face.firstedge = 4;
+    pool_marks[0] = &test_surface; pool_marks[1] = &side_face;
+    leaves[3].firstmarksurface = pool_marks; leaves[3].nummarksurfaces = 2;
+    test_model.leafs = leaves; test_model.numleafs = 4;
+    /* The air sees itself; the pool's leaves see each other, and the one
+     * under x < 64 the cave; the cave sees that one. */
+    rows[1] = 1; rows[2] = 2 | 4; rows[3] = 2 | 4 | 8; rows[4] = 4 | 8;
+    test_vis_rows = rows;
+    r_viewleaf = &leaves[1];
+#define MARKED(leaf) ((leaf).visframe == r_visframecount)
+
+    /* Opaque water: the air alone. */
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1);
+    assert(MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]) && !MARKED(leaves[4]));
+    /* Translucent: asked again for the same leaf, and both leaves under
+     * the face are found, by its middle and by its corners, and what they
+     * see is added, the cave with it. The air on the near side of the face
+     * is no other medium and is not asked about; and it goes one surface
+     * deep: the pool's own face on the cave is not looked across. */
+    r_wateralpha.value = .4f;
+    marked = r_visframecount;
+    begin_frame();
+    assert(r_visframecount == marked + 1 && pvs_calls == calls + 4);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    assert(MARKED(test_node) && MARKED(nodes[0]) && MARKED(nodes[1]));
+    /* Kept while the view stays in its leaf and water stays translucent. */
+    r_wateralpha.value = .7f;
+    begin_frame();
+    r_wateralpha.value = 0;
+    begin_frame();
+    assert(r_visframecount == marked + 1 && pvs_calls == calls + 4);
+    /* Opaque again: the air alone again. */
+    r_wateralpha.value = 1;
+    begin_frame();
+    assert(pvs_calls == calls + 5);
+    assert(MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]) && !MARKED(leaves[4]));
+
+    /* From under water, looking up: the air is across the face. */
+    r_wateralpha.value = .4f;
+    r_viewleaf = &leaves[3];
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 2);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    r_wateralpha.value = 1;
+    begin_frame();
+    assert(!MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+
+    /* A map made for translucent water: the air sees the pool, so there
+     * is nothing to add across the pool's surface, and what the pool sees
+     * is not asked for. */
+    rows[1] = 1 | 2 | 4;
+    leaves[3].nummarksurfaces = 1;
+    r_wateralpha.value = .4f;
+    r_viewleaf = &leaves[1];
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && !MARKED(leaves[4]));
+    /* But the pool is in view now, and so is its face on the cave: that
+     * one is looked across, from the water into the cave's air. */
+    leaves[3].nummarksurfaces = 2;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 2 && MARKED(leaves[4]));
+    rows[1] = 1;
+
+    /* Only a water face is looked across, */
+    test_surface.flags = 0;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    test_surface.flags = SURF_DRAWTURB;
+    /* only into another medium, */
+    leaves[2].contents = leaves[3].contents = CONTENTS_EMPTY;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    /* and never into rock. */
+    leaves[2].contents = leaves[3].contents = CONTENTS_SOLID;
+    XGL_WorldNewMap();
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls + 1 && MARKED(leaves[1]) && !MARKED(leaves[2]) && !MARKED(leaves[3]));
+    leaves[2].contents = leaves[3].contents = CONTENTS_WATER;
+    /* With r_novis everything is in view and nothing is asked. */
+    r_novis.value = 1;
+    calls = pvs_calls;
+    begin_frame();
+    assert(pvs_calls == calls);
+    assert(MARKED(leaves[1]) && MARKED(leaves[2]) && MARKED(leaves[3]) && MARKED(leaves[4]));
+    r_novis.value = 0;
+#undef MARKED
+    XGL_DrawWater();
+    test_vis_rows = NULL;
+    XGL_WorldShutdown();
 }
 
 static void test_projected_detail_priority(void)
@@ -4042,12 +4246,26 @@ static void test_shape_grain_setting(void)
     begin_frame();
     assert(texel_calls == calls + 1 && strstr(printed, "1 in 0.5 s, 0 with shapes\n"));
     assert(!XGL_SurfaceShapes(&test_surface) && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    /* Looking textures over for figures is asked for the same way: they
+     * are examined again in the next frame, and then no more until it is
+     * taken back. */
+    calls = texel_calls;
+    xgl_shapefigures.value = 1;
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    xgl_shapefigures.value = 0;
+    begin_frame();
+    assert(texel_calls == calls + 2);
+    begin_frame();
+    assert(texel_calls == calls + 2);
     XGL_WorldShutdown();
 }
 
 static void test_shape_limits(void)
 {
-    int i, triangles;
+    int i, triangles, short_triangles, large, step;
     /* A face that shows the texture sixteen times. Every cut would
      * make more pieces than one mesh holds: it is cut at the finest step
      * that fits, and that is found out once. */
@@ -4066,22 +4284,62 @@ static void test_shape_limits(void)
     assert(xgl_surfaces[0].shape_step == xgl_surfaces[0].shape_most - 1);
     assert(xgl_surfaces[0].shape_need > xgl_surfaces[0].shape_step);
     triangles = xgl_surfaces[0].detail.count / 3;
-    assert(triangles > 2 && triangles <= XGL_SHAPE_TRIANGLES && captured_count == triangles * 3);
+    step = xgl_surfaces[0].shape_step;
+    assert(triangles > 2 && triangles <= XGL_SHAPE_TRIANGLES_LEAST && captured_count == triangles * 3);
     assert(fabs(captured_area() - 256.0f * 256.0f) < 16);
     assert(profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 2 && xgl_detail_built == triangles);
     begin_frame();
     assert(captured_count == triangles * 3 && !xgl_detail_built);
     assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
     /* With pieces kept so short for the light that no step fits, the face
-     * keeps its plain mesh, and is not tried again either. */
+     * is cut all the same, the light carried over longer pieces than was
+     * asked: as many as fit. It is not left plain, and is not built again. */
     xgl_subdivide.value = 8;
     begin_frame();
-    assert(!xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_most == 1);
-    assert(!xgl_surfaces[0].shape_step && xgl_surfaces[0].shape_need > 0);
-    assert(captured_count == 6 && xgl_detail_built == XGL_DETAIL_ATTEMPT);
-    assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_step > 0);
+    assert(xgl_surfaces[0].shape_need > 0);
+    short_triangles = xgl_surfaces[0].detail.count / 3;
+    /* More than the pieces alone came to, with light at 256, and within
+     * the limit. */
+    assert(short_triangles >= triangles && short_triangles <= XGL_SHAPE_TRIANGLES_LEAST);
+    assert(captured_count == short_triangles * 3);
+    assert(fabs(captured_area() - 256.0f * 256.0f) < 16);
+    assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
     begin_frame();
-    assert(captured_count == 6 && !xgl_detail_built);
+    assert(captured_count == short_triangles * 3 && !xgl_detail_built);
+    assert(!profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS]);
+    /* xgl_shapeface gives a face more than 256 triangles, up to 1024: the
+     * same face is then cut at a finer step than fitted before, with more
+     * triangles. Less than 256 is 256 and more than 1024 is 1024. */
+    xgl_subdivide.value = 256;
+    xgl_shapeface.value = 1024;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.vertices && xgl_surfaces[0].shape_step > step);
+    large = xgl_surfaces[0].detail.count / 3;
+    assert(large > XGL_SHAPE_TRIANGLES_LEAST && large <= XGL_SHAPE_TRIANGLES);
+    assert(captured_count == large * 3 && fabs(captured_area() - 256.0f * 256.0f) < 16);
+    xgl_shapeface.value = 100000;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.count / 3 == large);
+    /* Too much for one mesh loses its fine light before any of its cuts:
+     * with pieces asked so short that this step no longer fits, the face
+     * is cut at the same step, in at least as many triangles, and not at a
+     * lower step that would fit with the light as asked. */
+    i = xgl_surfaces[0].shape_step;
+    xgl_subdivide.value = 8;
+    begin_frame();
+    assert(xgl_surfaces[0].shape_step == i);
+    assert(xgl_surfaces[0].detail.count / 3 >= large && xgl_surfaces[0].detail.count / 3 <= XGL_SHAPE_TRIANGLES);
+    assert(captured_count == xgl_surfaces[0].detail.count && fabs(captured_area() - 256.0f * 256.0f) < 16);
+    xgl_subdivide.value = 256;
+    xgl_shapeface.value = 512;
+    begin_frame();
+    i = xgl_surfaces[0].detail.count / 3;
+    assert(i >= triangles && i <= 512 && i <= large && captured_count == i * 3);
+    xgl_shapeface.value = 16;
+    begin_frame();
+    assert(xgl_surfaces[0].detail.count / 3 == triangles && xgl_surfaces[0].shape_step == step);
+    xgl_shapeface.value = 0;
     XGL_WorldShutdown();
 }
 
@@ -5171,6 +5429,7 @@ int main(void)
     test_cache_and_styles();
     test_projected_detail_priority();
     test_pvs_and_fallback();
+    test_water_visibility();
     test_profile_cache_events();
     test_brush_water_and_point_light();
     test_animated_water_and_sky();
@@ -5179,6 +5438,7 @@ int main(void)
     test_illuminated_copies();
     test_map_load_prebuild();
     test_flat_walls();
+    test_cache_limit();
     test_detail_build_limit();
     test_detail_hysteresis();
     test_detail_eviction();

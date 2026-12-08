@@ -69,6 +69,10 @@ void XGL_SetFrameKeep(int lines);
 /* For the frame begun last: 0 if everything was cleared; else the number
  * of frames running, this one included, whose clears left the same rows. */
 int XGL_FrameKeepStreak(void);
+/* Whether, on the board in use, a status bar left in place pays at any
+ * size of window, and not only in a small one. */
+int XGL_DeviceKeepsBar(void);
+const char *XGL_DeviceName(void);
 void XGL_SetConsoleClip(int lines);
 void XGL_BeginScene(void);
 /* Positions and unit normals are in Quake world coordinates. */
@@ -251,6 +255,10 @@ void XGL_ShapesClear(void);
  * it changes, every division is forgotten: which textures have shapes was
  * settled under the other judgement. */
 void XGL_ShapesJudge(float grain);
+/* Whether textures are looked over for closed figures, a disc, a star, a
+ * rune, and divided along them where that describes the texture better.
+ * When it changes, every division is forgotten. */
+void XGL_ShapesFigures(int on);
 /* A new map's textures are loaded: forget the divisions of those that have
  * gone or changed, and keep the rest. */
 void XGL_ShapesSweep(void);
@@ -270,16 +278,18 @@ typedef struct {
  * make every cut that terms asking more do. */
 int XGL_ShapeCuts(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms);
 /* The most corners a face or a piece of one may have, and the most
- * triangles the pieces of one face may come to. */
+ * triangles the pieces of one face may ever come to; a face is cut within
+ * a limit of its own, from the least of these to the most. */
 #define XGL_SHAPE_CORNERS 96
-#define XGL_SHAPE_TRIANGLES 256
+#define XGL_SHAPE_TRIANGLES 1024
+#define XGL_SHAPE_TRIANGLES_LEAST 256
 /* Cut a face, given as the texture coordinates of its corners in order,
  * into pieces along a division. Pieces longer than `longest` texels are
  * halved. Returns the number of pieces; 0 when the face shows nothing that
  * the terms cut; -1 when the pieces are too many for one face or come to
- * more than XGL_SHAPE_TRIANGLES. */
+ * more than `triangles`, which is held to XGL_SHAPE_TRIANGLES. */
 int XGL_ShapeCutFace(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms,
-                     float (*st)[2], int count, float longest);
+                     float (*st)[2], int count, float longest, int triangles);
 /* One piece of the face cut last. Its corners, in texture coordinates,
  * include those of its neighbors that lie along its sides. It is drawn as a
  * fan of triangles from its first corner or, with `center`, from its

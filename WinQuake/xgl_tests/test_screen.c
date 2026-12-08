@@ -177,6 +177,8 @@ void XGL_BeginFrame(void)
     event('B');
 }
 int XGL_FrameKeepStreak(void) { return keep_streak; }
+static int device_keeps;
+int XGL_DeviceKeepsBar(void) { return device_keeps; }
 void XGL_SetConsoleClip(int lines) { (void)lines; }
 void V_RenderView(void) { event('V'); }
 void V_UpdatePalette(void) {}
@@ -282,6 +284,18 @@ static void test_status_bar_kept(void)
     assert(!XGL_StatusBarKeepLines());
     vid.width = 640; vid.height = 480;
     assert(!XGL_StatusBarKeepLines());
+    /* Unless the board is one where it pays in any window; and there, as
+     * anywhere, 0 still refuses it and what covers the bar rules it out. */
+    device_keeps = 1;
+    assert(XGL_StatusBarKeepLines() == 48);
+    vid.width = 1280; vid.height = 1024;
+    assert(XGL_StatusBarKeepLines() == 48);
+    scr_con_current = 1; assert(!XGL_StatusBarKeepLines()); scr_con_current = 0;
+    xgl_keepbar.value = 0; assert(!XGL_StatusBarKeepLines());
+    xgl_keepbar.value = -1;
+    device_keeps = 0;
+    assert(!XGL_StatusBarKeepLines());
+    vid.width = 640; vid.height = 480;
     xgl_keepbar.value = 1;
     assert(XGL_StatusBarKeepLines() == 48);
     /* The smaller bar is kept the same way; no bar, nothing to keep. */

@@ -27,8 +27,9 @@ it. Startup also prints the gamma each such visual reports: a corrected
 visual is taken to report 1 and an uncorrected one about 2.2, and if a
 board turns out to report the other way round the picture will look washed
 out and `-visualid` with the other visual puts it right. On a board with one
-such visual, such as the ZX, nothing changes. This has not been run on
-those boards.
+such visual, such as the ZX, nothing changes. A Creator3D Series 3
+reported 2.22 for its non-linear visuals and 1.00 for its linear ones, as
+assumed.
 `-display`, `-visualid`, `-width`, `-height`, `-winsize` and `-nomouse` select
 the display/window/input settings. The video menu offers window sizes.
 Original Quake console, save/load, demo, mouse sensitivity and key bindings

@@ -9,7 +9,12 @@
 #include "xgl_profile.h"
 #include "xgl_smp.h"
 
-#define XGL_WORLD_CACHE_BYTES (8UL * 1024UL * 1024UL)
+/* What the world's meshes may take in all: so much unless xgl_detailcache
+ * gives them more, and never more than the most. */
+#define XGL_WORLD_CACHE_LEAST (8UL * 1024UL * 1024UL)
+#define XGL_WORLD_CACHE_MOST (64UL * 1024UL * 1024UL)
+#define XGL_WORLD_CACHE_BYTES XGL_WorldCacheBytes()
+static size_t XGL_WorldCacheBytes (void);
 #define XGL_WATER_QUEUE 4096
 #define XGL_WORLD_BATCH 384
 /* External brush models (ammo and health boxes) keep their own small mesh
@@ -28,7 +33,9 @@
  * distinct vertices than triangles. The edge table also keeps the edges that
  * refinement has split. */
 #define XGL_MESH_TRIANGLES 1024
-#define XGL_MESH_VERTICES (XGL_MESH_TRIANGLES + 2)
+/* A mesh cut along shapes shares no vertex between two pieces, which may
+ * be of different colors: it has up to two vertices to a triangle. */
+#define XGL_MESH_VERTICES (2 * XGL_MESH_TRIANGLES + 2)
 #define XGL_MESH_EDGES 4096
 #define XGL_MESH_SLOTS 8192
 #define XGL_MESH_POLYGON 64
@@ -189,11 +196,12 @@ static int *xgl_world_order, *xgl_detail_order, *xgl_detail_sorted, xgl_world_co
 static int xgl_hidden_count;
 static model_t *xgl_pvs_world;
 static mleaf_t *xgl_pvs_leaf;
-static int xgl_pvs_novis;
+static int xgl_pvs_novis, xgl_pvs_water;
 /* The settings the cached meshes were built with. */
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
-static float xgl_cache_flat;
+static float xgl_cache_figures;
+static float xgl_cache_flat, xgl_cache_shapeface;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
 static int xgl_coarsen_frame = -1;
@@ -210,7 +218,7 @@ static xgl_sky_filter_t xgl_sky;
 static int xgl_world_prebuild = 1;
 /* Load-time building stops here, leaving the rest of the cache for detail
  * meshes and for the faces of a very large map, which then build on demand. */
-static size_t xgl_prebuild_bytes = XGL_WORLD_CACHE_BYTES / 8 * 5;
+static size_t xgl_prebuild_bytes = XGL_WORLD_CACHE_LEAST / 8 * 5;
 /* The backend's gamma table, copied when its revision changes. */
 static float xgl_gamma[256];
 static unsigned int xgl_gamma_revision;
@@ -233,6 +241,13 @@ cvar_t xgl_detailtris = {"xgl_detailtris", "3072", false, false, 0, NULL};
 cvar_t xgl_detaildistance = {"xgl_detaildistance", "512", false, false, 0, NULL};
 cvar_t xgl_detailbuild = {"xgl_detailbuild", "192", false, false, 0, NULL};
 cvar_t xgl_detailerror = {"xgl_detailerror", "16", false, false, 0, NULL};
+/* How many megabytes the world's meshes may take in all, 8 to 64. Every
+ * face's coarse mesh is kept, and the detailed and cut meshes have the
+ * rest: when it is full, those longest undrawn are dropped, and built again
+ * if they come back into view. Where many detailed triangles are allowed
+ * in a frame, 8 megabytes is too little to keep what a level shows from one
+ * room to the next. It is 8 from medium down, 12 at high and 16 at ultra. */
+cvar_t xgl_detailcache = {"xgl_detailcache", "8", false, false, 0, NULL};
 cvar_t xgl_detailface = {"xgl_detailface", "192", false, false, 0, NULL};
 cvar_t xgl_detailedge = {"xgl_detailedge", "16", false, false, 0, NULL};
 cvar_t xgl_detaildensity = {"xgl_detaildensity", "160", false, false, 0, NULL};
@@ -245,6 +260,13 @@ cvar_t xgl_shapeworth = {"xgl_shapeworth", ".5", false, false, 0, NULL};
  * is cut out to. */
 cvar_t xgl_shapedensity = {"xgl_shapedensity", "2", false, false, 0, NULL};
 cvar_t xgl_shapereach = {"xgl_shapereach", "1.25", false, false, 0, NULL};
+/* The most triangles one face cut along shapes may have, 256 to 1024. A
+ * face that would have more is cut at a coarser step, then with the light
+ * carried over longer pieces, and is left plain only if nothing fits. A
+ * large face of a small, busy texture, a tiled floor, wants more than 256
+ * where xgl_subdivide is short and the pieces many: it is 256 from medium
+ * down, 512 at high and 1024 at ultra. */
+cvar_t xgl_shapeface = {"xgl_shapeface", "256", false, false, 0, NULL};
 /* Whether a piece's color runs across it as its part of the texture does,
  * or, at 0, each piece is of one color. */
 cvar_t xgl_shapeshade = {"xgl_shapeshade", "1", false, false, 0, NULL};
@@ -255,6 +277,10 @@ cvar_t xgl_flatwall = {"xgl_flatwall", "1", false, false, 0, NULL};
 /* Above zero, textures with grain are also judged with their grain left
  * out: see XGL_ShapesJudge. */
 cvar_t xgl_shapegrain = {"xgl_shapegrain", ".6", false, false, 0, NULL};
+/* 1: a texture is also looked over for closed figures, a disc, a star, a
+ * rune, and cut along their outlines: see XGL_ShapesFigures. Off to begin
+ * with, as at medium, until its cost in load time is known on the SM61. */
+cvar_t xgl_shapefigures = {"xgl_shapefigures", "0", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
@@ -404,6 +430,17 @@ texture_t *R_TextureAnimation (texture_t *base)
     return XGL_SurfaceTexture(base, currententity);
 }
 
+static size_t XGL_WorldCacheBytes (void)
+{
+    float megabytes;
+    megabytes = xgl_detailcache.value;
+    if (!(megabytes >= XGL_WORLD_CACHE_LEAST / (1024UL * 1024UL))) return XGL_WORLD_CACHE_LEAST;
+    if (megabytes >= XGL_WORLD_CACHE_MOST / (1024UL * 1024UL)) return XGL_WORLD_CACHE_MOST;
+    return (size_t)megabytes * 1024UL * 1024UL;
+}
+
+/* A limit made smaller than what is kept leaves no room until enough of
+ * the detailed meshes have been dropped. */
 static int XGL_CacheFits (size_t bytes)
 {
     return xgl_cache_bytes <= XGL_WORLD_CACHE_BYTES &&
@@ -1149,6 +1186,11 @@ static float XGL_Setting (float value, float low, float high)
 /* A piece's vertices record its node and, times this, the ways it runs
  * across every repeat. A division has fewer nodes than this. */
 #define XGL_SHAPE_NODE_CODES 256
+/* How many times a face that no step of detail fits is tried: as it is,
+ * with the pieces the light is carried over twice and four times as long,
+ * and with them whole. */
+#define XGL_SHAPE_LIGHT_PASSES 4
+#define XGL_SHAPE_LIGHT_WHOLE 1000000.0f
 /* The two kinds of thing cut along shapes: the map's walls, its doors and
  * platforms among them, and the models loaded from files of their own,
  * which are the boxes of health and ammunition. A box is small and there
@@ -1348,7 +1390,8 @@ static int XGL_ShapeVertex (msurface_t *surface, const float *where, const float
 
 /* Lay the pieces of the face cut last into the scratch mesh. Returns 0 when
  * they come to more than one mesh may hold. */
-static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, const float *map)
+static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, const float *map,
+                          int most)
 {
     static xgl_shape_piece_t piece;
     static int index[XGL_SHAPE_CORNERS];
@@ -1360,7 +1403,7 @@ static int XGL_ShapeEmit (msurface_t *surface, int pieces, const float *anchor, 
         if ((p & 15) == 15) XGL_AudioUpdate();
         if (!XGL_ShapePiece(p, &piece)) return 0;
         count = piece.center ? piece.count : piece.count - 2;
-        if (xgl_build.triangle_count + count > XGL_SHAPE_TRIANGLES) return 0;
+        if (xgl_build.triangle_count + count > most) return 0;
         for (i = 0; i < piece.count; ++i) {
             index[i] = XGL_ShapeVertex(surface, piece.corner[i], anchor, map, &piece);
             if (index[i] < 0) return 0;
@@ -1410,6 +1453,8 @@ typedef struct {
      * xgl_subdivide, xgl_detailerror and xgl_detailedge, in their ranges. */
     int detail, shape_step;
     float longest, threshold, minimum;
+    /* The most triangles a mesh cut along shapes may have: xgl_shapeface. */
+    int shape_triangles;
 } xgl_build_request_t;
 
 /* Build, in the scratch, a face's mesh cut along the shapes of its texture
@@ -1423,8 +1468,8 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
     msurface_t *surface = request->surface;
     xgl_shape_tree_t *tree = request->tree;
     vec3_t points[XGL_MESH_POLYGON], first, second;
-    float st[XGL_MESH_POLYGON][2], anchor[5], map[6], e1[2], e2[2], determinant, best;
-    int i, j, k, count, bi, bj, pieces, step, built;
+    float st[XGL_MESH_POLYGON][2], anchor[5], map[6], e1[2], e2[2], determinant, best, longest;
+    int i, j, k, count, bi, bj, pieces, step, built, steps, pass, nothing;
     xgl_build.shape_fit = -1;
     count = surface->numedges;
     if (!tree || count < 3 || count > XGL_MESH_POLYGON) return 0;
@@ -1452,20 +1497,36 @@ static int XGL_BuildShapes (const xgl_build_request_t *request)
         anchor[k] = points[0][k];
     }
     anchor[3] = st[0][0]; anchor[4] = st[0][1];
-    built = 0; step = 0;
-    /* Too much for one mesh: the next step down that cuts less. A step
-     * that cuts nothing this face shows ends it: no lower one will. */
-    for (i = 0; i < request->plan_count; ++i) {
-        step = request->plan_step[i];
-        pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, request->longest);
-        if (!pieces) break;
-        if (pieces > 0 && XGL_ShapeEmit(surface, pieces, anchor, map)) {
-            built = 1;
-            break;
+    built = 0; step = 0; nothing = 0;
+    steps = request->plan_count;
+    /* Too much for one mesh: first the same cuts with the baked light
+     * carried over pieces twice as long, then four times, then over whole
+     * pieces, and only then the next step down, which cuts less. The light
+     * changes slowly across a wall and a shape left out shows more than
+     * light a little coarse: tried the other way about, a large face of a
+     * busy texture lost its cuts to keep its light. A step that cuts
+     * nothing this face shows ends it: no lower one will, at any length of
+     * piece. */
+    for (i = 0; i < steps && !built; ++i) {
+        longest = request->longest;
+        for (pass = 0; pass < XGL_SHAPE_LIGHT_PASSES; ++pass) {
+            pieces = XGL_ShapeCutFace(tree, &request->plan_terms[i], st, count, longest,
+                                      request->shape_triangles);
+            if (!pieces) {
+                steps = i;
+                nothing = !i;
+                break;
+            }
+            if (pieces > 0 && XGL_ShapeEmit(surface, pieces, anchor, map, request->shape_triangles)) {
+                built = 1;
+                step = request->plan_step[i];
+                break;
+            }
+            longest = pass + 2 < XGL_SHAPE_LIGHT_PASSES ? longest * 2 : XGL_SHAPE_LIGHT_WHOLE;
         }
-        /* No step is left once the last has been too much. */
-        step = 0;
     }
+    /* The step asked for is not too much when it cuts nothing here. */
+    if (nothing) step = request->shape_step;
     if (step != request->shape_step) xgl_build.shape_fit = built ? step : 0;
     return built;
 }
@@ -1483,6 +1544,8 @@ static void XGL_BuildPrepare (xgl_build_request_t *request, model_t *model, msur
     request->longest = XGL_Setting(xgl_subdivide.value, 8, 256);
     request->threshold = XGL_Setting(xgl_detailerror.value, 1, 255);
     request->minimum = XGL_Setting(xgl_detailedge.value, 4, 64);
+    request->shape_triangles = (int)XGL_Setting(xgl_shapeface.value, XGL_SHAPE_TRIANGLES_LEAST,
+                                                XGL_SHAPE_TRIANGLES);
     if (surface->numedges < 3 || (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) return;
     if (shape_step > 0) {
         request->tree = XGL_SurfaceShapes(surface);
@@ -2652,7 +2715,9 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_pieces != xgl_shapedensity.value ||
            xgl_cache_shade != xgl_shapeshade.value ||
            xgl_cache_flat != xgl_flatwall.value ||
-           xgl_cache_grain != xgl_shapegrain.value;
+           xgl_cache_shapeface != xgl_shapeface.value ||
+           xgl_cache_grain != xgl_shapegrain.value ||
+           xgl_cache_figures != xgl_shapefigures.value;
 }
 
 /* Which faces make up each wall: those in one plane, facing one way, with
@@ -2775,10 +2840,14 @@ static void XGL_WorldSetup (void)
     xgl_cache_pieces = xgl_shapedensity.value;
     xgl_cache_shade = xgl_shapeshade.value;
     xgl_cache_flat = xgl_flatwall.value;
+    xgl_cache_shapeface = xgl_shapeface.value;
     xgl_cache_grain = xgl_shapegrain.value;
+    xgl_cache_figures = xgl_shapefigures.value;
     /* Which textures have shapes depends on how those with grain are
      * judged: if that has changed they are all examined again, below. */
     XGL_ShapesJudge(xgl_shapegrain.value);
+    /* And on whether they are looked over for figures. */
+    XGL_ShapesFigures(xgl_shapefigures.value != 0);
     /* The steps of detail worked out for the old settings no longer hold. */
     ++xgl_shape_key;
     if (!xgl_cached_world || xgl_cached_world->numsurfaces <= 0) return;
@@ -2800,7 +2869,8 @@ static void XGL_WorldSetup (void)
     }
     if (xgl_surfaces) XGL_FindWalls();
     if (xgl_surfaces && xgl_world_prebuild) XGL_PrebuildWorld();
-    Con_Printf("XGL: sampled BSP cache limited to 8 MiB; detail follows texture and light contrast; complete coarse fallback\n");
+    Con_Printf("XGL: sampled BSP cache limited to %d MiB; detail follows texture and light contrast; complete coarse fallback\n",
+               (int)(XGL_WORLD_CACHE_BYTES / (1024UL * 1024UL)));
     XGL_ExamineShapes();
 }
 
@@ -3301,20 +3371,85 @@ void XGL_DrawWater (void)
     xgl_water_count = 0;
 }
 
+/* What the view's leaf can see when water does not hide what is behind it.
+ * The standard maps were made for opaque water: what a leaf can see stops
+ * at every water surface, and translucent water would show nothing through
+ * it. So for each water face of each leaf in view, what the leaves just
+ * across it can see is added, one surface deep. Those leaves are looked for
+ * a unit either side of the face, at its middle and at points a quarter of
+ * the way in from its corners, and are the ones in another medium than the
+ * leaf the face was found in: water under air, air over water. A leaf
+ * across that is in view already shows that the map was made for
+ * translucent water there, and adds nothing. */
+#define XGL_WATER_VIS_INSET .25f
+static byte *XGL_WaterVis (const byte *vis)
+{
+    static byte seen[MAX_MAP_LEAFS / 8], all[MAX_MAP_LEAFS / 8], crossed[MAX_MAP_LEAFS / 8];
+    model_t *world = cl.worldmodel;
+    mleaf_t *leaf, *other;
+    msurface_t *surface;
+    const byte *more;
+    vec3_t middle, corner, point;
+    int bytes, i, j, k, m, side, index;
+    bytes = (world->numleafs + 7) >> 3;
+    if (bytes > (int)sizeof(seen)) bytes = (int)sizeof(seen);
+    /* A copy: asking what another leaf sees writes over what was given. */
+    memcpy(seen, vis, (size_t)bytes);
+    memcpy(all, vis, (size_t)bytes);
+    memset(crossed, 0, (size_t)bytes);
+    for (i = 0; i < world->numleafs && i < 8 * bytes; ++i) {
+        if (!(seen[i >> 3] & (1 << (i & 7)))) continue;
+        leaf = &world->leafs[i + 1];
+        for (j = 0; j < leaf->nummarksurfaces; ++j) {
+            surface = leaf->firstmarksurface[j];
+            if (!(surface->flags & SURF_DRAWTURB) || surface->numedges < 3) continue;
+            middle[0] = middle[1] = middle[2] = 0;
+            for (k = 0; k < surface->numedges; ++k) {
+                XGL_SurfacePoint(world, surface, k, corner);
+                VectorAdd(middle, corner, middle);
+            }
+            VectorScale(middle, 1.0f / surface->numedges, middle);
+            for (k = 0; k <= surface->numedges; ++k) {
+                if (k < surface->numedges) {
+                    XGL_SurfacePoint(world, surface, k, corner);
+                    for (m = 0; m < 3; ++m) corner[m] += (middle[m] - corner[m]) * XGL_WATER_VIS_INSET;
+                } else VectorCopy(middle, corner);
+                for (side = -1; side <= 1; side += 2) {
+                    for (m = 0; m < 3; ++m) point[m] = corner[m] + side * surface->plane->normal[m];
+                    other = Mod_PointInLeaf(point, world);
+                    index = (int)(other - world->leafs) - 1;
+                    if (index < 0 || index >= world->numleafs || index >= 8 * bytes ||
+                        other->contents == CONTENTS_SOLID || other->contents == leaf->contents) continue;
+                    if ((seen[index >> 3] | crossed[index >> 3]) & (1 << (index & 7))) continue;
+                    crossed[index >> 3] |= (byte)(1 << (index & 7));
+                    more = Mod_LeafPVS(other, world);
+                    for (m = 0; m < bytes; ++m) all[m] |= more[m];
+                }
+            }
+        }
+    }
+    return all;
+}
+
 static void XGL_MarkLeaves (void)
 {
     byte *vis;
     mnode_t *node;
-    int i;
+    int i, water;
     /* Retain the PVS inside a leaf, but invalidate it on r_novis changes and
-     * map/cache transitions. Surface visibility is still marked each frame. */
+     * map/cache transitions, and when water becomes translucent or stops
+     * being. Surface visibility is still marked each frame. */
+    water = r_wateralpha.value < 1;
     if (xgl_pvs_world == cl.worldmodel && xgl_pvs_leaf == r_viewleaf &&
-        xgl_pvs_novis == (r_novis.value != 0)) return;
+        xgl_pvs_novis == (r_novis.value != 0) && xgl_pvs_water == water) return;
     xgl_pvs_world = cl.worldmodel;
     xgl_pvs_leaf = r_viewleaf;
     xgl_pvs_novis = r_novis.value != 0;
+    xgl_pvs_water = water;
     ++r_visframecount;
     vis = r_novis.value ? NULL : Mod_LeafPVS(r_viewleaf, cl.worldmodel);
+    /* Outside the map everything is in view already. */
+    if (vis && water && r_viewleaf != cl.worldmodel->leafs) vis = XGL_WaterVis(vis);
     for (i = 0; i < cl.worldmodel->numleafs; ++i) {
         if (vis && !(vis[i >> 3] & (1 << (i & 7)))) continue;
         node = (mnode_t *)&cl.worldmodel->leafs[i + 1];

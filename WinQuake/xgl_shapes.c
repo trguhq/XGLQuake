@@ -57,6 +57,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+/* The finder of closed figures, a copy to each compilation of this file:
+ * like the examination below it works in static scratch space. */
+#define XGL_FIGURES_STATIC
+#include "xgl_figures.c"
 
 /* This file is compiled twice. The examination of a texture works in the
  * static scratch space below, and in more inside its functions, so one copy
@@ -177,6 +181,8 @@ typedef struct {
     short child[2];
     byte axis, band, paired, second, rect, tilted, sides;
     byte color[3];
+    /* For a cut along a side of a figure, the figure's number and one. */
+    byte figure;
 } xgl_shape_part_t;
 
 /* A way to divide a part: one cut, or the two sides of a thin band. */
@@ -194,6 +200,14 @@ typedef struct {
 extern float xgl_shape_grain;
 #else
 float xgl_shape_grain;
+#endif
+/* Whether textures are looked over for closed figures: a disc, a star, a
+ * rune. Set by XGL_ShapesFigures, and like the grain never while a texture
+ * is being examined. */
+#ifdef XGL_SHAPES_SECOND
+extern int xgl_shape_figures;
+#else
+int xgl_shape_figures;
 #endif
 
 static struct {
@@ -215,6 +229,18 @@ static struct {
      * the window last profiled: the sums over the far side. */
     double far_sum[2][XGL_SHAPE_SIDE + 2][4];
     int far_n[2][XGL_SHAPE_SIDE + 2];
+    /* The texel the repeat begins at. */
+    int origin[2];
+    /* The squared error the division last made leaves. */
+    double rest;
+    /* Figures to be carved into the division, of those in xgl_shape_figure;
+     * what each gains for a piece it adds, carved alone, and about how
+     * many texels across it is; which are still to be carved; how many
+     * were, and the first and last cut of each of those. */
+    int figures, carved;
+    float figure_gain[XGL_FIGURES], figure_width[XGL_FIGURES];
+    byte figure_pending[XGL_FIGURES];
+    short figure_run[XGL_FIGURES][2];
 } xgl_shape;
 
 #define XGL_SHAPE_TEXEL(x, y) xgl_shape.texel[(y) * xgl_shape.width + (x)]
@@ -1098,6 +1124,274 @@ static int XGL_ShapeBetter (double pieces_error, double smooth, double share)
     return (pieces2 > 0 ? pieces2 : 0) < smooth2 * grain_share * grain_share;
 }
 
+/* Figures.
+ *
+ * Straight cuts across a part box a disc or a star in and leave it a flight
+ * of steps. Where xgl_figures.c finds a closed figure in the texture, the
+ * division is cut along the figure's own sides instead: each side is a
+ * straight line like any tilted cut, and a part is cut along the sides that
+ * cross it, one after another, until none does. What is left of the part
+ * lies wholly inside the figure or wholly outside it. The cuts are made in
+ * every part the figure reaches, all at one turn, and count as one thing:
+ * each is given the gain of them all for a piece added and the figure's
+ * width, so that a wall makes all of them or none, and a step of detail
+ * does not end among them.
+ *
+ * A figure takes its turn among the other cuts by that gain, but no later
+ * than the verdict: the texture is judged with its figures in. And the
+ * division with figures is kept only if it leaves less error than the one
+ * without, which is made as it always was. */
+/* The sides of one figure, in every repeat of it that reaches the repeat
+ * being divided. */
+#define XGL_SHAPE_EDGES (4 * XGL_FIGURE_CORNERS)
+/* Stretches of sides in hand while a figure is carved. */
+#define XGL_SHAPE_STRETCHES 8192
+/* A stretch of a side shorter than this, in texels, cuts nothing; a point
+ * this near a line is on it; and one side splits another that passes this
+ * far either way of it. */
+#define XGL_SHAPE_STRETCH_LEAST .75f
+#define XGL_SHAPE_STRETCH_ON .01f
+#define XGL_SHAPE_STRETCH_SPLIT .25f
+
+typedef struct {
+    float from[2], along[2], length;
+} xgl_shape_edge_t;
+/* The stretch of a side from low to high, as shares of its length. */
+typedef struct {
+    float low, high;
+    short edge;
+} xgl_shape_stretch_t;
+
+static xgl_figure_t xgl_shape_figure[XGL_FIGURES];
+static xgl_shape_part_t xgl_shape_kept[XGL_SHAPE_NODES];
+static struct {
+    xgl_shape_edge_t edge[XGL_SHAPE_EDGES];
+    xgl_shape_stretch_t stretch[XGL_SHAPE_STRETCHES];
+    int edges, used, figure, room, added;
+    double gain;
+} xgl_shape_carve;
+
+/* How far the point of a side at share t of its length lies past a line. */
+static float XGL_ShapeFigurePast (const xgl_shape_edge_t *edge, float t, float a, float b, float d)
+{
+    return a * (edge->from[0] + t * edge->along[0]) + b * (edge->from[1] + t * edge->along[1]) - d;
+}
+
+/* What of a stretch lies on one side of a line: where a*x + b*y >= d for
+ * side 1. Returns 0 when too little does, or the stretch runs along it. */
+static int XGL_ShapeFigureClip (xgl_shape_stretch_t *stretch, float a, float b, float d, int side)
+{
+    const xgl_shape_edge_t *edge = &xgl_shape_carve.edge[stretch->edge];
+    float v0, v1, span;
+    v0 = XGL_ShapeFigurePast(edge, stretch->low, a, b, d);
+    v1 = XGL_ShapeFigurePast(edge, stretch->high, a, b, d);
+    if (!side) { v0 = -v0; v1 = -v1; }
+    if (v0 <= XGL_SHAPE_STRETCH_ON && v1 <= XGL_SHAPE_STRETCH_ON) return 0;
+    span = stretch->high - stretch->low;
+    if (v0 < 0) stretch->low += span * -v0 / (v1 - v0);
+    else if (v1 < 0) stretch->high -= span * -v1 / (v0 - v1);
+    return (stretch->high - stretch->low) * edge->length >= XGL_SHAPE_STRETCH_LEAST;
+}
+
+/* The line a side lies along: the part's own kind of cut where it is
+ * upright or level, so that it is drawn as those are. */
+static int XGL_ShapeFigureLine (const xgl_shape_edge_t *edge, float *a, float *b, float *d)
+{
+    *a = edge->along[1] / edge->length; *b = -edge->along[0] / edge->length;
+    *d = *a * edge->from[0] + *b * edge->from[1];
+    if (fabs(*b) < 1e-4f) { *d /= *a; *a = 1; *b = 0; return 0; }
+    if (fabs(*a) < 1e-4f) { *d /= *b; *a = 0; *b = 1; return 1; }
+    return 2;
+}
+
+/* Of the stretches in a part, the one to cut along first: the one whose
+ * line splits the fewest of the others, and of those the longest. */
+static int XGL_ShapeFigureChoose (int first, int count)
+{
+    const xgl_shape_stretch_t *stretch, *other;
+    const xgl_shape_edge_t *edge;
+    float a, b, d, v0, v1, length, best_length;
+    int i, j, splits, best, best_splits;
+    best = first; best_splits = count; best_length = -1;
+    for (i = first; i < first + count; ++i) {
+        stretch = &xgl_shape_carve.stretch[i];
+        XGL_ShapeFigureLine(&xgl_shape_carve.edge[stretch->edge], &a, &b, &d);
+        splits = 0;
+        for (j = first; j < first + count; ++j) {
+            if (j == i) continue;
+            other = &xgl_shape_carve.stretch[j];
+            edge = &xgl_shape_carve.edge[other->edge];
+            v0 = XGL_ShapeFigurePast(edge, other->low, a, b, d);
+            v1 = XGL_ShapeFigurePast(edge, other->high, a, b, d);
+            if ((v0 > XGL_SHAPE_STRETCH_SPLIT && v1 < -XGL_SHAPE_STRETCH_SPLIT) ||
+                (v0 < -XGL_SHAPE_STRETCH_SPLIT && v1 > XGL_SHAPE_STRETCH_SPLIT)) ++splits;
+        }
+        length = (stretch->high - stretch->low) * xgl_shape_carve.edge[stretch->edge].length;
+        if (splits < best_splits || (splits == best_splits && length > best_length)) {
+            best = i; best_splits = splits; best_length = length;
+        }
+    }
+    return best;
+}
+
+/* Cut a part that has no cut along a side. Returns 1 when it is cut; 0 when
+ * the line has all the part's texels to one side; -1 when there is no room
+ * for more pieces. */
+static int XGL_ShapeFigureCut (int index, const xgl_shape_edge_t *edge)
+{
+    xgl_shape_part_t *part = &xgl_shape.part[index], was;
+    int first = xgl_shape.count;
+    if (xgl_shape_carve.room < 1 || first + 2 > XGL_SHAPE_NODES) return -1;
+    was = *part;
+    part->axis = (byte)XGL_ShapeFigureLine(edge, &part->a, &part->b, &part->d);
+    part->d2 = -1; part->band = part->paired = part->second = 0;
+    XGL_ShapeTake(first, index, 0);
+    XGL_ShapeTake(first + 1, index, 1);
+    if (!xgl_shape.part[first].n || !xgl_shape.part[first + 1].n) {
+        *part = was;
+        return 0;
+    }
+    part->child[0] = (short)first; part->child[1] = (short)(first + 1);
+    part->tilted = 1;
+    part->figure = (byte)(xgl_shape_carve.figure + 1);
+    part->total = (float)(XGL_ShapeError(part->sum, part->n) -
+                          XGL_ShapeError(xgl_shape.part[first].sum, xgl_shape.part[first].n) -
+                          XGL_ShapeError(xgl_shape.part[first + 1].sum, xgl_shape.part[first + 1].n));
+    xgl_shape_carve.gain += part->total;
+    xgl_shape.count += 2;
+    --xgl_shape_carve.room; ++xgl_shape_carve.added;
+    return 1;
+}
+
+/* Carve the stretches that lie in a part into it and into the parts it has
+ * been cut into. Returns 0 when there is no room to finish. */
+static int XGL_ShapeFigureWalk (int index, int first, int count)
+{
+    xgl_shape_part_t *part = &xgl_shape.part[index];
+    xgl_shape_stretch_t *stretch;
+    int side, i, n, start, pick, cut;
+    if (part->child[0] < 0) {
+        for (;;) {
+            if (!count) return 1;
+            pick = XGL_ShapeFigureChoose(first, count);
+            cut = XGL_ShapeFigureCut(index, &xgl_shape_carve.edge[xgl_shape_carve.stretch[pick].edge]);
+            if (cut < 0) return 0;
+            if (cut) break;
+            xgl_shape_carve.stretch[pick] = xgl_shape_carve.stretch[first + --count];
+        }
+    }
+    for (side = 0; side < 2; ++side) {
+        start = xgl_shape_carve.used; n = 0;
+        for (i = 0; i < count; ++i) {
+            if (xgl_shape_carve.used == XGL_SHAPE_STRETCHES) return 0;
+            stretch = &xgl_shape_carve.stretch[xgl_shape_carve.used];
+            *stretch = xgl_shape_carve.stretch[first + i];
+            if (XGL_ShapeFigureClip(stretch, part->a, part->b, part->d, side)) { ++xgl_shape_carve.used; ++n; }
+        }
+        if (n && !XGL_ShapeFigureWalk(part->child[side], start, n)) return 0;
+        xgl_shape_carve.used = start;
+    }
+    return 1;
+}
+
+/* Put the division back as it was before a figure was carved into it,
+ * when it had so many parts. */
+static void XGL_ShapeFigureUndo (int count)
+{
+    memcpy(xgl_shape.part, xgl_shape_kept, (size_t)count * sizeof(xgl_shape.part[0]));
+    xgl_shape.count = count;
+}
+
+/* Carve a figure into the division as it stands, adding at most `room`
+ * pieces. Returns the pieces added, with what they gain in all; 0 when the
+ * figure cuts nothing or will not fit, and the division is as it was. */
+static int XGL_ShapeFigureCarve (int number, int room, double *gain)
+{
+    static const float border[4][3] = {{1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 0}};
+    const xgl_figure_t *figure = &xgl_shape_figure[number];
+    xgl_shape_edge_t *edge;
+    xgl_shape_stretch_t *stretch;
+    float sx, sy, d;
+    int before, kx, ky, ring, rings, first, corners, i, j, k, n, w, h;
+    w = xgl_shape.width; h = xgl_shape.height;
+    before = xgl_shape.count;
+    xgl_shape_carve.edges = 0;
+    rings = 1 + figure->holes;
+    for (ky = -1; ky <= 1; ++ky)
+        for (kx = -1; kx <= 1; ++kx) {
+            sx = (float)(kx * w - xgl_shape.origin[0]); sy = (float)(ky * h - xgl_shape.origin[1]);
+            /* A disc's corners may lie a little outside its texels' box. */
+            if (figure->box[2] + sx <= -2 || figure->box[0] + sx >= w + 2 ||
+                figure->box[3] + sy <= -2 || figure->box[1] + sy >= h + 2) continue;
+            first = 0;
+            for (ring = 0; ring < rings; ++ring) {
+                corners = ring ? figure->hole[ring - 1] : figure->outline;
+                for (i = 0; i < corners; ++i) {
+                    if (xgl_shape_carve.edges == XGL_SHAPE_EDGES) return 0;
+                    j = i + 1 < corners ? i + 1 : 0;
+                    edge = &xgl_shape_carve.edge[xgl_shape_carve.edges];
+                    edge->from[0] = figure->corner[first + i][0] + sx;
+                    edge->from[1] = figure->corner[first + i][1] + sy;
+                    edge->along[0] = figure->corner[first + j][0] - figure->corner[first + i][0];
+                    edge->along[1] = figure->corner[first + j][1] - figure->corner[first + i][1];
+                    edge->length = (float)sqrt(edge->along[0] * edge->along[0] + edge->along[1] * edge->along[1]);
+                    if (edge->length >= XGL_SHAPE_STRETCH_LEAST) ++xgl_shape_carve.edges;
+                }
+                first += corners;
+            }
+        }
+    /* What of each side lies in the repeat. */
+    n = 0;
+    for (i = 0; i < xgl_shape_carve.edges; ++i) {
+        stretch = &xgl_shape_carve.stretch[n];
+        stretch->edge = (short)i; stretch->low = 0; stretch->high = 1;
+        for (k = 0; k < 4; ++k) {
+            d = k == 1 ? (float)w : (k == 3 ? (float)h : 0);
+            if (!XGL_ShapeFigureClip(stretch, border[k][0], border[k][1], d, !(k & 1))) break;
+        }
+        if (k == 4) ++n;
+    }
+    if (!n) return 0;
+    memcpy(xgl_shape_kept, xgl_shape.part, (size_t)before * sizeof(xgl_shape.part[0]));
+    xgl_shape_carve.figure = number; xgl_shape_carve.room = room;
+    xgl_shape_carve.added = 0; xgl_shape_carve.gain = 0;
+    xgl_shape_carve.used = n;
+    if (!XGL_ShapeFigureWalk(0, 0, n) || !xgl_shape_carve.added) {
+        XGL_ShapeFigureUndo(before);
+        return 0;
+    }
+    for (i = 0; i < xgl_shape.count; ++i)
+        if (xgl_shape.part[i].figure == number + 1 && (i >= before || xgl_shape_kept[i].child[0] < 0))
+            xgl_shape.part[i].gain = (float)(xgl_shape_carve.gain / xgl_shape_carve.added);
+    *gain = xgl_shape_carve.gain;
+    return xgl_shape_carve.added;
+}
+
+/* The figure still to be carved that gains most; -1 when there is none. */
+static int XGL_ShapeFigureNext (void)
+{
+    int i, next = -1;
+    for (i = 0; i < xgl_shape.figures; ++i)
+        if (xgl_shape.figure_pending[i] && (next < 0 || xgl_shape.figure_gain[i] > xgl_shape.figure_gain[next]))
+            next = i;
+    return next;
+}
+
+/* Look the texture over for figures. Returns how many there are to carve. */
+static int XGL_ShapeFiguresFind (const byte *texels, int width, int height)
+{
+    const xgl_figure_t *figure;
+    int i, count, longer;
+    count = XGL_FiguresFind(texels, width, height, xgl_palette, xgl_shape_figure, XGL_FIGURES);
+    for (i = 0; i < count; ++i) {
+        figure = &xgl_shape_figure[i];
+        longer = figure->box[2] - figure->box[0] > figure->box[3] - figure->box[1] ?
+                 figure->box[2] - figure->box[0] : figure->box[3] - figure->box[1];
+        xgl_shape.figure_width[i] = longer > 0 ? (float)figure->area / longer : 0;
+    }
+    return count;
+}
+
 /* Divide the repeat, most telling cut first, and say whether the texture
  * has shapes. First with upright and level cuts only, as far as the verdict
  * looks: a texture nowhere near having shapes is left at that. One that may
@@ -1110,8 +1404,8 @@ static int XGL_ShapeBetter (double pieces_error, double smooth, double share)
 static int XGL_ShapeDivide (double smooth)
 {
     xgl_shape_part_t *part, *rest_part;
-    double whole, rest, pieces_error, plain_error, texels, stop_gain;
-    int i, best, leaves, pass, tilt, worse, first, judged, structured, enough, w, h;
+    double whole, rest, pieces_error, plain_error, texels, stop_gain, gained;
+    int i, best, leaves, pass, tilt, worse, first, judged, structured, enough, w, h, figure, added, cut;
     w = xgl_shape.width; h = xgl_shape.height;
     texels = 3.0 * w * h;
     /* As many pieces as the triangles of the smooth mesh would pay for. */
@@ -1129,16 +1423,57 @@ static int XGL_ShapeDivide (double smooth)
         xgl_shape.count = 1; leaves = 1; rest = whole; judged = 0;
         part = &xgl_shape.part[0];
         part->child[0] = part->child[1] = -1; part->tilted = part->paired = 0;
+        part->figure = 0;
         XGL_ShapeBest(0);
         pieces_error = sqrt(whole / texels);
+        /* Each figure is weighed by what it gains carved alone, and must
+         * gain what any cut must. */
+        xgl_shape.carved = 0;
+        for (i = 0; i < xgl_shape.figures; ++i) {
+            if (!pass) {
+                added = XGL_ShapeFigureCarve(i, XGL_SHAPE_PIECES - 1, &gained);
+                xgl_shape.figure_gain[i] = added ? (float)(gained / added) : 0;
+                if (added) XGL_ShapeFigureUndo(1);
+            }
+            xgl_shape.figure_pending[i] = (byte)(xgl_shape.figure_gain[i] >= XGL_SHAPE_STOP * w * h &&
+                                                 xgl_shape.figure_gain[i] >= stop_gain);
+        }
         while (leaves < XGL_SHAPE_PIECES && xgl_shape.count + 2 <= XGL_SHAPE_NODES) {
             XGL_AudioUpdate();
             best = -1;
             for (i = 0; i < xgl_shape.count; ++i)
                 if (xgl_shape.part[i].child[0] < 0 && xgl_shape.part[i].gain > 0 &&
                     (best < 0 || xgl_shape.part[i].gain > xgl_shape.part[best].gain)) best = i;
-            if (best < 0 || xgl_shape.part[best].gain < XGL_SHAPE_STOP * w * h) break;
-            if (judged && xgl_shape.part[best].gain < stop_gain) break;
+            cut = best >= 0 && xgl_shape.part[best].gain >= XGL_SHAPE_STOP * w * h &&
+                  !(judged && xgl_shape.part[best].gain < stop_gain);
+            figure = XGL_ShapeFigureNext();
+            if (figure >= 0 && (!cut || xgl_shape.figure_gain[figure] >= xgl_shape.part[best].gain ||
+                                (!judged && leaves + 1 >= enough))) {
+                /* A figure's turn: before the cut that gains less, and
+                 * before the verdict in any case. */
+                xgl_shape.figure_pending[figure] = 0;
+                first = xgl_shape.count;
+                added = XGL_ShapeFigureCarve(figure, XGL_SHAPE_PIECES - leaves, &gained);
+                if (added && (gained / added < XGL_SHAPE_STOP * w * h || gained / added < stop_gain)) {
+                    /* Among the cuts made already it gains too little. */
+                    XGL_ShapeFigureUndo(first);
+                    added = 0;
+                }
+                if (!added) continue;
+                xgl_shape.figure_run[xgl_shape.carved][0] = (short)((first - 1) / 2 + 1);
+                xgl_shape.figure_run[xgl_shape.carved][1] = (short)((xgl_shape.count - 1) / 2);
+                ++xgl_shape.carved;
+                leaves += added; rest -= gained;
+                for (i = first; i < xgl_shape.count; ++i) {
+                    if (xgl_shape.part[i].child[0] >= 0) continue;
+                    XGL_ShapeBest(i);
+                    if (tilt) XGL_ShapeCorner(i);
+                }
+                if (judged) continue;
+                if (XGL_ShapeFigureNext() >= 0 && leaves + 1 >= enough) continue;
+                cut = 0;
+            } else if (!cut) break;
+            if (cut) {
             part = &xgl_shape.part[best];
             if (tilt && !part->tilted) XGL_ShapeTilt(best);
             first = xgl_shape.count;
@@ -1170,6 +1505,7 @@ static int XGL_ShapeDivide (double smooth)
                 XGL_ShapeBest(first); XGL_ShapeBest(first + 1);
                 if (tilt) { XGL_ShapeCorner(first); XGL_ShapeCorner(first + 1); }
             }
+            }
             if (judged) continue;
             pieces_error = sqrt((rest > 0 ? rest : 0) / texels);
             if (leaves < enough) continue;
@@ -1180,6 +1516,7 @@ static int XGL_ShapeDivide (double smooth)
             /* Tilting may yet win a near miss, so the first pass ends here. */
             if (!pass || !structured) break;
         }
+        xgl_shape.rest = rest;
         if (!judged) {
             structured = XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) &&
                          smooth - pieces_error >= XGL_SHAPE_MARGIN;
@@ -1305,9 +1642,10 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     unsigned int *texel, *row;
     double *table, *above;
     void *memory;
+    double smooth, plain_rest;
     float near_width, far_width;
     size_t texel_bytes, row_bytes, table_bytes, span_bytes;
-    int x, y, c, i, sx, sy;
+    int x, y, c, i, k, sx, sy, structured, plain, found;
     texel_bytes = (size_t)width * height * sizeof(xgl_shape.texel[0]);
     row_bytes = (size_t)(width + 1) * height * sizeof(xgl_shape.row[0]);
     table_bytes = (size_t)(width + 1) * (height + 1) * sizeof(xgl_shape.table[0]);
@@ -1323,6 +1661,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     XGL_ShapeLines(texels, width, height);
     origin[0] = XGL_ShapeOrigin(xgl_shape_columns, width, height);
     origin[1] = XGL_ShapeOrigin(xgl_shape_rows, height, width);
+    xgl_shape.origin[0] = origin[0]; xgl_shape.origin[1] = origin[1];
     part = &xgl_shape.part[0];
     memset(part, 0, sizeof(*part));
     table = XGL_SHAPE_TABLE(0, 0);
@@ -1358,7 +1697,22 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     for (c = 0; c < 3; ++c) part->color[c] = (byte)(part->sum[c] / part->n + .5);
     xgl_shape.grain = xgl_shape_grain > 0 ? XGL_ShapeGrain() : 0;
     nodes = NULL;
-    if (XGL_ShapeDivide(XGL_ShapeSmooth()) && xgl_shape.count >= 3) {
+    smooth = XGL_ShapeSmooth();
+    xgl_shape.figures = 0;
+    structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+    found = xgl_shape_figures ? XGL_ShapeFiguresFind(texels, width, height) : 0;
+    if (found) {
+        /* Again with its figures carved in; and if that is no nearer the
+         * texture, once more as it was. */
+        plain = structured; plain_rest = xgl_shape.rest;
+        xgl_shape.figures = found;
+        structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+        if (!structured || !xgl_shape.carved || (plain && xgl_shape.rest >= plain_rest)) {
+            xgl_shape.figures = 0;
+            structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+        }
+    }
+    if (structured) {
         nodes = (xgl_shape_node_t *)malloc((size_t)xgl_shape.count * sizeof(*nodes));
         *colors = (byte *)malloc((size_t)xgl_shape.count * 3);
         if (!nodes || !*colors) {
@@ -1384,8 +1738,16 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
             far_width = XGL_ShapeWidth(&xgl_shape.part[part->child[1]]);
             if (far_width < near_width) { node->flags |= XGL_SHAPE_THIN_FAR; node->width = far_width; }
             else node->width = near_width;
+            /* A figure's cuts are all as wide as the figure: where it is
+             * too small to see, none of them is made. */
+            if (part->figure && xgl_shape.figures) node->width = xgl_shape.figure_width[part->figure - 1];
         }
         XGL_ShapeMatched(parted);
+        /* And no step of detail ends among them. */
+        if (xgl_shape.figures)
+            for (i = 0; i < xgl_shape.carved; ++i)
+                for (k = xgl_shape.figure_run[i][0]; k < xgl_shape.figure_run[i][1]; ++k)
+                    if (k < XGL_SHAPE_PIECES) parted[k] = 1;
     }
     free(memory);
     xgl_shape.table = NULL; xgl_shape.texel = NULL; xgl_shape.row = NULL; xgl_shape.span = NULL;
@@ -1482,6 +1844,16 @@ void XGL_ShapesJudge (float grain)
     /* Which textures have shapes was settled under the other judgement. */
     XGL_ShapesClear();
     xgl_shape_grain = grain;
+}
+
+/* Whether textures are looked over for closed figures from now on. */
+void XGL_ShapesFigures (int on)
+{
+    on = on != 0;
+    if (on == xgl_shape_figures) return;
+    /* Every division was made the other way. */
+    XGL_ShapesClear();
+    xgl_shape_figures = on;
 }
 
 /* The textures of a new map are loaded. What is known of a texture that
@@ -1922,9 +2294,9 @@ const xgl_shape_shade_t *XGL_ShapeShades (const xgl_shape_tree_t *tree, texture_
  * corner of its own, so no seam can open between their triangles. */
 
 /* Pieces of a face while it is cut, their corners, and the cuts. */
-#define XGL_CUT_ITEMS 384
-#define XGL_CUT_POOL 12288
-#define XGL_CUT_LINES 1024
+#define XGL_CUT_ITEMS 1536
+#define XGL_CUT_POOL 49152
+#define XGL_CUT_LINES 4096
 /* Corners that lie along cuts: at most two for each corner of the pieces. */
 #define XGL_CUT_ENDS (6 * XGL_SHAPE_TRIANGLES + 64)
 /* The corners of the pieces as they are drawn. A piece has at most two more
@@ -1969,8 +2341,9 @@ static struct {
     int line_first[XGL_CUT_LINES + 1];
     float outline[XGL_CUT_OUTLINE][2];
     int pool_count, item_count, line_count, end_count, outline_count;
-    /* The least triangles the pieces so far can come to. */
-    int least;
+    /* The least triangles the pieces so far can come to, and the most
+     * this face may have. */
+    int least, most;
 } xgl_cut;
 
 /* Whether a node's cut is made. A band's two cuts are made together or not
@@ -2359,7 +2732,7 @@ static int XGL_CutOutline (xgl_cut_item_t *item)
 }
 
 int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms,
-                      float (*st)[2], int count, float longest)
+                      float (*st)[2], int count, float longest, int triangles)
 {
     const xgl_shape_node_t *node;
     xgl_cut_item_t *item;
@@ -2368,6 +2741,7 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
     xgl_cut.tree = tree;
     xgl_cut.item_count = xgl_cut.line_count = xgl_cut.end_count = xgl_cut.outline_count = 0;
     if (count < 3 || count > XGL_SHAPE_CORNERS) return -1;
+    xgl_cut.most = triangles < XGL_SHAPE_TRIANGLES ? triangles : XGL_SHAPE_TRIANGLES;
     xgl_cut.pool_count = count;
     corner = xgl_cut.pool;
     for (i = 0; i < count; ++i, ++corner) {
@@ -2388,7 +2762,7 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
             node = &tree->nodes[item->node];
             if (!XGL_CutWanted(tree, node, terms)) break;
             if (node->width < terms->thin) { item->node = (short)XGL_CutWider(node); continue; }
-            if (!XGL_CutItem(i) || xgl_cut.least > XGL_SHAPE_TRIANGLES) {
+            if (!XGL_CutItem(i) || xgl_cut.least > xgl_cut.most) {
                 xgl_cut.item_count = 0;
                 return -1;
             }
@@ -2398,14 +2772,14 @@ int XGL_ShapeCutFace (const xgl_shape_tree_t *tree, const xgl_shape_terms_t *ter
         xgl_cut.item_count = 0;
         return 0;
     }
-    if (XGL_CutForLight(longest) && xgl_cut.least <= XGL_SHAPE_TRIANGLES && XGL_CutEnds()) {
+    if (XGL_CutForLight(longest) && xgl_cut.least <= xgl_cut.most && XGL_CutEnds()) {
         /* What they do come to, with the corners they take from each
          * other. Nothing has yet been asked about the light on them. */
         total = 0;
         for (i = 0; i < xgl_cut.item_count && total >= 0; ++i) {
             if ((i & 31) == 31) XGL_AudioUpdate();
             n = XGL_CutOutline(&xgl_cut.items[i]);
-            total = n < 0 || total + n > XGL_SHAPE_TRIANGLES ? -1 : total + n;
+            total = n < 0 || total + n > xgl_cut.most ? -1 : total + n;
         }
     } else total = -1;
     if (total < 0) {

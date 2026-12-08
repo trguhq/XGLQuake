@@ -91,10 +91,13 @@ cvar_t		scr_showram = {"showram","1", false, false, 0, NULL};
 cvar_t		scr_showturtle = {"showturtle","0", false, false, 0, NULL};
 cvar_t		scr_showpause = {"showpause","1", false, false, 0, NULL};
 cvar_t		scr_printspeed = {"scr_printspeed","8", false, false, 0, NULL};
-/* Leave an unchanged status bar in place from frame to frame: -1 when the
- * window is small enough for that to pay, 0 never, 1 whenever possible. */
+/* Leave an unchanged status bar in place from frame to frame: -1 where
+ * that pays, which is in a small enough window, or in any on a board the
+ * backend says so of (the Elite3D and Creator3D); 0 never, 1 whenever
+ * possible. */
 cvar_t		xgl_keepbar = {"xgl_keepbar","-1", false, false, 0, NULL};
-/* The largest view above the bar, in pixels, for which -1 does so. */
+/* The largest view above the bar, in pixels, for which -1 does so on a
+ * board that has to be asked for it in larger ones. */
 #define XGL_KEEPBAR_PIXELS 100000.0
 /* A bar left in place is drawn again after this many frames whatever the
  * game says, so that nothing unforeseen can leave a wrong one for long. */
@@ -849,8 +852,10 @@ static int XGL_ConsoleClipLines(void)
  * clear that stops above the bar, which costs more than clearing the whole
  * window does: about 2 ms more at 320x240, against several times that for
  * drawing the bar, and in proportion to the window beyond that. So it is
- * done only for small windows unless asked for (xgl_keepbar 1). Anything
- * that could draw over the bar's rows, or that covers them, rules it out. */
+ * done only for small windows unless asked for (xgl_keepbar 1). That is the
+ * ZX; on a board whose clear costs no more for stopping short, it is done
+ * in any window. Anything that could draw over the bar's rows, or that
+ * covers them, rules it out. */
 static int XGL_StatusBarKeepLines (void)
 {
 	if (!xgl_keepbar.value || sb_lines <= 0 || sb_lines >= (int)vid.height)
@@ -858,7 +863,7 @@ static int XGL_StatusBarKeepLines (void)
 	if (scr_con_current || scr_drawdialog || scr_drawloading || cl.intermission ||
 	    key_dest != key_game || scr_centertime_off > 0)
 		return 0;
-	if (xgl_keepbar.value < 0 &&
+	if (xgl_keepbar.value < 0 && !XGL_DeviceKeepsBar () &&
 	    (double)vid.width * (vid.height - sb_lines) > XGL_KEEPBAR_PIXELS)
 		return 0;
 	return sb_lines;

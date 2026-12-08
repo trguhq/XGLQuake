@@ -211,7 +211,7 @@ checked on a development host only, against stand-ins for XGL and X. On the
 Sun, start with a short run and watch it:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_profile 0 +timedemo demo1 > demo1-swapthread.log 2>&1
+./xglquake -winsize 320 240 +xgl_profile 0 +timedemo demo1 > demo1-swapthread.log 2>&1
 ```
 
 The log should have the line `XGL buffer switch: on a thread of its own` and
@@ -221,7 +221,7 @@ flickers, text missing for a frame. Then the same with the switch on the
 main thread, which draws exactly as 0.1.25 did:
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_swapthread 0 +xgl_profile 0 +timedemo demo1 > demo1-swapmain.log 2>&1
+./xglquake -winsize 320 240 +xgl_swapthread 0 +xgl_profile 0 +timedemo demo1 > demo1-swapmain.log 2>&1
 ```
 
 Compare the two frame rates. For where the time went, repeat both with
@@ -262,8 +262,8 @@ for both runs. The 320×240 window matches the supplied `demo1` profile.
 On Solaris, `psrinfo` lists the processors and their online state.
 
 ```sh
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_smp 0 +xgl_profile 0 +timedemo demo1 > demo1-serial.log 2>&1
-./xglquake -winsize 320 240 +_snd_mixahead 0.3 +xgl_smp 1 +xgl_profile 0 +timedemo demo1 > demo1-smp.log 2>&1
+./xglquake -winsize 320 240 +xgl_smp 0 +xgl_profile 0 +timedemo demo1 > demo1-serial.log 2>&1
+./xglquake -winsize 320 240 +xgl_smp 1 +xgl_profile 0 +timedemo demo1 > demo1-smp.log 2>&1
 ```
 
 Keep the console closed during playback and quit after each result appears.
@@ -348,3 +348,55 @@ What these do not show:
   uses one of the two processors for the game; the other still takes the
   system's own work, so a machine with one processor may be slower than
   the `xgl_smp 0` column.
+
+## Ultra 60 with the Elite3D at `ultra`
+
+```sh
+./xglquake -winsize 800 600 +xgl_quality ultra +xgl_profile 2 +timedemo demo3 > demo3-ultra.log 2>&1
+```
+
+For a frame rate without the cost of the profile, give `+xgl_profile 0`
+instead and run it three times.
+
+### Measured on the Ultra 60: XGLQuake 0.1.32 and 0.1.35
+
+Runs of 8 December 2026 on an Ultra 60 with two 450 MHz UltraSPARC-II and an
+Elite3D m6 (`Sun:AFB`) under Solaris 7, with the command above: `demo3`,
+800x600, `ultra`, registered game data, SMP automatic, one run of each
+version, both with `+xgl_profile 2`.
+
+| | 0.1.32 | 0.1.35 |
+| --- | ---: | ---: |
+| `timedemo demo3`, 1090 frames | 32.7 s, 33.3 FPS | 26.9 s, 40.6 FPS |
+| Triangles a frame | 11,600 | 11,500 |
+| Walls, ms a frame | 15.3 | 15.5 |
+| Models, ms a frame | 7.1 | 3.9 |
+| Text and status bar, ms a frame | 5.3 | 3.2 |
+| Wait for retrace at the buffer switch, ms a frame | 6.3 | 6.9 |
+| Models drawn by recursion, ms a frame: average, and the worst report | 3.09, 18.95 | 0.09, 2.58 |
+| Detailed wall meshes dropped a frame: average, and the worst report | 0.91, 8.1 | 0.11, 1.3 |
+| Frames with the status bar left in place | none | 92% |
+
+- The first six rows are averages over the frames of the demo; the stage
+  times overlap the wait for retrace and do not add up to the frame. The
+  two rows of averages after them are over every frame in the log, the
+  console's before and after the demo included, which have neither models
+  nor walls.
+- 0.1.35 made three changes at once and the runs do not separate them:
+  models of more than about 250 triangles keep a mesh when divided twice,
+  the wall meshes have 16 MiB at `ultra` instead of 8 (`xgl_detailcache`),
+  and `xgl_keepbar` -1 leaves the status bar in place in a window of any
+  size on this board.
+- No error was reported in either log.
+
+What these do not show:
+
+- The frame rate without profiling: both runs carried the detailed profile.
+- One run of each version; the difference is far more than one run differs
+  from another.
+- The Creator3D, which takes the same status bar change, has not been run
+  with it.
+- At `medium` this machine gave 64.8, 62.1 and 59.5 FPS in `demo1` at
+  320x240, 640x480 and 800x600 before these changes, figures that seem
+  limited by something other than the renderer; `medium` has not been run
+  again with 0.1.35.
