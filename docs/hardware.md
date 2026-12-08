@@ -1,6 +1,6 @@
 # Hardware specifics
 
-## Boards seen
+## Board data
 
 What XGL reported on each board XGLQuake has run on, from the startup
 lines that begin `XGL device:` and `XGL: 24-bit TrueColor visual`. In the
@@ -14,6 +14,23 @@ and 1 presumably software. A dash is a value not yet recorded.
 | Creator3D | Ultra 1, 200 MHz UltraSPARC | – | – | – | – |
 | Creator3D Series 3 | – | – | `Sun:FFB` | 2, 2, 2, 1, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
 | Elite3D m6 | Ultra 60, two 450 MHz UltraSPARC-II | 7, – | `Sun:AFB` | 2, 2, 2, 2, 2 | `0x28`, `0x29`: 2.22; `0x2c`, `0x2d`: 1.00; `0x28` used |
+
+## Relative performance
+
+For reference, analysis of published numbers gave the following approximate relative performance for Sun 3D hardware,
+with a ZX being `1.0`. GS/CG12, GX/GXPlus/TurboGX/CG6, and TurboGXPlus all under 0.1x the performance of the ZX.
+
+| Device | Rating |
+| --- | --- |
+| SX | 0.33 |
+| GT | 0.35 |
+| ZX | 1.0 |
+| TurboZX | 1.8 |
+| Creator3D | 3.0 |
+| Creator 3D Series 2/3 | 4.0 |
+| E&S Freedom 3300 | 4.5 |
+| Elite3D m3 | 5.5 |
+| Elite3D m6 | 10.0 |
 
 ## Sun ZX
 
