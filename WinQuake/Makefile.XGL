@@ -162,7 +162,7 @@ $(TEST_BUILD_DIR)/test_texture: xgl_tests/test_texture.c xgl_texture.c $(HEADERS
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -o $@ xgl_tests/test_texture.c xgl_texture.c -lm
 
-$(TEST_BUILD_DIR)/test_shapes: xgl_tests/test_shapes.c xgl_shapes.c xgl_shapes_second.c $(HEADERS)
+$(TEST_BUILD_DIR)/test_shapes: xgl_tests/test_shapes.c xgl_shapes.c xgl_shapes_second.c xgl_figures.c $(HEADERS)
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -pthread -o $@ xgl_tests/test_shapes.c xgl_shapes_second.c -lm
 
@@ -170,7 +170,7 @@ $(TEST_BUILD_DIR)/test_mesh: xgl_tests/test_mesh.c xgl_mesh.c $(HEADERS)
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -o $@ xgl_tests/test_mesh.c xgl_mesh.c -lm
 
-# The figure finder is a trial: tested here, built into nothing else.
+# The figure finder alone; xgl_shapes.c includes it, and test_shapes has it there.
 $(TEST_BUILD_DIR)/test_figures: xgl_tests/test_figures.c xgl_figures.c xgl_figures.h
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -I. -o $@ xgl_tests/test_figures.c xgl_figures.c -lm
@@ -188,7 +188,7 @@ $(TEST_BUILD_DIR)/test_entities: xgl_tests/test_entities.c xgl_entities.c mathli
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -ffunction-sections -fdata-sections \
 	    -o $@ xgl_tests/test_entities.c mathlib.c -Wl,--gc-sections -lm
 
-$(TEST_BUILD_DIR)/test_world: xgl_tests/test_world.c xgl_world.c xgl_shapes.c xgl_shapes_second.c xgl_light.c mathlib.c $(HEADERS)
+$(TEST_BUILD_DIR)/test_world: xgl_tests/test_world.c xgl_world.c xgl_shapes.c xgl_shapes_second.c xgl_figures.c xgl_light.c mathlib.c $(HEADERS)
 	@mkdir -p $(TEST_BUILD_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DXGLQUAKE -I. -ffunction-sections -fdata-sections \
 	    -o $@ xgl_tests/test_world.c xgl_shapes.c xgl_shapes_second.c xgl_light.c mathlib.c -Wl,--gc-sections -lm

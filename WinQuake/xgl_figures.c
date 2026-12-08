@@ -19,7 +19,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 /* xgl_figures.c -- closed figures in a wall texture.
  *
- * A trial, built into nothing: the renderer does not use it yet.
+ * xgl_shapes.c includes this file, once in each of its two compilations,
+ * and carves what is found here into a texture's division: see
+ * XGL_ShapeFigureCarve there. By itself it is compiled only for its test.
  *
  * The straight cuts of xgl_shapes.c divide a texture into panels, bars and
  * grooves, and can only box in a star, a disc or an arrow. This looks for
@@ -818,8 +820,8 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
     return 1;
 }
 
-int XGL_FiguresFind (const unsigned char *texels, int width, int height, const unsigned char *palette,
-                     xgl_figure_t *figures, int most)
+XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int height,
+                                     const unsigned char *palette, xgl_figure_t *figures, int most)
 {
     static xgl_figure_t figure;
     static struct { int first, count, box[4], label; } region[XGL_FIG_REGIONS];

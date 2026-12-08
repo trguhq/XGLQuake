@@ -18,7 +18,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 /* xgl_figures.h -- closed figures in a wall texture: a star, a disc, an
- * arrow. A trial: nothing in the renderer uses this yet. */
+ * arrow. xgl_shapes.c carves them into a texture's division when
+ * xgl_shapefigures asks for them. */
 #ifndef XGL_FIGURES_H
 #define XGL_FIGURES_H
 
@@ -65,7 +66,15 @@ typedef struct {
  * palette's 256 colors (three bytes each, red, green, blue): at most `most`
  * of them, largest first. Returns how many. Figures whose sides are all
  * upright or level are left out: straight cuts draw those exactly. */
-int XGL_FiguresFind(const unsigned char *texels, int width, int height, const unsigned char *palette,
-                    xgl_figure_t *figures, int most);
+/* The finder works in static scratch space of its own, so one copy of it
+ * examines one texture at a time. Code that needs a copy to itself includes
+ * xgl_figures.c with XGL_FIGURES_STATIC defined, as xgl_shapes.c does. */
+#ifdef XGL_FIGURES_STATIC
+#define XGL_FIGURES_API static
+#else
+#define XGL_FIGURES_API
+#endif
+XGL_FIGURES_API int XGL_FiguresFind(const unsigned char *texels, int width, int height,
+                                    const unsigned char *palette, xgl_figure_t *figures, int most);
 
 #endif

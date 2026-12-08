@@ -1900,6 +1900,181 @@ static void test_examined_together(void)
     XGL_ShapesClear();
 }
 
+/* A bright disc on a dark ground, and a star of five points. */
+static int figure_disc(int x, int y)
+{
+    float dx = x + .5f - 32, dy = y + .5f - 32;
+    return dx * dx + dy * dy <= 13 * 13 ? 230 : 60;
+}
+static int figure_star(int x, int y)
+{
+    float corner[10][2], angle, px, py;
+    int i, j, in = 0;
+    for (i = 0; i < 10; ++i) {
+        angle = (float)(3.14159265358979 * (i / 5.0 - .5));
+        corner[i][0] = 32 + (i & 1 ? 11 : 26) * (float)cos(angle);
+        corner[i][1] = 32 + (i & 1 ? 11 : 26) * (float)sin(angle);
+    }
+    px = x + .5f; py = y + .5f;
+    for (i = 0, j = 9; i < 10; j = i++)
+        if ((corner[i][1] > py) != (corner[j][1] > py) &&
+            px < (corner[j][0] - corner[i][0]) * (py - corner[i][1]) / (corner[j][1] - corner[i][1]) + corner[i][0])
+            in = !in;
+    return in ? 230 : 60;
+}
+/* A square with its corners cut off at 45 degrees: a figure, but one the
+ * upright, level and slanting cuts cut out exactly. */
+static int figure_octagon(int x, int y)
+{
+    float dx = (float)fabs(x + .5f - 32), dy = (float)fabs(y + .5f - 32);
+    return dx <= 13 && dy <= 13 && dx + dy <= 20 ? 230 : 60;
+}
+/* How many texels lie in a piece of the other tone when every cut is made. */
+static int figure_wrong(const xgl_shape_tree_t *tree, int (*picture)(int, int))
+{
+    int x, y, wrong = 0;
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x)
+            if (abs(tree->colors[3 * node_at(tree, x, y)] - picture(x, y)) > 40) ++wrong;
+    return wrong;
+}
+
+/* With the setting on, a texture's closed figures are carved into its
+ * division along their own sides; with it off, and for a texture that has
+ * none, the division is what it always was. */
+static void test_figures(void)
+{
+    static int (*const plain[4])(int, int) = {panel, stripe, slope, bars};
+    xgl_shape_tree_t *tree, *off, *second;
+    const xgl_shape_node_t *node, *like;
+    xgl_shape_terms_t terms;
+    texture_t *disc;
+    int i, k, run, first, last, order, others, wrong, examined, shaped, pieces;
+    XGL_ShapesClear();
+    XGL_ShapesFigures(0);
+    disc = make(0, 64, 64, figure_disc);
+    tree = XGL_TextureShapes(disc);
+    assert(tree);
+    check_tree(tree);
+    /* Upright, level and slanting cuts leave the disc a ragged outline. */
+    wrong = figure_wrong(tree, figure_disc);
+    assert(wrong >= 40);
+    off = copy_tree(tree);
+
+    /* Turned on, what was known is forgotten, and asking for what it is
+     * already forgets nothing. */
+    XGL_ShapesFigures(1);
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == 0 && shaped == 0);
+    tree = XGL_TextureShapes(disc);
+    assert(tree);
+    check_tree(tree);
+    XGL_ShapesFigures(7);
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == 1 && shaped == 1 && XGL_TextureShapes(disc) == tree);
+    /* The disc's pieces are the disc now, to a few texels. */
+    assert(figure_wrong(tree, figure_disc) <= 4);
+    /* The cuts along its sides all gain the same and are all as wide as
+     * the disc: twelve sides at least, and more where a side was cut in
+     * two by a cut made before. */
+    like = NULL; run = 0;
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] < 0) continue;
+        for (k = others = 0; k < tree->count; ++k)
+            if (tree->nodes[k].child[0] >= 0 && tree->nodes[k].gain == node->gain &&
+                tree->nodes[k].width == node->width) ++others;
+        if (others > run) { run = others; like = node; }
+    }
+    assert(like && run >= 12 && run <= 24);
+    assert(like->width > 18 && like->width < 23);
+    first = tree->count; last = -1;
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] < 0 || node->gain != like->gain || node->width != like->width) continue;
+        /* The cut made k-th has the nodes 2k + 1 and 2k + 2 for its parts. */
+        order = (node->child[0] - 1) / 2;
+        if (order < first) first = order;
+        if (order > last) last = order;
+    }
+    /* They were made one after another, */
+    assert(last - first + 1 == run);
+    /* and no step of detail ends among them: it makes all or none. */
+    for (pieces = 0; pieces <= XGL_SHAPE_PIECES; ++pieces)
+        assert(tree->cuts[pieces] <= first || tree->cuts[pieces] > last);
+    assert(tree->cuts[XGL_SHAPE_PIECES] > last);
+    /* So with a wall: one that asks a little more of a cut than they gain,
+     * or parts a little wider than the disc, makes none of them. */
+    terms.most = tree->count; terms.worth = 0; terms.thin = 0;
+    k = XGL_ShapeCuts(tree, &terms);
+    assert(k == (tree->count - 1) / 2);
+    terms.worth = like->gain;
+    i = XGL_ShapeCuts(tree, &terms);
+    terms.worth = like->gain * 1.001f;
+    assert(i - XGL_ShapeCuts(tree, &terms) == run);
+    terms.worth = 0; terms.thin = like->width;
+    assert(XGL_ShapeCuts(tree, &terms) == k);
+    terms.thin = like->width + .01f;
+    assert(XGL_ShapeCuts(tree, &terms) <= k - run);
+    /* The worker's copy of the examination carves the same. */
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64);
+    same_tree(tree, second);
+    free_tree(second);
+
+    /* A star: no disc, and its points are cut out nearer than before. */
+    XGL_ShapesFigures(0);
+    tree = XGL_TextureShapes(make(1, 64, 64, figure_star));
+    assert(tree);
+    wrong = figure_wrong(tree, figure_star);
+    XGL_ShapesFigures(1);
+    tree = XGL_TextureShapes(&textures[1]);
+    assert(tree);
+    check_tree(tree);
+    assert(figure_wrong(tree, figure_star) * 3 <= wrong * 2);
+    second = XGL_ShapeMakeTreeSecond(images[1].texels, 64, 64);
+    same_tree(tree, second);
+    free_tree(second);
+
+    /* Panels, bands, slopes and bars have no figure: their divisions are
+     * the same either way. */
+    for (i = 0; i < 4; ++i) {
+        XGL_ShapesFigures(0);
+        tree = XGL_TextureShapes(make(2, 64, 64, plain[i]));
+        assert(tree);
+        second = copy_tree(tree);
+        XGL_ShapesFigures(1);
+        tree = XGL_TextureShapes(&textures[2]);
+        assert(tree);
+        same_tree(tree, second);
+        free_tree(second);
+    }
+    /* A figure is carved only where that is nearer the texture than the
+     * cuts made without it. The octagon is found as one, but the cuts made
+     * without it leave nothing to gain: its division stays as it was. */
+    XGL_ShapesFigures(0);
+    tree = XGL_TextureShapes(make(2, 64, 64, figure_octagon));
+    assert(tree && figure_wrong(tree, figure_octagon) == 0);
+    second = copy_tree(tree);
+    XGL_ShapesFigures(1);
+    assert(XGL_FiguresFind(images[2].texels, 64, 64, xgl_palette, xgl_shape_figure, XGL_FIGURES) == 1);
+    tree = XGL_TextureShapes(&textures[2]);
+    assert(tree);
+    same_tree(tree, second);
+    free_tree(second);
+    /* And noise has no shapes either way. */
+    assert(!XGL_TextureShapes(make(3, 64, 64, noise)));
+
+    /* Turned off again, the disc is divided as at first. */
+    XGL_ShapesFigures(0);
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == 0);
+    tree = XGL_TextureShapes(disc);
+    assert(tree);
+    same_tree(tree, off);
+    free_tree(off);
+    XGL_ShapesClear();
+}
+
 int main(void)
 {
     int i;
@@ -1918,6 +2093,7 @@ int main(void)
     test_cut_faces();
     test_two_examinations();
     test_examined_together();
+    test_figures();
     puts("XGL texture shape contracts passed");
     return 0;
 }

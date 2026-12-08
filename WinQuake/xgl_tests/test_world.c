@@ -4078,6 +4078,20 @@ static void test_shape_grain_setting(void)
     begin_frame();
     assert(texel_calls == calls + 1 && strstr(printed, "1 in 0.5 s, 0 with shapes\n"));
     assert(!XGL_SurfaceShapes(&test_surface) && !profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
+    /* Looking textures over for figures is asked for the same way: they
+     * are examined again in the next frame, and then no more until it is
+     * taken back. */
+    calls = texel_calls;
+    xgl_shapefigures.value = 1;
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    xgl_shapefigures.value = 0;
+    begin_frame();
+    assert(texel_calls == calls + 2);
+    begin_frame();
+    assert(texel_calls == calls + 2);
     XGL_WorldShutdown();
 }
 

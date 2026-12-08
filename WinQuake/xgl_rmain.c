@@ -31,7 +31,7 @@ cvar_t r_novis = {"r_novis", "0", false, false, 0, NULL};
 extern cvar_t xgl_subdivide, xgl_detailtris, xgl_detaildistance, xgl_detailbuild;
 extern cvar_t xgl_detailerror, xgl_detailface, xgl_detailedge, xgl_detaildensity;
 extern cvar_t xgl_shapes, xgl_shapeworth, xgl_shapedensity, xgl_shapereach, xgl_shapeshade, xgl_shapegrain;
-extern cvar_t xgl_flatwall, xgl_detailcache, xgl_shapeface;
+extern cvar_t xgl_flatwall, xgl_detailcache, xgl_shapeface, xgl_shapefigures;
 void V_SetContentsColor(int contents);
 
 void R_InitTextures (void)
@@ -85,18 +85,18 @@ static const char *const xgl_quality_settings[] = {
     "xgl_detailtris", "xgl_detaildistance", "xgl_detailbuild", "xgl_shapes",
     "xgl_shapeworth", "xgl_shapedensity", "xgl_shapereach", "xgl_shapegrain",
     "xgl_alias_subdivide", "xgl_weapon_subdivide", "xgl_flame_subdivide", "xgl_entity_triangles",
-    "xgl_sprite_cells", "xgl_hudpieces", "xgl_detailcache", "xgl_shapeface"
+    "xgl_sprite_cells", "xgl_hudpieces", "xgl_detailcache", "xgl_shapeface", "xgl_shapefigures"
 };
 #define XGL_QUALITY_SETTINGS ((int)(sizeof(xgl_quality_settings) / sizeof(xgl_quality_settings[0])))
 static const struct {
     const char *name;
     const char *values[XGL_QUALITY_SETTINGS];
 } xgl_quality_tiers[] = {
-    {"ultralow", {"256", "48", "48",   "32",  "30",   "256",  "256",   "32", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "2",  "4",  "8",  "256"}},
-    {"low",    {"256", "32", "32",   "64",  "60",   "512",  "320",   "48", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "4",  "8",  "8",  "256"}},
-    {"medium", {"128", "16", "16",  "192", "160",  "3072",  "512",  "192", "1", ".5", "2", "1.25",  ".6", "1", "1", "0",   "512",  "8", "16",  "8",  "256"}},
-    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32", "12",  "512"}},
-    {"ultra",  { "64",  "6",  "6", "1024", "640", "32768", "2048", "3072", "1", ".5", "2", "1.25", ".85", "2", "2", "2", "16384", "16", "64", "16", "1024"}}
+    {"ultralow", {"256", "48", "48",   "32",  "30",   "256",  "256",   "32", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "2",  "4",  "8",  "256", "0"}},
+    {"low",    {"256", "32", "32",   "64",  "60",   "512",  "320",   "48", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "4",  "8",  "8",  "256", "0"}},
+    {"medium", {"128", "16", "16",  "192", "160",  "3072",  "512",  "192", "1", ".5", "2", "1.25",  ".6", "1", "1", "0",   "512",  "8", "16",  "8",  "256", "1"}},
+    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32", "12",  "512", "1"}},
+    {"ultra",  { "64",  "6",  "6", "1024", "640", "32768", "2048", "3072", "1", ".5", "2", "1.25", ".85", "2", "2", "2", "16384", "16", "64", "16", "1024", "1"}}
 };
 /* Each tier is a guess at what one kind of Sun graphics hardware can draw,
  * and may be asked for by that hardware's name. Medium is the ZX the
@@ -223,6 +223,7 @@ void R_Init (void)
     Cvar_RegisterVariable(&xgl_shapeshade);
     Cvar_RegisterVariable(&xgl_flatwall);
     Cvar_RegisterVariable(&xgl_shapegrain);
+    Cvar_RegisterVariable(&xgl_shapefigures);
     Cmd_AddCommand("timerefresh", XGL_TimeRefresh_f);
     Cmd_AddCommand("xgl_quality", XGL_Quality_f);
     Cmd_AddCommand("pointfile", R_ReadPointFile_f);

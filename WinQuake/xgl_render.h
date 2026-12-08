@@ -254,6 +254,10 @@ void XGL_ShapesClear(void);
  * it changes, every division is forgotten: which textures have shapes was
  * settled under the other judgement. */
 void XGL_ShapesJudge(float grain);
+/* Whether textures are looked over for closed figures, a disc, a star, a
+ * rune, and divided along them where that describes the texture better.
+ * When it changes, every division is forgotten. */
+void XGL_ShapesFigures(int on);
 /* A new map's textures are loaded: forget the divisions of those that have
  * gone or changed, and keep the rest. */
 void XGL_ShapesSweep(void);

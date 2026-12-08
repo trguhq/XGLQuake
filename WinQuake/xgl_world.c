@@ -200,6 +200,7 @@ static int xgl_pvs_novis;
 /* The settings the cached meshes were built with. */
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
+static float xgl_cache_figures;
 static float xgl_cache_flat, xgl_cache_shapeface;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
@@ -276,6 +277,9 @@ cvar_t xgl_flatwall = {"xgl_flatwall", "1", false, false, 0, NULL};
 /* Above zero, textures with grain are also judged with their grain left
  * out: see XGL_ShapesJudge. */
 cvar_t xgl_shapegrain = {"xgl_shapegrain", ".6", false, false, 0, NULL};
+/* 1: a texture is also looked over for closed figures, a disc, a star, a
+ * rune, and cut along their outlines: see XGL_ShapesFigures. */
+cvar_t xgl_shapefigures = {"xgl_shapefigures", "1", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
@@ -2711,7 +2715,8 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_shade != xgl_shapeshade.value ||
            xgl_cache_flat != xgl_flatwall.value ||
            xgl_cache_shapeface != xgl_shapeface.value ||
-           xgl_cache_grain != xgl_shapegrain.value;
+           xgl_cache_grain != xgl_shapegrain.value ||
+           xgl_cache_figures != xgl_shapefigures.value;
 }
 
 /* Which faces make up each wall: those in one plane, facing one way, with
@@ -2836,9 +2841,12 @@ static void XGL_WorldSetup (void)
     xgl_cache_flat = xgl_flatwall.value;
     xgl_cache_shapeface = xgl_shapeface.value;
     xgl_cache_grain = xgl_shapegrain.value;
+    xgl_cache_figures = xgl_shapefigures.value;
     /* Which textures have shapes depends on how those with grain are
      * judged: if that has changed they are all examined again, below. */
     XGL_ShapesJudge(xgl_shapegrain.value);
+    /* And on whether they are looked over for figures. */
+    XGL_ShapesFigures(xgl_shapefigures.value != 0);
     /* The steps of detail worked out for the old settings no longer hold. */
     ++xgl_shape_key;
     if (!xgl_cached_world || xgl_cached_world->numsurfaces <= 0) return;
