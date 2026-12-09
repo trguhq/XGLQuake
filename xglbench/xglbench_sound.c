@@ -277,9 +277,10 @@ static void sound_strike(int what, double hard, double side)
         note *= .92 + ((sound_chance >> 16) & 255) / 1600.0;
     }
     if (hard > 2.5) hard = 2.5;
-    /* A harder knock is a louder one, though not by as much, and a
-     * brighter one. */
-    level = (patch[5] - .7 * log(hard) / log(2.0)) * SOUND_OCTAVE;
+    /* How loud a knock is goes by how fast the two met: twice the speed is
+     * twice as loud, and half is half. The hardest is as loud as it ever
+     * was. A harder knock is a brighter one too. */
+    level = (patch[5] + .4 - log(hard) / log(2.0)) * SOUND_OCTAVE;
     if (level < 0) level = 0;
     deep = patch[2] * sqrt(hard);
     if (deep > SOUND_DEEP) deep = SOUND_DEEP;

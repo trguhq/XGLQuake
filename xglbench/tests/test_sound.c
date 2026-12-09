@@ -73,7 +73,7 @@ int main(void)
         for (j = 0; j < i; ++j)
             assert(notes[i] > notes[j] + notes[j] / 9 || notes[j] > notes[i] + notes[i] / 9);
 
-    /* Two things that meet are both heard, harder is louder, a touch is not
+    /* Two things that meet are both heard, faster is louder, a touch is not
      * heard at all, and the same meeting is not heard twice. */
     quiet(512, 512);
     xb_sound_hit(0, XB_LOGO_SIGN, .10, 0);
@@ -91,7 +91,19 @@ int main(void)
     xb_sound_hit(0, XB_LOGO_SIGN, .25, 0);
     xb_sound_mix(heard, SECOND / 4);
     hard = loudest(heard, 0, SECOND / 4);
-    assert(hard > soft * 3 / 2 && hard < 32767);
+    assert(hard > soft * 2 && hard < soft * 3 && hard < 32767);
+    /* How loud goes by how fast they met: twice as fast is about twice as
+     * loud, and half as fast about half. */
+    quiet(512, 512);
+    xb_sound_hit(0, XB_LOGO_SIGN, .20, 0);
+    xb_sound_mix(heard, SECOND / 4);
+    hard = loudest(heard, 0, SECOND / 4);
+    assert(hard * 10 > soft * 17 && hard * 10 < soft * 23);
+    quiet(512, 512);
+    xb_sound_hit(0, XB_LOGO_SIGN, .05, 0);
+    xb_sound_mix(heard, SECOND / 4);
+    hard = loudest(heard, 0, SECOND / 4);
+    assert(hard * 23 > soft * 10 && hard * 17 < soft * 10);
     quiet(512, 512);
     xb_sound_hit(1, 2, .01, 0);
     xb_sound_hit(1, 2, 0, 0);

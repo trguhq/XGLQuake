@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.25`). Its last
+The version is the first line of every report (`xglbench 0.9.26`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -457,8 +457,9 @@ the machine itself it is the `prep_ms` of `logo/animated`.
 
 What meets in a moving picture is heard. The solids are glass, the logo is
 metal and the walls are wood, and both things that meet are struck: a solid
-on the logo is a clink and a ring together. A harder meeting is louder and
-brighter, a meeting on the left is heard on the left, and the room answers
+on the logo is a clink and a ring together. How loud it is goes by how fast
+the two met: twice the speed is twice as loud. A faster meeting is brighter
+too, a meeting on the left is heard on the left, and the room answers
 with a short echo. `cgsixdemo` and `-demo` have sound unless given
 `-nosound`; the benchmark's picture has it only with `-sound`.
 
@@ -1525,7 +1526,7 @@ there was one.
 
 `build/test_sound` checks the synthesizer with no device: that glass is
 higher and brighter than metal and metal than wood, how long each rings,
-that harder is louder and nothing wraps when everything is struck at once,
+that loudness goes by the speed of the meeting and nothing wraps when everything is struck at once,
 left and right, that the echo follows a knock, fades and stops, that its
 lengths follow the window's shape, and that the same meetings always make
 the same samples. `build/test_logo` checks what the motion reports as having
