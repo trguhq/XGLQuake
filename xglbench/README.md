@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.18`). Its last
+The version is the first line of every report (`xglbench 0.9.19`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -295,7 +295,7 @@ Options:
 | `-animate` | The opening picture moves for its 3 seconds, and is timed as `logo/animated`. |
 | `-sound` | With `-animate`, the moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,178 triangles), 2 (2,536) or 3 (4,242). The default goes by the XGL device. |
-| `-trans`, `-notrans` | The opening picture's four solids [half transparent](#transparent-solids), or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
+| `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
@@ -369,13 +369,13 @@ two boards are compared at the same `-detail`.
 
 ### Transparent solids
 
-On a Creator3D or an Elite3D the four solids are half transparent: the room,
-the logo and the other solids show through them. `-trans` asks for the same
+On a Creator3D or an Elite3D the four solids are 75% opaque: a quarter of
+the room, the logo and the other solids behind them shows through. `-trans` asks for the same
 on any device and `-notrans` refuses it on any. This too is XGL's work:
 
 - The room and the logo are drawn first, solid. The solids follow, the
   furthest from the eye first, with `XGL_TRANSP_BLENDED` and
-  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.5, depth tested and not
+  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25, depth tested and not
   written, as the benchmark's own blended cases are drawn.
 - Only a solid's faces toward the eye are drawn (`XGL_CULL_BACK`), so that
   a face is never blended over the one in front of it. XGL tells the two
@@ -385,7 +385,7 @@ on any device and `-notrans` refuses it on any. This too is XGL's work:
 - XGL is asked whether the device blends at all. Where it says not, the
   solids are drawn solid, and `-trans` says so once.
 
-The result's note says `solids 50% transparent` when they were, and the two
+The result's note says `solids 75% opaque` when they were, and the two
 ways are different work: half of each solid's triangles are left out and
 the rest are blended. Compare two boards with both at `-trans` or both at
 `-notrans`. XGL reports blending in hardware on a Creator3D and an Elite3D;
@@ -489,7 +489,7 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-nosound` | No [sound](#the-sound). |
 | `-fps` | Pictures a second in the top left corner, in XGL stroke text, renewed twice a second. For a still picture, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
-| `-trans`, `-notrans` | As for xglbench: the solids [half transparent](#transparent-solids), or not. |
+| `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
 
 The picture has been checked on a development host only: a renderer written
@@ -1484,7 +1484,7 @@ The same script checks `-trans` and `-notrans`, and the defaults that go by
 the device's name, for which `XB_TEST_DEVICE` gives the test double another
 name. `build/test_logo` checks that every triangle goes round the way its
 normals point, and `build/test_native_logo` that mock XGL is asked to draw
-the solid parts first, then the solids furthest first, blended at half,
+the solid parts first, then the solids furthest first, blended 75% opaque,
 back faces left out, and is left as it was found.
 
 A separate `build/xglbench-profile-test` uses a simulated clock to check all

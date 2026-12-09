@@ -178,23 +178,23 @@ rm -f "$sound" "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" >"$out" 2>&1 || fail "the demo failed with no sound device"
 test "$(count logo)" = 80 || fail "the demo did not draw with no sound device"
 
-# Solids half transparent. The test double logs "clear 50" for each picture
+# Solids seen through, 75% opaque. The test double logs "clear 25" for each picture
 # it is asked to draw so. XB_TEST_DEVICE gives it another device's name:
 # the default is by the device, and so is the detail.
 for device in Sun:FFB Sun:AFB; do
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -csv "$test_dir/clear.csv" || fail "the picture failed on $device"
-    test "$(count 'clear 50 ')" = 2 || fail "$device does not have transparent solids by default"
+    test "$(count 'clear 25 ')" = 2 || fail "$device does not have transparent solids by default"
     grep '^logo-fresh 4242 ' "$log" >/dev/null || fail "$device is not at detail 3 by default"
-    grep 'logo/still.*solids 50% transparent' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
+    grep 'logo/still.*solids 75% opaque' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -notrans -csv "$test_dir/clear.csv" || fail "-notrans failed on $device"
     test "$(count 'clear ')" = 0 || fail "-notrans left the solids transparent on $device"
-    grep 'transparent' "$test_dir/clear.csv" >/dev/null && fail "-notrans was reported as transparent on $device"
+    grep 'solids 75% opaque' "$test_dir/clear.csv" >/dev/null && fail "-notrans was reported as transparent on $device"
 done
 for device in Sun:LEO Sun:SX Test:double; do
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run || fail "the picture failed on $device"
     test "$(count 'clear ')" = 0 || fail "$device has transparent solids by default"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -trans -animate || fail "-trans failed on $device"
-    test "$(count 'clear 50 ')" -ge 20 || fail "-trans did not make the solids transparent on $device"
+    test "$(count 'clear 25 ')" -ge 20 || fail "-trans did not make the solids transparent on $device"
 done
 XB_TEST_DEVICE=Sun:SX XB_TEST_LOGO=0 run || fail "the picture failed on an SX"
 grep '^logo-fresh 1178 ' "$log" >/dev/null || fail "an SX is not at detail 1 by default"
@@ -202,7 +202,7 @@ grep '^logo-fresh 1178 ' "$log" >/dev/null || fail "an SX is not at detail 1 by 
 XB_TEST_LOGO=0 run -trans -notrans || fail "-trans -notrans failed"
 test "$(count 'clear ')" = 0 || fail "-notrans did not undo -trans"
 XB_TEST_LOGO=0 run -notrans -trans || fail "-notrans -trans failed"
-test "$(count 'clear 50 ')" = 2 || fail "-trans did not undo -notrans"
+test "$(count 'clear 25 ')" = 2 || fail "-trans did not undo -notrans"
 # A device that cannot blend draws them solid, and -trans is told so once.
 XB_TEST_NO_BLEND=1 XB_TEST_LOGO=0 run -trans -animate || fail "-trans failed where nothing blends"
 test "$(count 'clear ')" = 0 || fail "solids were blended where nothing blends"
@@ -213,12 +213,12 @@ grep 'XGL reports no transparency' "$out" >/dev/null && fail "a default that can
 for program in "$bench -demo" "$demo"; do
     rm -f "$log"
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -trans >"$out" 2>&1 || fail "$program -trans failed"
-    test "$(count 'clear 50 ')" = 40 || fail "$program -trans did not make the solids transparent"
-    grep 'solids half transparent' "$out" >/dev/null || fail "$program -trans did not say so"
+    test "$(count 'clear 25 ')" = 40 || fail "$program -trans did not make the solids transparent"
+    grep 'solids 75% opaque' "$out" >/dev/null || fail "$program -trans did not say so"
     rm -f "$log"
     XB_TEST_DEVICE=Sun:AFB XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -notrans >"$out" 2>&1 || fail "$program -notrans failed"
     test "$(count 'clear ')" = 0 || fail "$program -notrans left the solids transparent"
-    grep 'half transparent' "$out" >/dev/null && fail "$program -notrans said the solids were transparent"
+    grep 'solids 75% opaque' "$out" >/dev/null && fail "$program -notrans said the solids were transparent"
 done
 
 echo "logo tests passed"

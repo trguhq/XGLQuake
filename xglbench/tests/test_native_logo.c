@@ -215,10 +215,10 @@ int main(void)
             assert(light_position[i].x == (double)logo.parts[i].place[3][0]);
     assert(light_position[2].x != (double)logo_start[0][0]);
 
-    /* Solids half transparent: the room and the logo first and solid, then
-     * the four solids, the furthest first, each blended over what is behind
-     * it at half, without writing depth, and only its faces toward the eye. */
-    logo.clear = .5f;
+    /* Solids seen through: the room and the logo first and solid, then the
+     * four solids, the furthest first, each blended 75% opaque over what is
+     * behind it, without writing depth, and only its faces toward the eye. */
+    logo.clear = .25f;
     for (k = 0; k < 3; ++k) {
         xb_logo_move(&logo, 1.5 + 20 * k);
         before = model_writes;
@@ -228,7 +228,7 @@ int main(void)
         for (i = 0; i < 2; ++i) assert(part_method[i] == XGL_TRANSP_NONE && part_cull[i] == XGL_CULL_OFF);
         for (i = 2; i < XB_LOGO_PARTS; ++i) {
             assert(part_drawn[i] >= 2 && part_method[i] == XGL_TRANSP_BLENDED && part_eq[i] == XGL_BLEND_ARBITRARY_BG);
-            assert(part_transp[i] == .5 && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
+            assert(part_transp[i] == .25 && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
             for (before = 2; before < XB_LOGO_PARTS; ++before)
                 if (part_drawn[before] < part_drawn[i])
                     assert(logo.parts[before].place[3][2] >= logo.parts[i].place[3][2]);

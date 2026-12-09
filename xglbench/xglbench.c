@@ -64,8 +64,8 @@ static void usage(FILE *f)
         "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
         "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
-        "  -trans             The four solids half transparent, blended by XGL: the\n"
-        "  -notrans           default on a Creator3D or an Elite3D; or not, anywhere\n"
+        "  -trans             The four solids seen through, 75% opaque, blended by XGL:\n"
+        "  -notrans           the default on a Creator3D or an Elite3D; or not, anywhere\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
@@ -105,8 +105,8 @@ static void usage(FILE *f)
         "  -sound             With -animate, its sound too, which the processor makes:\n"
         "                     the time is then not the picture's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
-        "  -trans, -notrans   Its four solids half transparent, or not (default: only\n"
-        "                     on a Creator3D or an Elite3D)\n"
+        "  -trans, -notrans   Its four solids seen through, 75% opaque, or not\n"
+        "                     (default: only on a Creator3D or an Elite3D)\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
         "                     it quiet and -fps shows pictures a second in XGL text.\n"
@@ -902,9 +902,10 @@ static int logo_detail(const xb_options *o)
     return 2;
 }
 
-/* How much shows through the picture's solids: half, where it is asked for
- * or the device is a Creator3D or an Elite3D, which blend in hardware; and
- * nothing where it is refused or XGL says the device cannot blend. */
+/* How much shows through the picture's solids: a quarter, which leaves them
+ * 75% opaque, where it is asked for or the device is a Creator3D or an
+ * Elite3D, which blend in hardware; and nothing where it is refused or XGL
+ * says the device cannot blend. */
 static float logo_clear(const xb_options *o)
 {
     static int said;
@@ -912,7 +913,7 @@ static float logo_clear(const xb_options *o)
     device = xb_backend_device();
     if (o->notrans) return 0;
     if (!o->trans && strncmp(device, "Sun:FFB", 7) && strncmp(device, "Sun:AFB", 7)) return 0;
-    if (xb_backend_blends()) return .5f;
+    if (xb_backend_blends()) return .25f;
     if (o->trans && !said) {
         fprintf(stderr, "-trans: XGL reports no transparency on %s; the solids are not seen through.\n", device);
         said = 1;
@@ -1071,7 +1072,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
     sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s; %s",
-            logo_detail(o), logo.clear > 0 ? ", solids 50% transparent" : "",
+            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "",
             sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
@@ -1094,7 +1095,7 @@ static int demo(xb_options *o)
     fflush(stdout);
     logo_show(o, 0, !o->noanimate, &xb_logo_result);
     failed = !r->triangles || *xb_backend_error();
-    clear = strstr(r->reason, "transparent") ? ", solids half transparent" : "";
+    clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
     if (r->passed && !o->noanimate)
         printf("%lu lit triangles a picture at detail %d%s, %dx%d: %.1f pictures a second "
                "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
