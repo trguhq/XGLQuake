@@ -273,66 +273,85 @@ static void logo_lathe(double (*outline)[4], int count, int around)
 static void logo_u(double x0, double y0, double turn, int flip, int detail,
                    double bar, double gap, double length)
 {
-    double path[20][4], shape[8][4], x, y, tx, ty, nx, ny, up, a, c, s, middle;
-    int legs, bend, count, i, k, m, end, first, last;
+    double path[24][6], x, y, tx, ty, nx, ny, up, a, c, s, e, r, w, side, across, high, lean, middle;
+    int legs, bend, steps, count, i, j, k, m, end, first, last;
     legs = detail; bend = 4 * detail;
+    a = bar * LOGO_SHOULDER;
+    /* A leg's end is rounded as the bar's edges are: the bar narrows to it
+     * all round, in two steps, or in one at the least detail. Each place on
+     * the path is (x, y, the way it runs, how far the bar is narrowed, how
+     * far its sides lean to the way it runs). */
+    steps = detail > 1 ? 2 : 1;
     count = 0;
     middle = bar + gap / 2;                  /* of the bend, both ways */
+    memset(path, 0, sizeof(path));
+    for (j = 0; j < steps; ++j) {
+        path[count][0] = bar / 2; path[count][1] = length - (j ? a * .2929 : 0);
+        path[count][3] = -1;
+        path[count][4] = j ? a * .2929 : a; path[count++][5] = j ? -.7071 : -1;
+    }
     for (i = 0; i <= legs; ++i) {
         path[count][0] = bar / 2;
-        path[count][1] = length - (length - middle) * i / legs;
-        path[count][2] = 0; path[count++][3] = -1;
+        path[count][1] = length - a - (length - a - middle) * i / legs;
+        path[count++][3] = -1;
     }
     for (i = 1; i < bend; ++i) {
-        a = LOGO_PI + LOGO_PI * i / bend;
-        path[count][0] = middle + (bar + gap) / 2 * cos(a);
-        path[count][1] = middle + (bar + gap) / 2 * sin(a);
-        path[count][2] = -sin(a); path[count++][3] = cos(a);
+        r = LOGO_PI + LOGO_PI * i / bend;
+        path[count][0] = middle + (bar + gap) / 2 * cos(r);
+        path[count][1] = middle + (bar + gap) / 2 * sin(r);
+        path[count][2] = -sin(r); path[count++][3] = cos(r);
     }
     for (i = 0; i <= legs; ++i) {
         path[count][0] = bar * 1.5 + gap;
-        path[count][1] = middle + (length - middle) * i / legs;
-        path[count][2] = 0; path[count++][3] = 1;
+        path[count][1] = middle + (length - a - middle) * i / legs;
+        path[count++][3] = 1;
     }
-    /* Across the bar: foot, side, shoulder and top, then the same back down.
-     * Each is (across, height, normal across, normal up). */
-    a = bar * LOGO_SHOULDER;
-    for (k = 0; k < 8; ++k) {
-        s = k < 4 ? -1 : 1;
-        m = k < 4 ? k : 7 - k;
-        shape[k][0] = s * (bar / 2 - (m == 2 ? a * .2929 : m == 3 ? a : 0));
-        shape[k][1] = m == 0 ? 0 : bar * LOGO_HEIGHT - (m == 1 ? a : m == 2 ? a * .2929 : 0);
-        shape[k][2] = m == 3 ? 0 : m == 2 ? s * .7071 : s;
-        shape[k][3] = m == 3 ? 1 : m == 2 ? .7071 : 0;
+    for (j = steps - 1; j >= 0; --j) {
+        path[count][0] = bar * 1.5 + gap; path[count][1] = length - (j ? a * .2929 : 0);
+        path[count][3] = 1;
+        path[count][4] = j ? a * .2929 : a; path[count++][5] = j ? .7071 : 1;
     }
     c = cos(turn); s = sin(turn);
     /* The sweep first, then a flat end for each leg. */
     for (end = -1; end < 2; ++end) {
         first = end > 0 ? count - 1 : 0;
         last = end < 0 ? count - 1 : first;
-        /* The sweep goes on under the bar, from one foot back to the other:
-         * the logo turns its back too. */
-        for (k = 0; k < (end < 0 ? 10 : 8); ++k)
+        /* The sweep goes all the way round the bar and closes on itself:
+         * the logo turns its back too. Round the bar there are twelve
+         * places: back, shoulder, side, side, shoulder and face, then the
+         * same back down. The back's edges are rounded as the face's are. */
+        for (k = 0; k < (end < 0 ? 13 : 4); ++k)
             for (i = first; i <= last; ++i) {
-                /* An end is four pairs, each a point and the one opposite. */
-                m = end < 0 ? (k < 8 ? k : k == 8 ? 7 : 0) : k & 1 ? 7 - k / 2 : k / 2;
+                /* An end is its four corners, where the narrowing has
+                 * brought each edge's three places together. */
+                m = end < 0 ? k % 12 : k == 0 ? 0 : k == 1 ? 11 : k == 2 ? 5 : 6;
+                side = m < 6 ? -1 : 1;
+                if (m > 5) m = 11 - m;
+                up = m < 3 ? -1 : 1;             /* the back's half or the face's */
+                if (m > 2) m = 5 - m;            /* 0 flat, 1 shoulder, 2 side */
+                e = path[i][4]; r = a - e;
+                lean = path[i][5]; w = sqrt(1 - lean * lean);
+                across = side * (bar / 2 - e - (m == 0 ? r : m == 1 ? r * .2929 : 0));
+                high = e + (m == 0 ? 0 : m == 1 ? r * .2929 : r);
+                if (up > 0) high = bar * LOGO_HEIGHT - high;
+                side *= w * (m == 0 ? 0 : m == 1 ? .7071 : 1);
+                up *= w * (m == 0 ? 1 : m == 1 ? .7071 : 0);
                 tx = path[i][2]; ty = path[i][3];
                 /* Across is to the left of the way the path runs. */
-                x = path[i][0] - ty * shape[m][0]; y = path[i][1] + tx * shape[m][0];
-                if (end >= 0) { nx = end ? tx : -tx; ny = end ? ty : -ty; up = 0; }
-                else if (k < 8) { nx = -ty * shape[m][2]; ny = tx * shape[m][2]; up = shape[m][3]; }
-                else { nx = ny = 0; up = -1; }
+                x = path[i][0] - ty * across; y = path[i][1] + tx * across;
+                nx = -ty * side + lean * tx; ny = tx * side + lean * ty;
                 if (flip) { x = 2 * bar + gap - x; y = length - y; nx = -nx; ny = -ny; }
                 x += x0; y += y0;
                 /* The logo is made facing the eye, its face in front of its
-                 * middle and its foot behind: its y is up, the room's down. */
-                logo_corner(c * x - s * y, -(s * x + c * y), bar * LOGO_HEIGHT / 2 - shape[m][1],
+                 * middle and its back behind: its y is up, the room's down. */
+                logo_corner(c * x - s * y, -(s * x + c * y), bar * LOGO_HEIGHT / 2 - high,
                             c * nx - s * ny, -(s * nx + c * ny), -up);
             }
-        if (end < 0) logo_sheet(9, count - 1);
-        else logo_sheet(3, 1);
+        if (end < 0) logo_sheet(12, count - 1);
+        else logo_sheet(1, 1);
     }
 }
+
 
 /* Eight bars and seven gaps span the logo. A quarter of it is two U shapes
  * side by side, one upright and one on its head, which read "un", and "S"

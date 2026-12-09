@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.22`). Its last
+The version is the first line of every report (`xglbench 0.9.23`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -294,7 +294,7 @@ Options:
 | `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which otherwise moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
 | `-noanimate` | The opening picture is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
 | `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
-| `-detail N` | How finely the opening picture is made: 1 (1,274 triangles), 2 (2,728) or 3 (4,530). The default goes by the XGL device. |
+| `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
@@ -337,6 +337,9 @@ everything in it is XGL's work.
   logo and each solid where it is. A picture in motion costs the processor
   five small matrices and four light positions, and nothing for each point.
 - XGL's Z buffer sorts it. There are no shadows: XGL has none to give.
+- Every edge of the logo is rounded the same way: front and back, and the
+  ends of its legs, in two steps (the leg ends in one at `-detail 1`). XGL
+  shades smoothly across the steps.
 
 The window is the test's window, at the test's size. The room takes the
 window's shape: in a 640x480 window it is wider than it is high, and the

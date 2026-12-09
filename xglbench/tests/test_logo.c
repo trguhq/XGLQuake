@@ -40,8 +40,8 @@ static void made(int width, int height, int detail, int *triangles)
 {
     static xb_logo logo;
     const xb_logo_corner *c;
-    double n, w, h, x, y;
-    int i, k, sum, unit, colored, inside;
+    double n, w, h, x, y, deep;
+    int i, k, sum, unit, colored, inside, front, back, square;
     char what[96];
     sprintf(what, "%dx%d at detail %d is made", width, height, detail);
     check(xb_logo_build(&logo, width, height, detail), what);
@@ -97,6 +97,25 @@ static void made(int width, int height, int detail, int *triangles)
                                             i < logo.parts[3].first * 3 ? 2 : i < logo.parts[4].first * 3 ? 3 :
                                             i < logo.parts[5].first * 3 ? 4 : 5][0]) ++k;
     check(k == 0, "each part is one color: no shade is painted on");
+    /* The logo is rounded behind as in front, and at the ends of its legs:
+     * what faces forward is matched by what faces back, and a flat end is
+     * narrower than the bar it ends, by the round of its edges. */
+    front = back = square = 0;
+    deep = x = 0;
+    for (i = logo.parts[1].first * 3; i < logo.parts[2].first * 3; ++i) {
+        c = &logo.corners[i];
+        x += c->z;
+        if (fabs(c->z) > deep) deep = fabs(c->z);
+        if (c->nz < -.99) ++front;
+        if (c->nz > .99) ++back;
+        if (i % 3 == 0 && fabs(c->nz) < 1e-4 && c[1].nx == c->nx && c[1].ny == c->ny && c[2].nx == c->nx &&
+            c[2].ny == c->ny)
+            for (k = 0; k < 3; ++k)
+                if (fabs(c[k].z) > logo_thick - logo_shapes[LOGO_SOLIDS].round + 1e-5) ++square;
+    }
+    check(front > 0 && front == back && fabs(x) < 1e-3, "the logo is the same behind as in front");
+    check(fabs(deep - logo_thick) < 1e-5, "and as thick as it is taken to be");
+    check(square == 0, "the ends of the logo's legs are rounded too");
     check(fabs(logo.view[0][0] * w - logo.view[1][1] * h) < 1e-4, "the picture is not stretched");
     for (k = 0; k < 3; ++k)
         check(fabs(logo.parts[2].place[3][k] - (k == 2 ? LOGO_EYE : 0) - logo_start[0][k]) < 1e-5,
@@ -304,7 +323,7 @@ int main(void)
     made(512, 512, 2, &count[2]);
     made(512, 512, 3, &count[3]);
     check(count[1] < count[2] && count[2] < count[3], "more detail is more triangles");
-    check(count[1] < 1500, "the least detail is light enough for an SX");
+    check(count[1] < 2000, "the least detail is light enough for an SX");
     made(640, 480, 2, &count[0]);
     check(count[0] == count[2], "the window's shape does not change the count");
     made(480, 640, 2, &count[0]);
