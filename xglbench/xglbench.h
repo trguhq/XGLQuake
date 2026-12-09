@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.20"
+#define XB_VERSION "0.9.21"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0

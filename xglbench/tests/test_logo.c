@@ -91,6 +91,12 @@ static void made(int width, int height, int detail, int *triangles)
     check(colored, "every color is a color");
     check(inside, "the room fills the window and no more");
     check(logo.view[2][3] == 1 && logo.view[3][3] == 0, "depth divides: the view is in perspective");
+    /* Dark and light are XGL's lights' doing alone. */
+    for (i = k = 0; i < logo.triangles * 3; ++i)
+        if (logo.corners[i].r != logo_color[i < logo.parts[1].first * 3 ? 0 : i < logo.parts[2].first * 3 ? 1 :
+                                            i < logo.parts[3].first * 3 ? 2 : i < logo.parts[4].first * 3 ? 3 :
+                                            i < logo.parts[5].first * 3 ? 4 : 5][0]) ++k;
+    check(k == 0, "each part is one color: no shade is painted on");
     check(fabs(logo.view[0][0] * w - logo.view[1][1] * h) < 1e-4, "the picture is not stretched");
     for (k = 0; k < 3; ++k)
         check(fabs(logo.parts[2].place[3][k] - (k == 2 ? LOGO_EYE : 0) - logo_start[0][k]) < 1e-5,

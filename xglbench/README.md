@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.20`). Its last
+The version is the first line of every report (`xglbench 0.9.21`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -330,7 +330,9 @@ everything in it is XGL's work.
   from over the viewer's right shoulder, and four positional lights with
   attenuation, one in the middle of each solid, with specular highlights.
   Nothing is lit by the processor, and nothing is shaded into the colors:
-  the room, the logo and each solid are one color each.
+  the room, the logo and each solid are one color each, which
+  `build/test_logo` checks. A side that looks dark is one turned from the
+  directional light and far from a lamp.
 - XGL's view transform is the perspective, and its model transform puts the
   logo and each solid where it is. A picture in motion costs the processor
   five small matrices and four light positions, and nothing for each point.
