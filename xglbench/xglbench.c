@@ -2174,7 +2174,10 @@ static const char *summary_number(double value, int exact, char *text)
     unit = 1;
     while (!exact && value / unit >= 1000) unit *= 10;
     n = (unsigned long)(floor(value / unit + .5) * unit + .5);
-    if (n >= 1000000UL)
+    if (n >= 1000000000UL)
+        sprintf(text, "%lu,%03lu,%03lu,%03lu", n / 1000000000UL, n / 1000000UL % 1000UL,
+                n / 1000UL % 1000UL, n % 1000UL);
+    else if (n >= 1000000UL)
         sprintf(text, "%lu,%03lu,%03lu", n / 1000000UL, n / 1000UL % 1000UL, n % 1000UL);
     else if (n >= 1000UL) sprintf(text, "%lu,%03lu", n / 1000UL, n % 1000UL);
     else sprintf(text, "%lu", n);
@@ -2191,12 +2194,22 @@ static const char *summary_times(double zx, double here, char *text)
     return text;
 }
 
+/* The sheet is for an 80-column terminal: these columns come to 79, and the
+ * texts put in them are worded to fit. */
+#define XB_SUMMARY_ROW "%-33s %-20s %-18s %5s"
+
 static void summary_row(int *rows, const char *measure, const char *here,
                         const char *zx, const char *beside)
 {
-    if (!(*rows)++)
-        printf("  %-36s %-34s %-27s %s\n", "Measure", "This board", "Sun ZX", "ZX = 1.0x");
-    printf("  %-36s %-34s %-27s %s\n", measure, here, zx ? zx : "not measured", beside);
+    char line[256];
+    size_t n;
+    if (!(*rows)++) {
+        sprintf(line, XB_SUMMARY_ROW, "Measure", "This board", "Sun ZX", "ZX=1x");
+        puts(line);
+    }
+    sprintf(line, XB_SUMMARY_ROW, measure, here, zx ? zx : "not measured", beside);
+    for (n = strlen(line); n && line[n - 1] == ' '; --n) line[n - 1] = '\0';
+    puts(line);
 }
 
 static void summary(const xb_result *r, int count, int width, int height, const char *device)
@@ -2214,16 +2227,18 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     int rows, i;
     rows = 0;
     area = (double)width * height;
-    printf("\nSummary for %dx%d on %s (synthetic tests, not Quake FPS)\n", width, height, device);
-    printf("  Beside a Sun ZX in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.\n"
-           "  ZX = 1.0x: how many times as fast as the ZX this board is; above 1 is faster.\n");
+    printf("\nSummary for %dx%d on %s%s(synthetic tests, not Quake FPS)\n", width, height, device,
+           strlen(device) > 28 ? "\n" : " ");
+    printf("Sun ZX: in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.\n"
+           "ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.\n"
+           "/s: in one second. us: microseconds. Mpixel: a million pixels.\n");
     if (width != 320 || height != 240)
-        printf("  This window has %.1f times the pixels of the ZX's, so the triangles drawn are\n"
-               "  that much larger: the triangle rows are not like for like.\n", area / 76800.0);
+        printf("This window has %.1f times the pixels of the ZX's, so its triangles are that\n"
+               "much larger: the triangle rows are not like for like.\n", area / 76800.0);
     unlit = mesh_microseconds(r, count, width, height, "probe/lighting/unlit-color-points", &low, &high);
     if (unlit > 0) {
-        sprintf(here, "%s a second (%.2f us each)", summary_number(1e6 / unlit, 0, n1), unlit);
-        sprintf(zx, "%s a second (%.2f us)", summary_number(1e6 / XB_ZX_TRIANGLE_US, 0, n2), XB_ZX_TRIANGLE_US);
+        sprintf(here, "%s/s, %.2f us", summary_number(1e6 / unlit, 0, n1), unlit);
+        sprintf(zx, "%s/s, %.2f us", summary_number(1e6 / XB_ZX_TRIANGLE_US, 0, n2), XB_ZX_TRIANGLE_US);
         summary_row(&rows, "Small smooth triangles, unlit", here, zx,
                     summary_times(XB_ZX_TRIANGLE_US, unlit, beside));
     }
@@ -2231,7 +2246,7 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         value = mesh_microseconds(r, count, width, height, strip_names[i], &low, &high);
         if (!(value > 0)) continue;
         sprintf(measure, "The same in strips of %d", strip_lengths[i]);
-        sprintf(here, "%s a second (%.2f us each)", summary_number(1e6 / value, 0, n1), value);
+        sprintf(here, "%s/s, %.2f us", summary_number(1e6 / value, 0, n1), value);
         summary_row(&rows, measure, here, NULL, "");
         break;
     }
@@ -2240,15 +2255,15 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     if (few > 0 && many > 0) {
         value = mesh_call_cost(few, many, 8, 256);
         if (value > 0) sprintf(here, "%.1f us", value);
-        else strcpy(here, "too little to measure");
+        else strcpy(here, "too small to measure");
         sprintf(zx, "%.0f us", XB_ZX_CALL_US);
         summary_row(&rows, "One drawing call", here, zx,
                     summary_times(XB_ZX_CALL_US, value, beside));
     }
     lit = mesh_microseconds(r, count, width, height, "probe/lighting/lit-lights-off-1", &low, &high);
     if (unlit > 0 && lit > 0) {
-        sprintf(here, "%.2f us more a triangle", lit - unlit);
-        sprintf(zx, "%.1f us more", XB_ZX_LIT_US);
+        sprintf(here, "%+.2f us a triangle", lit - unlit);
+        sprintf(zx, "%+.1f us", XB_ZX_LIT_US);
         summary_row(&rows, "Illumination, no light on", here, zx,
                     summary_times(XB_ZX_LIT_US, lit - unlit, beside));
     }
@@ -2258,8 +2273,8 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         more = mesh_microseconds(r, count, width, height, point_names[i], &low, &high);
     if (one > 0 && (more > 0 || lit > 0)) {
         value = more > 0 ? (more - one) / (point_counts[i - 1] - 1) : one - lit;
-        sprintf(here, "%.2f us more a triangle", value);
-        sprintf(zx, "%.2f us more", XB_ZX_LIGHT_US);
+        sprintf(here, "%+.2f us a triangle", value);
+        sprintf(zx, "%+.2f us", XB_ZX_LIGHT_US);
         summary_row(&rows, "Each point light", here, zx,
                     summary_times(XB_ZX_LIGHT_US, value, beside));
     }
@@ -2268,7 +2283,7 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     if (a && b && a->render_median > 0 && b->render_median > 0) {
         value = (b->render_median - a->render_median) * 1e6 / 14;
         if (value >= .5) sprintf(here, "%.0f us", value);
-        else strcpy(here, "too little to measure");
+        else strcpy(here, "too small to measure");
         sprintf(zx, "%.0f us", XB_ZX_STATE_US);
         summary_row(&rows, "Change between lit and unlit", here, zx,
                     summary_times(XB_ZX_STATE_US, value >= .5 ? value : 0, beside));
@@ -2276,9 +2291,9 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = find_result(r, count, width, height, "fill/large/z-on");
     if (a && a->render_median > 0 && a->area_mean > 0) {
         value = a->triangles * a->area_mean / a->render_median / 1e6;
-        if (value < 100) sprintf(here, "%.1f Mpixel a second", value);
-        else sprintf(here, "%s Mpixel a second", summary_number(value, 0, n2));
-        sprintf(measure, "Filling, triangles of %s pixels", summary_number(a->area_mean, 1, n1));
+        if (value < 100) sprintf(here, "%.1f Mpixel/s", value);
+        else sprintf(here, "%s Mpixel/s", summary_number(value, 0, n2));
+        sprintf(measure, "Filling, %s-pixel triangles", summary_number(a->area_mean, 1, n1));
         summary_row(&rows, measure, here, NULL, "");
     }
     a = find_result(r, count, width, height, "overhead/color-depth-clear");
@@ -2291,16 +2306,16 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = find_result(r, count, width, height, "overhead/depth-clear");
     if (a && a->median > 0) {
         value = area / XB_ZX_DEPTH_CLEAR_MPIXEL / 1000;
-        sprintf(here, "%.2f ms (%s Mpixel a second)", a->median * 1000,
-                summary_number(area / a->median / 1e6, 0, n1));
-        sprintf(zx, "%.2f ms (%.0f Mpixel)", value, XB_ZX_DEPTH_CLEAR_MPIXEL);
+        /* The ZX's time is for this window's pixels at its 27 Mpixel a second. */
+        sprintf(here, "%.2f ms", a->median * 1000);
+        sprintf(zx, "%.2f ms", value);
         summary_row(&rows, "Clear, depth only", here, zx,
                     summary_times(value, a->median * 1000, beside));
     }
     a = find_result(r, count, width, height, "transparency/opaque/far-to-near");
     b = find_result(r, count, width, height, "transparency/blended-zfreeze/far-to-near");
     if (a && b && a->render_median > 0 && b->render_median > 0) {
-        sprintf(here, "%.2fx the opaque time", b->render_median / a->render_median);
+        sprintf(here, "%.2fx opaque time", b->render_median / a->render_median);
         summary_row(&rows, "Blending, four large layers", here, NULL, "");
     }
     a = find_result(r, count, width, height, "frame/cached/depth-1");
@@ -2313,17 +2328,17 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     if (a->passed && a->width == width && a->height == height) {
         sprintf(measure, "Logo %s, %s lit triangles", a->test.moving ? "moving" : "picture",
                 summary_number((double)a->triangles, 1, n1));
-        sprintf(here, "%s a second (%.1f ms)",
+        sprintf(here, "%s/s, %.1f ms",
                 summary_number((double)a->triangles / a->median, 0, n2), a->median * 1000);
         summary_row(&rows, measure, here, NULL, "");
     }
     a = find_result(r, count, width, height, "overhead/swap");
     if (a && a->median > 0) {
-        sprintf(here, "%.1f a second (%.2f ms)", 1 / a->median, a->median * 1000);
-        sprintf(zx, "%.1f a second (%.2f ms)", 1000 / XB_ZX_SWITCH_MS, XB_ZX_SWITCH_MS);
-        summary_row(&rows, "Buffer switches", here, zx, "the display's rate");
+        sprintf(here, "%.1f/s, %.2f ms", 1 / a->median, a->median * 1000);
+        sprintf(zx, "%.1f/s, %.2f ms", 1000 / XB_ZX_SWITCH_MS, XB_ZX_SWITCH_MS);
+        summary_row(&rows, "Buffer switches (display's rate)", here, zx, "");
     }
-    if (!rows) printf("  None of the cases this sheet draws on completed at this size.\n");
+    if (!rows) printf("None of the cases this sheet draws on completed at this size.\n");
 }
 
 int main(int argc, char **argv)
