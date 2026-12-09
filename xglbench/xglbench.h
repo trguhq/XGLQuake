@@ -202,9 +202,10 @@ xb_rgb xb_lighting_evaluate(const xb_light_state *state, const xb_point *positio
 typedef struct { float x, y, z, r, g, b, nx, ny, nz; } xb_logo_corner;
 /* A group of shadow triangles and the lights that do not reach them: bit 0
  * is the far light, bits 1 to 4 the lamps of the cube, the bowl, the rod
- * and the four-cornered solid. One light for each group, then every two. */
-#define XB_LOGO_SHADES 15
-#define XB_LOGO_SHADE_TRIANGLES 1536
+ * and the four-cornered solid. A group for each set of lights that has any:
+ * the set of none too, the lit patches beside the shadows. */
+#define XB_LOGO_SHADES 32
+#define XB_LOGO_SHADE_TRIANGLES 4096
 typedef struct { int first, triangles; unsigned int dark; } xb_logo_shade;
 typedef struct {
     int first, triangles;

@@ -100,7 +100,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.30`). Its last
+The version is the first line of every report (`xglbench 0.9.31`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -306,7 +306,7 @@ Options:
 | `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
-| `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from every light. The processor finds their edges for every picture and XGL lights them, so this is more work for both: the result's note says `shadows`. Off by default. |
+| `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every picture and XGL lights them, so this is more work for both: the result's note says `shadows`. Off by default. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
@@ -420,43 +420,54 @@ what a ZX or an SX does with `-trans` has not been seen.
 ### Wall shadows
 
 `-shadows` has the four solids and the logo throw shadows on the room's
-walls, from the far light and from the lamp inside each solid. XGL has no
-shadows of its own, so the processor finds where they fall and XGL does
-the rest:
+walls, from all five lights: the far light and the lamp inside each solid.
+XGL has no shadows of its own, so the processor finds where they fall and
+XGL does the rest:
 
 - For each light and each thing in its way, the thing's outline as that
-  light sees it is found from the same shape its collisions use, at
-  `6 + 2 * detail` points round it, and thrown on each of the five walls
-  it reaches. A lamp throws no shadow of the solid it is inside.
-- Each shadow is drawn as triangles of the wall's own color, just off the
-  wall, with the light that throws it switched off
-  (`XGL_3D_CTX_LIGHT_SWITCHES`). XGL lights them with every other light,
-  so a shadow is dark only of its own light and takes the others' colors.
-  Nothing is painted darker by hand.
-- Where the shadows of two lights cross, the crossing is drawn again
-  above both, with both lights off.
+  light sees it is found from the same shape its collisions use and thrown
+  on each of the five walls it reaches: at `6 + 4 * detail` points round
+  it for the far light, whose shadows are the sharpest, and
+  `6 + 2 * detail` for a lamp. A lamp throws no shadow of the solid it is
+  inside.
+- Each wall is divided into the squares XGL lights it by. A square that
+  any shadow touches is cut into patches, each out of exactly the lights
+  that do not reach it: every shadow cuts every patch it crosses in two,
+  the part in it and the part out of it. So a place two lights' shadows
+  cross is out of both, a place all five cross is out of all five, and no
+  place is counted twice however many things shade it from one light.
+- The patches are gathered by which lights they are out of, as many as 32
+  sets, and each set is drawn as triangles of the wall's own color, just
+  off the wall, with exactly those lights switched off
+  (`XGL_3D_CTX_LIGHT_SWITCHES`). XGL lights them with the lights that are
+  left, so a shadow is dark only of its own lights and keeps the others'
+  colors. Nothing is painted darker by hand.
+- All of such a square is drawn again, its lit patches too, so that XGL
+  lights both sides of a shadow's edge at the same places and the two
+  differ only by the lights that are off.
 - They are found again for every picture, so they move with what throws
   them.
 
 What it does not do: nothing but the walls is shadowed, so no solid
 shades another or the logo; the logo's shadow is of its whole slab, the
-slots between its bars not cut out; where three lights' shadows cross,
-only two are off; and a shadow is lit at its own corners, where the wall
-under it is lit at the corners of a coarser grid, so its brightness can
-differ slightly from the wall's beside it.
+slots between its bars not cut out; and a shadow's edge is straight
+between the points found round its outline, most plainly a lamp's shadow
+of something round at `-detail 1`.
 
-It is more work for both sides. In a 4:3 window at detail 2 it adds about
-750 lit triangles to the picture's 4,072 (about 660 at detail 1 and 850 at
-detail 3) in about 15 groups, each with its own light switches. Finding
-them took about 0.6 million instructions a picture on the host these
-checks run on, against about 0.02 million for the motion itself; on a
-60 MHz SPARC that is a guess of 20 to 30 milliseconds a picture, not a
-measurement. The `done` count of a `logo/*` result is still the picture's
-own triangles and not the shadows', and the note says `shadows`: compare
-two boards with both at `-shadows` or both without.
+It is more work for both sides, and more than the first version of it in
+0.9.30 was, which lit a shadow at too few places and had only two lights'
+shadows cross properly. In a 4:3 window it adds about 1,140 lit triangles
+a picture at detail 1, 1,880 at detail 2 and 2,820 at detail 3, to the
+picture's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
+Finding them took about 0.9, 1.4 and 1.8 million instructions a picture on
+the host these checks run on, against about 0.02 million for the motion
+itself; on a 60 MHz SPARC that is a guess of 30 to 60 milliseconds a
+picture, not a measurement. The `done` count of a `logo/*` result is
+still the picture's own triangles and not the shadows', and the note says
+`shadows`: compare two boards with both at `-shadows` or both without.
 
 It has only been drawn by the host preview and by mock XGL, never by XGL
-on a Sun: whether the shadows sit cleanly on the walls in a 16-bit or
+on a Sun: whether the patches sit cleanly on the walls in a 16-bit or
 24-bit Z buffer there has not been seen.
 
 ### The motion
@@ -1603,14 +1614,17 @@ the solid parts first, then the solids furthest first, blended 75% opaque,
 back faces left out, and is left as it was found.
 
 For `-shadows`, `build/test_logo` checks that there are none unless they
-are asked for, that every shadow lies just off a wall, inside the room, in
-the wall's color and facing as the wall does, that the far light's shadow
-of a solid is behind it and a lamp throws none of its own solid, and that
-a crossing of two lights' shadows lies inside both.
-`build/test_native_logo` checks that mock XGL is asked to draw each group
-straight after the room with exactly its own lights off, and every light
-on again after. `tests/test_logo.sh` checks the option, the note and the
-demo's closing line.
+are asked for, that every patch lies just off a wall, inside the room, in
+the wall's color and facing as the wall does, that the patches of a wall
+square cover it exactly once, that every light a patch is said to be out
+of has something on the line between them, that some patches are out of
+three lights or more, that a shadow is behind what throws it, that a lamp
+throws none of its own solid, and that where two lights' shadows cross
+the wall is out of both and of nothing else. `build/test_native_logo`
+checks that mock XGL is asked to draw each set straight after the room
+with exactly its own lights off, and every light on again after.
+`tests/test_logo.sh` checks the option, the note and the demo's closing
+line.
 
 A separate `build/xglbench-profile-test` uses a simulated clock to check all
 profile selections, mandatory idle scheduling, fixed limits despite option

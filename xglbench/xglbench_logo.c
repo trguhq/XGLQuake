@@ -963,8 +963,11 @@ void xb_logo_move(xb_logo *logo, double seconds)
  * thing is taken for the rounded shape that it meets other things with: the
  * logo's slots are not cut out of its shadow. */
 #define LOGO_SHADE_LIFT .0008       /* a shadow's height off its wall, and the next one's above it */
-#define LOGO_SHADE_ROUND 24         /* the most corners a single shadow has */
-#define LOGO_SHADE_MOST 48          /* and the crossing of two */
+#define LOGO_SHADE_ROUND 28         /* the most corners a single shadow has */
+#define LOGO_SHADE_MOST 32          /* the most corners anything cut has */
+#define LOGO_SHADE_PATCH 20         /* the most corners a patch of a wall has */
+#define LOGO_SHADE_PATCHES 128      /* and the most patches in one square of a wall */
+#define LOGO_LIGHTS (LOGO_SOLIDS + 1)   /* the far light, then the lamp in each solid */
 typedef struct {
     int wall, n;
     double at[LOGO_SHADE_ROUND][2], low[2], high[2];
@@ -972,8 +975,17 @@ typedef struct {
 } logo_shade;
 static logo_shade logo_shades[LOGO_SOLIDS + 1][5 * (LOGO_SOLIDS + 1)];
 static int logo_shade_made[LOGO_SOLIDS + 1];
+/* A patch of a wall and the lights that do not reach it; and a triangle
+ * of one, as it is first found. */
+typedef struct { unsigned int dark; int n; double at[LOGO_SHADE_PATCH][2]; } logo_patch;
+typedef struct { float at[3][2]; unsigned char wall, dark; } logo_shade_found;
+static logo_shade_found logo_shade_founds[XB_LOGO_SHADE_TRIANGLES];
 static xb_logo_corner logo_shade_corners[XB_LOGO_SHADE_TRIANGLES * 3];
 static int logo_shade_count, logo_fine;
+/* How many points round a thing's outline: as the far light sees it, whose
+ * shadows are the sharpest, and as a lamp does. */
+#define LOGO_SHADE_POINTS (6 + 4 * logo_fine)
+#define LOGO_LAMP_POINTS (6 + 2 * logo_fine)
 
 /* The point of body i furthest the way d points, its rounding included. */
 static void logo_edge(int i, const double *d, double *out)
@@ -1059,6 +1071,29 @@ static int logo_cut(double (*p)[2], int n, int most, double a, double b, double 
     return m;
 }
 
+/* A flat shape in two: what of it has a*x + b*y <= c, and the rest. Either
+ * may come to nothing. */
+static void logo_split(double (*p)[2], int n, const double *edge, double (*in)[2], int *in_count,
+                       double (*out)[2], int *out_count)
+{
+    double d[LOGO_SHADE_PATCH], t, x, y;
+    int i, j, a = 0, b = 0;
+    for (i = 0; i < n; ++i) d[i] = edge[0] * p[i][0] + edge[1] * p[i][1] - edge[2];
+    for (i = 0; i < n; ++i) {
+        j = i + 1 < n ? i + 1 : 0;
+        if (d[i] <= 0) { if (a < LOGO_SHADE_PATCH) { in[a][0] = p[i][0]; in[a++][1] = p[i][1]; } }
+        else if (b < LOGO_SHADE_PATCH) { out[b][0] = p[i][0]; out[b++][1] = p[i][1]; }
+        if ((d[i] <= 0) != (d[j] <= 0)) {
+            t = d[i] / (d[i] - d[j]);
+            x = p[i][0] + t * (p[j][0] - p[i][0]); y = p[i][1] + t * (p[j][1] - p[i][1]);
+            if (a < LOGO_SHADE_PATCH) { in[a][0] = x; in[a++][1] = y; }
+            if (b < LOGO_SHADE_PATCH) { out[b][0] = x; out[b++][1] = y; }
+        }
+    }
+    *in_count = a < 3 ? 0 : a;
+    *out_count = b < 3 ? 0 : b;
+}
+
 /* The corners of the smallest shape with no dents that holds all of p, in
  * order round it. */
 static int logo_hull(double (*p)[2], int n)
@@ -1092,6 +1127,9 @@ static int logo_cast(int side, const double *from, int far, double (*loop)[3], i
     int ax, u, v, i, j, k, m, cut;
     logo_side(side, &ax, &c, &s, low, high);
     u = (ax + 1) % 3; v = (ax + 2) % 3;
+    /* What is wholly beyond a wall throws nothing on it. */
+    for (i = 0; i < n && s * (loop[i][ax] - c) <= 0; ++i) {}
+    if (i == n) return 0;
     if (far) {
         lit = -s * from[ax];                 /* how squarely it shines on the wall */
         if (lit < .05) return 0;
@@ -1128,57 +1166,35 @@ static int logo_cast(int side, const double *from, int far, double (*loop)[3], i
     return m;
 }
 
-/* A shadow's triangles: from its middle to each edge, `level` lifts off
- * its wall, the wall's color and facing the way the wall does. */
-static void logo_shade_fan(int side, double (*p)[2], int n, int level)
-{
-    double c, s, low[2], high[2], mid[2], q[3][2];
-    xb_logo_corner *o;
-    int ax, i, k;
-    logo_side(side, &ax, &c, &s, low, high);
-    mid[0] = mid[1] = 0;
-    for (i = 0; i < n; ++i) { mid[0] += p[i][0] / n; mid[1] += p[i][1] / n; }
-    for (i = 0; i < n; ++i) {
-        q[0][0] = mid[0]; q[0][1] = mid[1];
-        q[1][0] = p[i][0]; q[1][1] = p[i][1];
-        q[2][0] = p[(i + 1) % n][0]; q[2][1] = p[(i + 1) % n][1];
-        low[0] = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]);
-        if (fabs(low[0]) < 1e-9) continue;
-        if (logo_shade_count + 3 > XB_LOGO_SHADE_TRIANGLES * 3) return;
-        /* Round the way that XGL's own normal for it is the wall's. */
-        if (low[0] * s < 0) { q[1][0] = q[2][0]; q[1][1] = q[2][1]; q[2][0] = p[i][0]; q[2][1] = p[i][1]; }
-        for (k = 0; k < 3; ++k) {
-            float at[3], facing[3];
-            o = &logo_shade_corners[logo_shade_count++];
-            at[ax] = (float)(c + s * level * LOGO_SHADE_LIFT);
-            at[(ax + 1) % 3] = (float)q[k][0]; at[(ax + 2) % 3] = (float)q[k][1];
-            facing[0] = facing[1] = facing[2] = 0; facing[ax] = (float)s;
-            o->x = at[0]; o->y = at[1]; o->z = at[2];
-            o->nx = facing[0]; o->ny = facing[1]; o->nz = facing[2];
-            o->r = logo_color[0][0]; o->g = logo_color[0][1]; o->b = logo_color[0][2];
-        }
-    }
-}
-
 void xb_logo_shadows(xb_logo *logo)
 {
-    double loop[16][3], from[3], cross[LOGO_SHADE_MOST][2], len, turn;
-    logo_shade *made, *other;
-    int light, body, side, a, b, i, j, k, n, m, first, level;
+    double loop[LOGO_SHADE_ROUND][3], from[3], len, turn, c, s, low[2], high[2], x0, x1, y0, y1;
+    logo_shade *made, *on[5 * LOGO_LIGHTS];
+    static logo_patch patch[LOGO_SHADE_PATCHES];
+    logo_patch rest;
+    logo_shade_found *t;
+    xb_logo_corner *o;
+    unsigned int dark, bit[5 * LOGO_LIGHTS];
+    int light, body, side, ax, i, j, k, e, n, in, split, first, was, count, any, found, on_count;
+    int cells = 3 * logo_fine, start[(1 << LOGO_LIGHTS) + 1], wall_ax[5];
+    xb_logo_corner wall[5];
+    double kept[LOGO_SHADE_PATCH][2];
+    const double *cross[LOGO_SHADE_ROUND];
+    int crossing;
     if (!logo) return;
     logo->shade_count = logo_shade_count = 0;
     logo->shade_corners = logo_shade_corners;
     if (logo_clock < 0) return;
-    for (light = 0; light <= LOGO_SOLIDS; ++light) {
+    /* Each light's own shadows: of everything in its way, on every wall. */
+    for (light = 0; light < LOGO_LIGHTS; ++light) {
         logo_shade_made[light] = 0;
-        first = logo_shade_count;
         from[0] = logo->daylight_heading.x; from[1] = logo->daylight_heading.y;
         from[2] = logo->daylight_heading.z;
         len = sqrt(logo_dot(from, from));
         for (k = 0; k < 3; ++k) from[k] = light ? logo_bodies[light - 1].p[k] : from[k] / len;
         for (body = 0; body <= LOGO_SOLIDS; ++body) {
             if (body == light - 1) continue;         /* a lamp is inside its own solid */
-            n = logo_outline(body, from, !light, loop, 6 + 2 * logo_fine);
+            n = logo_outline(body, from, !light, loop, light ? LOGO_LAMP_POINTS : LOGO_SHADE_POINTS);
             for (side = 0; n && side < 5; ++side) {
                 made = &logo_shades[light][logo_shade_made[light]];
                 made->n = logo_cast(side, from, !light, loop, n, made->at);
@@ -1206,41 +1222,125 @@ void xb_logo_shadows(xb_logo *logo)
                     made->edge[i][2] = made->edge[i][0] * made->at[i][0] + made->edge[i][1] * made->at[i][1];
                 }
                 ++logo_shade_made[light];
-                /* One light's shadows lie level with another's: where two
-                 * cross, the crossing lies above them both. */
-                logo_shade_fan(side, made->at, made->n, 1);
             }
-        }
-        if (logo_shade_count > first) {
-            logo->shades[logo->shade_count].first = first / 3;
-            logo->shades[logo->shade_count].triangles = (logo_shade_count - first) / 3;
-            logo->shades[logo->shade_count++].dark = 1u << light;
         }
     }
-    /* Where one light's shadow crosses another's, neither light reaches. */
-    level = 2;
-    for (a = 0; a <= LOGO_SOLIDS; ++a)
-        for (b = a + 1; b <= LOGO_SOLIDS; ++b, ++level) {
-            first = logo_shade_count;
-            for (i = 0; i < logo_shade_made[a]; ++i)
-                for (j = 0; j < logo_shade_made[b]; ++j) {
-                    made = &logo_shades[a][i]; other = &logo_shades[b][j];
-                    if (made->wall != other->wall || made->low[0] >= other->high[0] ||
-                        other->low[0] >= made->high[0] || made->low[1] >= other->high[1] ||
-                        other->low[1] >= made->high[1]) continue;
-                    m = made->n;
-                    memcpy(cross, made->at, (size_t)m * sizeof(*cross));
-                    for (k = 0; k < other->n && m; ++k)
-                        m = logo_cut(cross, m, LOGO_SHADE_MOST, other->edge[k][0], other->edge[k][1],
-                                     other->edge[k][2]);
-                    if (m) logo_shade_fan(made->wall, cross, m, level);
+    /* Each wall is divided into the squares XGL lights it by. A square
+     * any shadow touches is cut into patches, each out of exactly the
+     * lights that do not reach it: a shadow cuts every patch it crosses
+     * in two, the part in it and the part out of it. All of such a square
+     * is drawn again, lit patches too, so that XGL lights both sides of a
+     * shadow's edge at the same places and they differ only by the lights
+     * that are off. */
+    found = 0;
+    for (side = 0; side < 5; ++side) {
+        logo_side(side, &ax, &c, &s, low, high);
+        for (light = on_count = 0; light < LOGO_LIGHTS; ++light)
+            for (j = 0; j < logo_shade_made[light]; ++j)
+                if (logo_shades[light][j].wall == side) {
+                    on[on_count] = &logo_shades[light][j];
+                    bit[on_count++] = 1u << light;
                 }
-            if (logo_shade_count > first) {
-                logo->shades[logo->shade_count].first = first / 3;
-                logo->shades[logo->shade_count].triangles = (logo_shade_count - first) / 3;
-                logo->shades[logo->shade_count++].dark = (1u << a) | (1u << b);
+        for (i = 0; on_count && i < cells * cells; ++i) {
+            x0 = low[0] + (i % cells) * (high[0] - low[0]) / cells; x1 = x0 + (high[0] - low[0]) / cells;
+            y0 = low[1] + (i / cells) * (high[1] - low[1]) / cells; y1 = y0 + (high[1] - low[1]) / cells;
+            patch[0].dark = 0; patch[0].n = 4;
+            patch[0].at[0][0] = x0; patch[0].at[0][1] = y0; patch[0].at[1][0] = x1; patch[0].at[1][1] = y0;
+            patch[0].at[2][0] = x1; patch[0].at[2][1] = y1; patch[0].at[3][0] = x0; patch[0].at[3][1] = y1;
+            count = 1; any = 0;
+            for (j = 0; j < on_count; ++j) {
+                made = on[j];
+                if (made->low[0] >= x1 || made->high[0] <= x0 || made->low[1] >= y1 || made->high[1] <= y0) continue;
+                /* The square as a whole first: most are all in a shadow
+                 * or all out of it, and of the rest only a few of the
+                 * shadow's edges cross the square. */
+                for (e = 0, crossing = 0; e < made->n && crossing >= 0; ++e) {
+                    in = (made->edge[e][0] * x0 + made->edge[e][1] * y0 <= made->edge[e][2]) +
+                         (made->edge[e][0] * x1 + made->edge[e][1] * y0 <= made->edge[e][2]) +
+                         (made->edge[e][0] * x1 + made->edge[e][1] * y1 <= made->edge[e][2]) +
+                         (made->edge[e][0] * x0 + made->edge[e][1] * y1 <= made->edge[e][2]);
+                    if (!in) crossing = -1;
+                    else if (in < 4) cross[crossing++] = made->edge[e];
+                }
+                if (crossing < 0) continue;
+                if (!crossing) {
+                    for (k = 0; k < count; ++k) patch[k].dark |= bit[j];
+                    any = 1;
+                    continue;
+                }
+                for (k = 0, was = count; k < was; ++k) {
+                    if (patch[k].dark & bit[j]) continue;        /* already out of this light */
+                    /* All of it to the far side of one edge: untouched.
+                     * All of it to the near side of every edge: in shadow. */
+                    for (e = 0, split = 0; e < crossing && split >= 0; ++e) {
+                        for (n = 0, in = 0; n < patch[k].n && (split < 1 || !in); ++n)
+                            if (cross[e][0] * patch[k].at[n][0] + cross[e][1] * patch[k].at[n][1] <= cross[e][2]) ++in;
+                        if (!in) split = -1;
+                        else if (in < n) split = 1;
+                    }
+                    if (split < 0) continue;
+                    if (!split) { patch[k].dark |= bit[j]; any = 1; continue; }
+                    /* Edge by edge, what is beyond it is cut off as a patch
+                     * of its own; what is left at the end is in shadow. */
+                    rest.dark = patch[k].dark; rest.n = patch[k].n;
+                    memcpy(rest.at, patch[k].at, (size_t)rest.n * sizeof(*rest.at));
+                    for (e = 0, first = count; e < crossing && rest.n && count < LOGO_SHADE_PATCHES; ++e) {
+                        logo_split(rest.at, rest.n, cross[e], kept, &rest.n, patch[count].at, &patch[count].n);
+                        memcpy(rest.at, kept, (size_t)rest.n * sizeof(*kept));
+                        if (patch[count].n) patch[count++].dark = rest.dark;
+                    }
+                    if (!rest.n) count = first;                  /* none of it was in shadow after all */
+                    else {
+                        if (e == crossing) { rest.dark |= bit[j]; any = 1; }
+                        patch[k].dark = rest.dark; patch[k].n = rest.n;
+                        memcpy(patch[k].at, rest.at, (size_t)rest.n * sizeof(*rest.at));
+                    }
+                }
             }
+            for (k = 0; any && k < count; ++k)
+                for (n = 1; n + 1 < patch[k].n && found < XB_LOGO_SHADE_TRIANGLES; ++n) {
+                    turn = (patch[k].at[n][0] - patch[k].at[0][0]) * (patch[k].at[n + 1][1] - patch[k].at[0][1]) -
+                           (patch[k].at[n][1] - patch[k].at[0][1]) * (patch[k].at[n + 1][0] - patch[k].at[0][0]);
+                    if (fabs(turn) < 1e-10) continue;
+                    /* Round the way that XGL's own normal for it is the wall's. */
+                    e = turn * s < 0;
+                    t = &logo_shade_founds[found++];
+                    t->wall = (unsigned char)side; t->dark = (unsigned char)patch[k].dark;
+                    t->at[0][0] = (float)patch[k].at[0][0]; t->at[0][1] = (float)patch[k].at[0][1];
+                    t->at[1][0] = (float)patch[k].at[n + e][0]; t->at[1][1] = (float)patch[k].at[n + e][1];
+                    t->at[2][0] = (float)patch[k].at[n + 1 - e][0]; t->at[2][1] = (float)patch[k].at[n + 1 - e][1];
+                }
         }
+    }
+    /* Gathered by which lights they are out of, for XGL to be given each
+     * set of lights once. */
+    memset(start, 0, sizeof(start));
+    for (i = 0; i < found; ++i) ++start[logo_shade_founds[i].dark + 1];
+    for (dark = 0; dark < 1u << LOGO_LIGHTS; ++dark) {
+        if (start[dark + 1]) {
+            logo->shades[logo->shade_count].first = start[dark];
+            logo->shades[logo->shade_count].triangles = start[dark + 1];
+            logo->shades[logo->shade_count++].dark = dark;
+        }
+        start[dark + 1] += start[dark];
+    }
+    for (side = 0; side < 5; ++side) {
+        logo_side(side, &wall_ax[side], &c, &s, low, high);
+        memset(&wall[side], 0, sizeof(wall[side]));
+        (&wall[side].x)[wall_ax[side]] = (float)(c + s * LOGO_SHADE_LIFT);
+        (&wall[side].nx)[wall_ax[side]] = (float)s;
+        wall[side].r = logo_color[0][0]; wall[side].g = logo_color[0][1]; wall[side].b = logo_color[0][2];
+    }
+    for (i = 0; i < found; ++i) {
+        t = &logo_shade_founds[i];
+        o = &logo_shade_corners[3 * start[t->dark]++];
+        ax = wall_ax[t->wall];
+        for (k = 0; k < 3; ++k, ++o) {
+            *o = wall[t->wall];
+            (&o->x)[ax == 2 ? 0 : ax + 1] = t->at[k][0]; (&o->x)[ax ? ax - 1 : 2] = t->at[k][1];
+        }
+    }
+    logo_shade_count = 3 * found;
 }
 
 int xb_logo_build(xb_logo *logo, int width, int height, int detail)
