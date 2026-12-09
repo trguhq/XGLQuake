@@ -463,6 +463,109 @@ if XB_TEST_LIGHT_COST='1 2 3' "$bench" -medium -winsize 320 240 -test probe/ligh
     fail "an incomplete test-only light cost was accepted"
 fi
 
+# The summary sheet, against the same pretended costs: the last thing in the
+# report, and the only thing with -summary, where the CSV is still whole.
+sheet_row()
+{
+    awk -v a="  $1 " -v b=" $2" -v c=" $3  " -v d="$4" '
+        index($0, a) == 1 && index($0, b) && index($0, c) &&
+        (d == "" ? $0 ~ / $/ : substr($0, length($0) - length(d) + 1) == d) { found = 1 }
+        END { exit !found }' "$test_dir/output" || fail "summary row missing or wrong: $1"
+}
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
+    "$bench" -medium -winsize 320 240 -csv "$test_dir/full.csv" \
+    >"$test_dir/output" 2>"$test_dir/progress" || fail "medium run for the summary failed"
+grep '^\[320x240\] probe/mesh/polygons$' "$test_dir/progress" >/dev/null || fail "progress lines lost"
+test "$(grep -c '^Summary for ' "$test_dir/output")" = 1 || fail "one size did not give one summary"
+grep -x 'Summary for 320x240 on Test:double (synthetic tests, not Quake FPS)' "$test_dir/output" \
+    >/dev/null || fail "summary heading lacks the size or the device"
+awk '/^Elapsed run time/ { e = NR } /^Summary for / { s = NR } END { exit !(e && s > e) }' \
+    "$test_dir/output" || fail "summary is not after the test data"
+test "$(tail -1 "$test_dir/output")" = '34 of 34 planned cases completed.' || fail "summary does not end the report"
+if grep 'times the pixels' "$test_dir/output" >/dev/null; then fail "320x240 was called unlike the ZX's window"; fi
+sheet_row 'Small smooth triangles, unlit' '250,000 a second (4.00 us each)' '236,000 a second (4.24 us)' ' 1.1x'
+sheet_row 'The same in strips of 32' '833,000 a second (1.20 us each)' 'not measured' ''
+sheet_row 'One drawing call' '4.4 us' '33 us' ' 7.5x'
+sheet_row 'Illumination, no light on' '2.00 us more a triangle' '2.3 us more' ' 1.1x'
+sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
+sheet_row 'Blending, four large layers' '1.00x the opaque time' 'not measured' ''
+sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' 'not measured' ''
+sheet_row 'Clear, color and depth' 'ms' '0.42 ms' 'x'
+sheet_row 'Clear, depth only' 'Mpixel a second)' '2.80 ms (27 Mpixel)' 'x'
+sheet_row 'Buffer switches' 'a second (' '76.2 a second (13.12 ms)' "the display's rate"
+grep '^  Filling, triangles of 1,086 pixels  *[0-9,.]* Mpixel a second  *not measured' "$test_dir/output" \
+    >/dev/null || fail "filling row missing or wrong"
+sed -n '/^Summary for /,$p' "$test_dir/output" >"$test_dir/sheet"
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
+    "$bench" -medium -winsize 320 240 -summary -csv "$test_dir/only.csv" \
+    >"$test_dir/output" 2>"$test_dir/progress" || fail "-summary run failed"
+test ! -s "$test_dir/progress" || fail "-summary printed progress"
+test "$(head -1 "$test_dir/output")" = "xglbench $("$bench" -help | sed -n '1s/^xglbench \([^ ]*\) .*/\1/p'); profile medium" \
+    || fail "-summary does not begin with the version and profile"
+if grep '^Profile:\|^Test \|^Findings\|^Coverage\|^Validation\|render_ms' "$test_dir/output" >/dev/null; then
+    fail "-summary printed more than the summary"
+fi
+sed -n '/^Summary for /,$p' "$test_dir/output" | cmp -s - "$test_dir/sheet" || fail "-summary sheet differs from the report's"
+test "$(sed -n '2,3p' "$test_dir/output" | head -1)" = '' || fail "-summary heading is not followed by the sheet"
+cmp -s "$test_dir/full.csv" "$test_dir/only.csv" || fail "-summary changed the CSV"
+test "$(wc -l <"$test_dir/only.csv")" -gt 34 || fail "-summary CSV is not complete"
+# Another window is said to be unlike the ZX's, and its depth clear is set
+# beside what the ZX would take for that many pixels.
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 640 480 -summary \
+    -test probe/lighting,overhead/ >"$test_dir/output" 2>&1 || fail "-summary at 640x480 failed"
+grep '^  This window has 4.0 times the pixels' "$test_dir/output" >/dev/null || fail "larger window not noted"
+sheet_row 'Clear, depth only' 'Mpixel a second)' '11.21 ms (27 Mpixel)' 'x'
+sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
+if grep 'strips of\|One drawing call\|Filling' "$test_dir/output" >/dev/null; then
+    fail "a summary row was made from cases that did not run"
+fi
+# One light alone is set against illumination with none; a run with none of
+# the sheet's cases says so; both sizes give a sheet each.
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 320 240 -summary \
+    -test probe/lighting/unlit-color,probe/lighting/lit-lights-off-1,probe/lighting/lit-point-1 \
+    >"$test_dir/output" 2>&1 || fail "-summary with one light failed"
+sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
+"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause 0 -summary \
+    -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>&1 || fail "-summary of a plain case failed"
+grep -x '  None of the cases this sheet draws on completed at this size.' "$test_dir/output" >/dev/null \
+    || fail "an empty summary was not said to be empty"
+test "$(tail -1 "$test_dir/output")" = '1 of 1 planned cases completed.' || fail "-summary lost the count of cases"
+XB_TEST_CLOCK_STEP=.000001 "$bench" -long -summary -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+    -test overhead/color-depth-clear >"$test_dir/output" 2>&1 || fail "-summary at two sizes failed"
+test "$(grep -c '^Summary for ' "$test_dir/output")" = 2 || fail "two sizes did not give two summaries"
+grep -x 'Summary for 640x480 on Test:double (synthetic tests, not Quake FPS)' "$test_dir/output" \
+    >/dev/null || fail "second size has no summary"
+
+# -nowait rests one second after setup and after every case, whatever the
+# profile's rest and however long a case took; cases and trials are the
+# profile's own. Without it the same run rests longer.
+for profile in quick medium long; do
+    "$bench" "-$profile" -list >"$test_dir/with.list" || fail "$profile list"
+    "$bench" "-$profile" -nowait -list >"$test_dir/nowait.list" || fail "$profile -nowait list"
+    cmp -s "$test_dir/with.list" "$test_dir/nowait.list" || fail "-nowait changed the $profile cases"
+done
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -winsize 320 240 \
+    -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "medium lighting run failed"
+grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
+    "$test_dir/output" >/dev/null || fail "medium settings are not the profile's"
+test "$(grep -c '^Idle pause: ' "$test_dir/progress")" = 9 || fail "medium lighting run did not rest nine times"
+grep -x 'Idle pause: 2.50 seconds' "$test_dir/progress" >/dev/null || fail "medium rest is not the profile's"
+if grep -x 'Idle pause: 1.00 seconds' "$test_dir/progress" >/dev/null; then fail "rest of one second without -nowait"; fi
+awk '/^Idle pause: / && $3 + 0 > 2.6 { long = 1 } END { exit !long }' "$test_dir/progress" \
+    || fail "a long case was not followed by twice its time"
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -nowait -winsize 320 240 \
+    -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "-nowait run failed"
+grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
+    "$test_dir/output" >/dev/null || fail "-nowait changed the trials"
+test "$(grep -c '^Idle pause: ' "$test_dir/progress")" = 9 || fail "-nowait did not rest nine times"
+test "$(grep -c -x 'Idle pause: 1.00 seconds' "$test_dir/progress")" = 9 || fail "-nowait rest is not one second each time"
+grep '^Idle after setup and between cases: 1.00 second, with -nowait' "$test_dir/output" >/dev/null \
+    || fail "-nowait is not stated in the report"
+grep '^Time limit: 180 seconds' "$test_dir/output" >/dev/null || fail "-nowait changed the time limit"
+if grep 'Custom trial/idle settings' "$test_dir/output" >/dev/null; then fail "-nowait reported as custom timing"; fi
+expect_fail -nowait -pause 2 -list
+expect_fail -pause 2 -nowait -list
+
 # Extralong has a larger finite deadline and keeps protective rest. Setup plus
 # its rest interval can exceed shorter profiles while still fitting extralong.
 XB_TEST_OPEN_ADVANCE=200 "$bench" -extralong -winsize 320 240 -triangles 8 \
@@ -496,4 +599,4 @@ if grep '^lighting-configure ' "$test_dir/cancel.log" >/dev/null; then fail "can
 test "$(grep -c '^clock-sleep ' "$test_dir/cancel.log")" = 1 || fail "cancellation waited through the entire pause"
 grep 'interrupted' "$test_dir/output" >/dev/null || fail "cooldown cancellation was not reported"
 
-echo 'Profile tests: selection, defaults, overrides, nominal durations, real idle scheduling, mandatory rest, mesh, lighting and water probe findings, slow-frame and deadline rejection and cancellation passed'
+echo 'Profile tests: selection, defaults, overrides, nominal durations, real idle scheduling, mandatory rest, mesh, lighting and water probe findings, the summary sheet alone and at the end, -nowait, slow-frame and deadline rejection and cancellation passed'

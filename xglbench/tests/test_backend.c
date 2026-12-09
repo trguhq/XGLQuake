@@ -666,6 +666,7 @@ int xb_backend_events(void)
 void xb_backend_label(const char *name) { (void)name; }
 int xb_backend_has_double_buffer(void) { return 1; }
 int xb_backend_has_hardware(void) { return 0; }
+const char *xb_backend_device(void) { return "Test:double"; }
 const char *xb_backend_error(void) { return test_error; }
 enum xb_failure xb_backend_failure(void)
 {

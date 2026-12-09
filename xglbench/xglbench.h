@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.10"
+#define XB_VERSION "0.9.11"
 #define XB_MAX_QUEUE 8
 #define XB_MAX_LIGHTS 16
 #define XB_STYLE_LAYERS 4
@@ -100,6 +100,11 @@ typedef struct {
     int repeats, base_triangles, allow_fallback, list_only, queue, custom_timing, sim_fps;
     /* Leave XGL_SYS_ST_ERROR_DETECTION at FALSE, XGL's own default. */
     int no_error_detection;
+    /* Rest one second between cases, whatever the profile and however long
+     * the case before took. The cases and their trials are the profile's. */
+    int nowait;
+    /* Print the summary sheet and nothing else; the CSV is as ever. */
+    int summary_only;
     enum xb_profile profile;
     double seconds, warmup, pause;
     const char *csv_path, *filter, *display;
@@ -215,6 +220,7 @@ int xb_backend_events(void); /* 0 requests exit; -1 means resized/exposed */
 void xb_backend_label(const char *name);
 int xb_backend_has_double_buffer(void);
 int xb_backend_has_hardware(void);
+const char *xb_backend_device(void); /* XGL's name for the device */
 const char *xb_backend_error(void);
 /* Native payload referenced by drawing calls, not measured SBus/DMA bytes. */
 size_t xb_backend_input_bytes(enum xb_method method, int batch);

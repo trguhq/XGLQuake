@@ -694,6 +694,16 @@ minute for the key numbers, or three for all of them, from `xglbench`:
 ./xglbench -medium -csv board-medium.csv >board-medium.txt 2>&1
 ```
 
+From 0.9.11 each report ends with a
+[summary sheet](../xglbench/README.md#the-summary-sheet) that sets the
+board beside the ZX row by row (triangles a second, pixels a second, what a
+call, a light and a clear cost); `-summary` prints that sheet alone, and
+`-nowait` shortens the rests between cases to a second:
+
+```sh
+./xglbench -medium -nowait -summary
+```
+
 Add `-winsize 800 600` to measure at the size the game is played at. The
 Elite3D m6's answers are [above](#elite3d-m6), from a 1024x768 run, and a
 Creator3D's [above](#creator3d), at 320x240 and 640x480, with its lights,

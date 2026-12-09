@@ -2534,6 +2534,7 @@ void xb_backend_label(const char *name)
 
 int xb_backend_has_double_buffer(void) { return b.buffers >= 2; }
 int xb_backend_has_hardware(void) { return b.hardware; }
+const char *xb_backend_device(void) { return b.device[0] ? b.device : "unknown"; }
 const char *xb_backend_error(void) { return b.error; }
 enum xb_failure xb_backend_failure(void)
 {

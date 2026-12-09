@@ -85,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.10`). Its last
+The version is the first line of every report (`xglbench 0.9.11`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -281,6 +281,8 @@ Options:
 | `-sim-fps N` | Deterministic simulated frame rate for 10 Hz lightstyles, from 1 to 240; default 15. Use 60 for the previous cadence. This does not pace rendering or change the elapsed-time limits. |
 | `-test TEXT[,TEXT]` | Select names containing any of the comma-separated texts from the full registry, retaining the profile's other settings. |
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
+| `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
+| `-nowait` | Rest one second after setup and after every case, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Not with `-pause`. See [the rests](#the-rests-between-cases). |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
@@ -956,6 +958,94 @@ facets/second uses completed-item total time. These no-swap items are not
 displayed frames or Quake FPS. A queue of one is a useful control; larger
 queues should be interpreted together with their outstanding-work bound,
 not as free throughput with no latency tradeoff.
+
+## The summary sheet
+
+From 0.9.11 every report ends with a summary sheet for each window size:
+what the board does in plain units, beside a Sun ZX taken as 1.0x. `-summary`
+prints the sheet and nothing else:
+
+```sh
+./xglbench -medium -summary
+./xglbench -medium -summary -csv board.csv >board-summary.txt
+```
+
+With `-summary` the run is the same and so is the CSV; only the report and
+the progress lines are left out. Errors are still shown.
+
+This is the sheet a Creator3D gives, put together from the figures of the
+two runs in [hardware](../docs/hardware.md#creator3d):
+
+```
+Summary for 320x240 on Sun:FFB (synthetic tests, not Quake FPS)
+  Beside a Sun ZX in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.
+  ZX = 1.0x: how many times as fast as the ZX this board is; above 1 is faster.
+  Measure                              This board                         Sun ZX                      ZX = 1.0x
+  Small smooth triangles, unlit        566,000 a second (1.77 us each)    236,000 a second (4.24 us)  2.4x
+  The same in strips of 32             1,470,000 a second (0.68 us each)  not measured
+  One drawing call                     4.9 us                             33 us                       6.7x
+  Illumination, no light on            1.18 us more a triangle            2.3 us more                 1.9x
+  Each point light                     1.45 us more a triangle            1.84 us more                1.3x
+  Change between lit and unlit         16 us                              540 us                      34x
+  Filling, triangles of 1,086 pixels   68.5 Mpixel a second               not measured
+  Clear, color and depth               0.06 ms                            0.42 ms                     6.6x
+  Clear, depth only                    0.06 ms (1,200 Mpixel a second)    2.80 ms (27 Mpixel)         44x
+  Blending, four large layers          1.01x the opaque time              not measured
+  Frame: 2,048 triangles and HUD       6.3 ms to draw                     not measured
+  Buffer switches                      60.1 a second (16.63 ms)           76.2 a second (13.12 ms)    the display's rate
+```
+
+| Row | From the cases | What it says |
+| --- | --- | --- |
+| Small smooth triangles, unlit | `probe/lighting/unlit-color-points` | Triangles a second and the time of one: 2,048 smooth-shaded triangles of three points each, as the renderer sends walls. |
+| The same in strips of 32 (or 8) | `probe/mesh/strips-32`, else `strips-8` | The rate when the triangles share points. |
+| One drawing call | `probe/mesh/polygons`, `polygons-8` | What a call costs beyond its triangles. |
+| Illumination, no light on | `lit-lights-off-1` less the unlit case | What XGL illumination adds to a triangle before any light is on. |
+| Each point light | `lit-point-1` to the most lights run | What each further point light adds to a lit triangle. |
+| Change between lit and unlit | `probe/state/lit-unlit-grouped`, `-alternating` | The cost of one change of state. |
+| Filling | `fill/large/z-on` | Million pixels a second, from triangles large enough that pixels set the time. |
+| Clear, color and depth; depth only | `overhead/color-depth-clear`, `overhead/depth-clear` | The time of a clear, and for depth alone the pixels a second. |
+| Blending, four large layers | the two `transparency/*/far-to-near` cases | Blended time over opaque time. |
+| Frame | `frame/cached/depth-1` | Drawing time of a whole frame, clear and HUD included, without the buffer switch. |
+| Buffer switches | `overhead/swap` | How many a second: the display's rate, which no frame rate can pass. |
+
+A row appears when its cases ran and passed, so the quick profile gives a
+shorter sheet than medium: it has no state change, no depth-only clear and
+no strips of 32.
+
+The ZX column is what xglbench measured in November 2026 on a SPARCstation
+10 with one 60 MHz SM61 and a Sun ZX in a 320x240 window, as
+[hardware](../docs/hardware.md#sun-zx) records it: measurements of one
+machine, not specifications. "Not measured" means that run did not include
+the case. The last column is the ZX's time over this board's, so 2.4x is
+2.4 times as fast as the ZX and 0.50x half as fast. Read it row by row:
+there is no single figure for a board, because a board may be 2 times the
+ZX at triangles and 30 times at changes of state.
+
+- In a window other than 320x240 the triangles are larger than the ZX's
+  were, and the sheet says so. The depth-only clear is set beside what the
+  ZX would take for that many pixels; the ZX's combined clear is a fast
+  path that takes the same at any size.
+- The buffer switch has no figure in the last column: it is the display's
+  rate, a setting, not the board's speed.
+- These are synthetic tests. They say what a triangle, a light or a pixel
+  costs, not what frame rate the game will reach.
+
+### The rests between cases
+
+After setup and after every case xglbench rests the device: for the
+profile's minimum pause or twice the time the case took, whichever is
+longer. Most of a run's minutes are these rests. `-nowait` makes every rest
+one second and changes nothing else: the same cases, the same trials of the
+same length, the same time limit.
+
+```sh
+./xglbench -medium -nowait -summary
+```
+
+The rests are there as a courtesy to old hardware, with no measurement of
+temperature behind them; the report says which rule was used. A case's
+timing does not include the rest either way.
 
 ## Reading the report
 
