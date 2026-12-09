@@ -21,7 +21,7 @@ static float model[4][4], view[4][4];
 static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
 static unsigned int part_triangles[XB_LOGO_PARTS];
-static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS];
+static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS];
 static float part_place[XB_LOGO_PARTS][4][4];
 /* How XGL was told to blend, and what it was told when each part was drawn. */
 static int transp_method = XGL_TRANSP_NONE, blend_eq = XGL_BLEND_NONE, freeze, draw_mode = XGL_BLEND_DRAW_ALL;
@@ -125,7 +125,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     if (!part_triangles[part]) part_drawn[part] = drawn++;
     else assert(part_drawn[part] == drawn - 1);
     part_triangles[part] += count;
-    part_shine[part] = specular; part_power[part] = power;
+    part_shine[part] = specular; part_power[part] = power; part_glow[part] = ambient;
     memcpy(part_place[part], model, sizeof(model));
     part_method[part] = transp_method; part_cull[part] = cull; part_eq[part] = blend_eq;
     part_freeze[part] = freeze; part_transp[part] = front_transp;
@@ -149,6 +149,7 @@ static void draw(const xb_logo *logo, int fresh)
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
         assert(part_triangles[i] == (unsigned int)logo->parts[i].triangles);
         assert(part_shine[i] == (double)logo->parts[i].shine && part_power[i] == (double)logo->parts[i].power);
+        assert(part_glow[i] == (double)logo->parts[i].glow);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
     /* Whatever was blended, XGL is left as it was: nothing blended or culled. */
@@ -185,7 +186,7 @@ int main(void)
     assert(view_writes == 1 && !memcmp(view, logo.view, sizeof(view)));
     /* The room, the logo and four solids: each has its own place. */
     assert(model_writes == XB_LOGO_PARTS);
-    assert(cull == XGL_CULL_OFF && ambient == 1 && diffuse == 1);
+    assert(cull == XGL_CULL_OFF && diffuse == 1);
     assert(specular_color.rgb.r == 1 && specular_color.rgb.g == 1 && specular_color.rgb.b == 1);
     assert(components == (XGL_LIGHT_ENABLE_COMP_AMBIENT | XGL_LIGHT_ENABLE_COMP_DIFFUSE |
                           XGL_LIGHT_ENABLE_COMP_SPECULAR));

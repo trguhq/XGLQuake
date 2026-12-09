@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.23"
+#define XB_VERSION "0.9.24"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0
@@ -203,6 +203,7 @@ typedef struct { float x, y, z, r, g, b, nx, ny, nz; } xb_logo_corner;
 typedef struct {
     int first, triangles;
     float shine, power;       /* highlights: XGL's specular coefficient and power */
+    float glow;               /* its share of the ambient light: XGL's ambient coefficient */
     float place[4][4];        /* XGL's model transform, for its row vectors */
     xb_rgb lamp;              /* the light at its middle; black where there is none */
 } xb_logo_part;

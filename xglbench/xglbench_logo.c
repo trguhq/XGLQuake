@@ -72,14 +72,17 @@ typedef struct {
     double round, reach, mass, turning;
 } logo_shape;
 
-/* Red, green and blue of the room, the logo and the solids. */
+/* Red, green and blue of the room, the logo and the solids. The room is
+ * dark, that the solids' own lights show on it. */
 static const float logo_color[XB_LOGO_PARTS][3] = {
-    {.56f, .54f, .47f}, {.50f, .50f, .51f}, {.12f, .58f, 1.0f},
+    {.34f, .35f, .33f}, {.70f, .70f, .72f}, {.12f, .58f, 1.0f},
     {1.0f, .08f, .04f}, {.06f, .90f, .10f}, {.98f, .78f, .03f}
 };
-/* How bright and how tight each one's highlights are. */
-static const float logo_gloss[XB_LOGO_PARTS][2] = {
-    {0, 8}, {.70f, 18}, {.35f, 24}, {.35f, 24}, {.35f, 24}, {.35f, 24}
+/* How bright and how tight each one's highlights are, and its share of the
+ * ambient light: the solids, which are lamps, take most of it, and the room
+ * and the logo little, so that what no light reaches is deep. */
+static const float logo_gloss[XB_LOGO_PARTS][3] = {
+    {0, 8, .25f}, {1.0f, 26, .25f}, {.50f, 30, .70f}, {.50f, 30, .70f}, {.50f, 30, .70f}, {.50f, 30, .70f}
 };
 /* Where each solid starts, from the room's middle and its open side, and
  * how it first lies. Where it heads and how it turns is by chance. */
@@ -970,6 +973,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].triangles = logo_count / 3 - logo->parts[i].first;
         logo->parts[i].shine = logo_gloss[i][0];
         logo->parts[i].power = logo_gloss[i][1];
+        logo->parts[i].glow = logo_gloss[i][2];
         for (k = 0; k < 4; ++k) logo->parts[i].place[k][k] = 1;
         if (i >= 2) {
             logo->parts[i].lamp.r = logo_color[i][0];
@@ -990,12 +994,12 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->view[2][2] = (float)(far / (far - near));
     logo->view[2][3] = 1;
     logo->view[3][2] = (float)(-near * far / (far - near));
-    logo->ambient = .38f;
+    logo->ambient = .50f;
     /* One white light over the right shoulder, and the solids' own. */
-    logo->daylight.r = .54f; logo->daylight.g = .52f; logo->daylight.b = .48f;
+    logo->daylight.r = .48f; logo->daylight.g = .47f; logo->daylight.b = .44f;
     logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;
     logo->daylight_heading.z = .832f;
-    logo->fade[0] = .38f; logo->fade[1] = 1.86f;
+    logo->fade[0] = .30f; logo->fade[1] = 1.5f;
     /* Everything goes on from where it is: a wall that has moved inside a
      * solid brings it in at its next step. */
     xb_logo_move(logo, logo_clock < 0 ? 0 : logo_clock);

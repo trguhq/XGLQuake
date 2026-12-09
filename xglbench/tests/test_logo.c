@@ -53,6 +53,8 @@ static void made(int width, int height, int detail, int *triangles)
         check(rigid(logo.parts[i].place), "a part is placed without stretching");
         check((i >= 2) == (logo.parts[i].lamp.r > 0 || logo.parts[i].lamp.g > 0 ||
                            logo.parts[i].lamp.b > 0), "each solid, and nothing else, is a lamp");
+        check(logo.parts[i].glow > 0 && logo.parts[i].glow <= 1 &&
+              (i >= 2) == (logo.parts[i].glow > .5f), "the solids take most of the ambient light, the rest little");
         sum += logo.parts[i].triangles;
     }
     check(sum == logo.triangles, "its parts are all of it");

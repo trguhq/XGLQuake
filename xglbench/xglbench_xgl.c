@@ -2515,7 +2515,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     Xgl_pt_d3d position;
     const xb_logo_part *part, *placed;
     size_t calls;
-    float shine, power;
+    float shine, power, glow;
     int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended;
     if (b.errors || b.fatal || xb_cancel_requested()) return 0;
     if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
@@ -2612,7 +2612,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         ++count;
     }
     calls = 0;
-    shine = power = -1;
+    shine = power = glow = -1;
     placed = NULL;
     blended = 0;
     for (j = 0; j < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++j) {
@@ -2628,9 +2628,10 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
             xgl_transform_write(b.model, matrix);
         }
         placed = part;
-        if (part->shine != shine || part->power != power) {
-            shine = part->shine; power = part->power;
-            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
+        if (part->shine != shine || part->power != power || part->glow != glow) {
+            shine = part->shine; power = part->power; glow = part->glow;
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_AMBIENT, (double)glow,
+                           XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
                            XGL_3D_CTX_SURF_FRONT_SPECULAR_POWER, (double)power, 0);
         }
         for (start = part->first; start < part->first + part->triangles && !b.errors; start += count) {
