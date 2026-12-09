@@ -133,9 +133,48 @@ if "$demo" >"$out" 2>&1; then fail "a demo with no picture succeeded"; fi
 "$demo" -help >"$out" 2>&1
 test "$(sed -n '1s/ .*//p' "$out")" = cgsixdemo || fail "cgsixdemo's help is not its own"
 grep -e '-noanimate' "$out" >/dev/null && grep -e '-fps' "$out" >/dev/null || fail "cgsixdemo's help omits its options"
+grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 "$bench" -help >"$out" 2>&1
-for option in -nologo -animate -detail -demo -noanimate -fps; do
+for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
+
+# Sound. A development host has no audio device: XB_TEST_SOUND names a file
+# that is given what one would be. A moving demo has sound unless told not;
+# a still one has nothing to sound; the benchmark's picture has it only when
+# it moves and is asked, and then says so, for the processor makes it.
+sound=$test_dir/sound
+frames()
+{
+    if test -f "$sound"; then echo $(($(wc -c <"$sound") / 4)); else echo none; fi
+}
+for program in "$bench -demo" "$demo"; do
+    rm -f "$sound" "$log"
+    XB_TEST_SOUND="$sound" XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed with sound"
+    test "$(frames)" != none && test "$(frames)" -ge 500 || fail "$program made no sound"
+    test $(($(wc -c <"$sound") % 4)) = 0 || fail "$program left half a frame of sound"
+    test "$(count logo)" = 80 || fail "$program drew differently with sound"
+    rm -f "$sound" "$log"
+    XB_TEST_SOUND="$sound" XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -nosound >"$out" 2>&1 || fail "$program -nosound failed"
+    test "$(frames)" = none || fail "$program -nosound made sound"
+    test "$(count logo)" = 80 || fail "$program -nosound did not draw"
+    XB_TEST_SOUND="$sound" XB_TEST_LOGO=2 XB_TEST_LOG="$log" $program -noanimate >"$out" 2>&1 || fail "$program -noanimate failed"
+    test "$(frames)" = none || fail "$program -noanimate made sound"
+done
+for options in '' '-animate' '-sound' '-animate -nosound'; do
+    rm -f "$sound"
+    XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run $options || fail "the picture failed with $options"
+    test "$(frames)" = none || fail "the benchmark's picture made sound with '$options'"
+    grep 'making its sound' "$out" >/dev/null && fail "'$options' reported sound"
+done
+XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run -animate -sound -csv "$test_dir/sound.csv" || fail "-animate -sound failed"
+# Three seconds of it, and what is kept ahead of the device.
+test "$(frames)" != none && test "$(frames)" -ge 33000 && test "$(frames)" -le 40000 || fail "-animate -sound made $(frames) frames of sound"
+grep '^logo/animated  *[0-9.]* ' "$out" >/dev/null || fail "no logo/animated result with sound"
+grep 'logo/animated.*the processor making its sound' "$test_dir/sound.csv" >/dev/null || fail "the result does not say its sound was made"
+# Where no device will play it, the picture is as it is without.
+rm -f "$sound" "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" >"$out" 2>&1 || fail "the demo failed with no sound device"
+test "$(count logo)" = 80 || fail "the demo did not draw with no sound device"
 
 echo "logo tests passed"

@@ -98,6 +98,8 @@ int main(void)
 {
     static xb_logo logo, other;
     logo_body before[LOGO_SOLIDS + 1], *a;
+    xb_logo_hit hits[16];
+    int met[4], bad, told;
     float n[3], top, speed, sway, at[3];
     double apart, t, far;
     int count[4], i, k, moved;
@@ -169,8 +171,21 @@ int main(void)
     moved = 0;
     for (k = 0; k < 3; ++k) at[k] = logo_bodies[LOGO_SOLIDS].p[k];
     apart = far = 0;
+    memset(met, 0, sizeof(met));
+    bad = 0;
     for (t = .05; t < 600; t += .05) {
         xb_logo_move(&logo, t);
+        /* What met while it moved: which two, how fast and where. */
+        told = xb_logo_hits(hits, 16);
+        for (i = 0; i < told; ++i) {
+            if (hits[i].a < 0 || hits[i].a > XB_LOGO_SIGN || hits[i].b <= hits[i].a) bad = 1;
+            if (hits[i].b < 0 || hits[i].b > XB_LOGO_WALL || hits[i].a == hits[i].b) bad = 1;
+            if (!(hits[i].speed > 0) || hits[i].speed > 2 * LOGO_FASTEST * 1.01f) bad = 2;
+            if (fabs(hits[i].x) > 4.0 / 3 + 1e-3 || fabs(hits[i].y) > 1.001 ||
+                hits[i].z < LOGO_EYE - 1e-3 || hits[i].z > LOGO_EYE + 2.001) bad = 3;
+            ++met[hits[i].a == XB_LOGO_SIGN ? 3 : hits[i].b == XB_LOGO_WALL ? 0 : hits[i].b == XB_LOGO_SIGN ? 1 : 2];
+        }
+        if (xb_logo_hits(hits, 16)) bad = 4;
         for (i = 0; i <= LOGO_SOLIDS; ++i) {
             a = &logo_bodies[i];
             speed = (float)length(a->v);
@@ -189,6 +204,11 @@ int main(void)
         }
     }
     check(far == 0, far == 1 ? "a solid left the room" : "the logo was sent flying");
+    check(bad == 0, bad == 1 ? "a meeting names what cannot meet" : bad == 2 ? "a meeting has no speed, or too much" :
+                    bad == 3 ? "a meeting is outside the room" : "meetings told once were told again");
+    check(met[0] > 50 && met[1] > 10 && met[2] > 10 && met[3] > 0,
+          "solids meet walls, the logo and one another, and the logo meets a wall");
+    check(met[0] + met[1] + met[2] + met[3] < 6000, "and not at every step");
     check(top <= LOGO_FASTEST * 1.0001f, "no solid goes faster than the most");
     check(apart / moved > LOGO_PACE * .8 && apart / moved < LOGO_PACE * 1.5, "the solids keep near their slow pace");
     check(sway > .03 && sway < .35, "the logo sways, and never turns its back");
@@ -206,6 +226,7 @@ int main(void)
     /* Time that goes back starts it again; a long pause is not caught up. */
     xb_logo_move(&logo, 0);
     check(logo_clock == 0 && fabs(logo_bodies[0].p[0] - logo_start[0][0]) < 1e-6, "an earlier time starts again");
+    check(xb_logo_hits(hits, 16) == 0 && xb_logo_hits(NULL, 0) == 0, "and nothing has met yet");
     xb_logo_move(&logo, 500);
     check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_FASTEST * 1.01, "a long pause is one second of motion");
 

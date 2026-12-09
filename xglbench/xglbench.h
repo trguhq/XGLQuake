@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.16"
+#define XB_VERSION "0.9.17"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0
@@ -118,6 +118,9 @@ typedef struct {
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
     int nologo, animate, demo, noanimate, fps, detail;
+    /* Sound for a picture in motion: asked for, which the benchmark's
+     * picture needs, or refused, which cgsixdemo's needs. */
+    int sound, nosound;
     enum xb_profile profile;
     double seconds, warmup, rest;
     const char *csv_path, *filter, *display;
@@ -215,6 +218,30 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail);
 /* Put the solids where they are `seconds` after the start: zero is the still
  * picture. Time that runs backwards starts them again. */
 void xb_logo_move(xb_logo *logo, double seconds);
+/* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
+ * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
+ * wall; how fast they closed, by the second; and where, in the room. Copies
+ * at most `most`, forgets them all, and returns how many it copied. */
+#define XB_LOGO_SIGN 4
+#define XB_LOGO_WALL 5
+typedef struct { int a, b; float speed, x, y, z; } xb_logo_hit;
+int xb_logo_hits(xb_logo_hit *hits, int most);
+
+/* xglbench_sound.c: what those meetings sound like. Glass for the solids,
+ * metal for the logo, wood for the walls, and the room's own echo: two
+ * operator FM, worked out by the processor with adds, shifts and two small
+ * tables, and played through Solaris's /dev/audio as the game plays its
+ * sound. xb_sound_open returns 0 where there is no device to play it. */
+#define XB_SOUND_RATE 11025
+int xb_sound_open(int width, int height);
+void xb_sound_room(int width, int height);   /* the echo is the room's shape */
+/* a met b at `speed`; side is -1 at the left wall and 1 at the right. */
+void xb_sound_hit(int a, int b, double speed, double side);
+/* Give the device what it has room for. Call it at least once a picture. */
+void xb_sound_run(double now);
+void xb_sound_close(void);
+/* The synthesizer alone: the next `frames` of left and right. */
+void xb_sound_mix(short *out, int frames);
 
 /* Time is elapsed wall time; gethrtime() on Solaris. CPU includes user+system. */
 double xb_now(void);

@@ -46,10 +46,10 @@ XGL_RPATH ?=
 endif
 
 COMMON = xglbench.c xglbench_scene.c xglbench_lighting.c xglbench_timer.c xglbench_watchdog.c \
-         xglbench_logo.c
+         xglbench_logo.c xglbench_sound.c
 NATIVE_OBJS = build/xglbench.o build/xglbench_scene.o \
               build/xglbench_lighting.o build/xglbench_timer.o build/xglbench_watchdog.o \
-              build/xglbench_logo.o build/xglbench_xgl.o
+              build/xglbench_logo.o build/xglbench_sound.o build/xglbench_xgl.o
 
 .PHONY: all native demo sdk-check check solaris-names-check syntax-check native-contract-check clean
 all: native
@@ -104,6 +104,12 @@ build/test_logo: tests/test_logo.c xglbench_logo.c xglbench.h
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
 	    -o $@ tests/test_logo.c -lm
 
+# As test_logo: the sound's source is included, to strike one thing alone.
+build/test_sound: tests/test_sound.c xglbench_sound.c xglbench.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -D_DEFAULT_SOURCE -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
+	    -o $@ tests/test_sound.c -lm
+
 build/test_scene: tests/test_scene.c xglbench_scene.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
@@ -152,12 +158,13 @@ solaris-names-check:
 
 check: solaris-names-check \
        build/test_scene build/test_timer build/test_lighting build/test_watchdog build/test_logo \
-       build/xglbench-test build/xglbench-profile-test build/cgsixdemo-test
+       build/test_sound build/xglbench-test build/xglbench-profile-test build/cgsixdemo-test
 	./build/test_scene
 	./build/test_timer
 	./build/test_lighting
 	./build/test_watchdog
 	./build/test_logo
+	./build/test_sound
 	sh tests/test_cli.sh ./build/xglbench-test
 	sh tests/test_profiles.sh ./build/xglbench-profile-test
 	sh tests/test_logo.sh ./build/xglbench-profile-test ./build/cgsixdemo-test
@@ -168,6 +175,8 @@ syntax-check:
 	    -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_THREADS -D_REENTRANT $(LANGFLAGS) -pedantic -Wall -W -Werror \
 	    -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_TEST_AUDIOIO $(LANGFLAGS) -pedantic -Wall -W -Werror \
+	    -Itests/api_contract -I. -fsyntax-only xglbench_sound.c
 
 # Modern host with a GNU-compatible linker only; links mock XGL functions.
 # Keep this separate from portable checks and the native Solaris build.
@@ -187,9 +196,12 @@ build/test_native_thread: tests/test_native_thread.c xglbench_xgl.c xglbench.h \
 	    $(LDFLAGS) -o $@ $< -Wl,--gc-sections -lm -lpthread
 
 build/test_native_logo: xglbench_logo.c
+# The Solaris side of the sound, against a mock /dev/audio.
+build/test_native_sound: xglbench_sound.c tests/api_contract/sys/audioio.h
 
 native-contract-check: build/test_native_raster build/test_native_render build/test_native_ui build/test_native_mesh \
-                       build/test_native_window build/test_native_thread build/test_native_logo
+                       build/test_native_window build/test_native_thread build/test_native_logo \
+                       build/test_native_sound
 	./build/test_native_raster
 	./build/test_native_render
 	./build/test_native_ui
@@ -197,6 +209,7 @@ native-contract-check: build/test_native_raster build/test_native_render build/t
 	./build/test_native_window
 	./build/test_native_thread
 	./build/test_native_logo
+	./build/test_native_sound
 
 clean:
 	rm -rf build xglbench cgsixdemo

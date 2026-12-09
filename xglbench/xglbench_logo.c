@@ -87,6 +87,9 @@ static unsigned long logo_seed;             /* 0: taken from the time of day */
 /* The logo as the solids meet it: a slab about its middle, by the three ways
  * it lies and half its size each way. Its corners are this round. */
 static float logo_slab_way[3][3], logo_slab_half[3], logo_slab_round;
+/* What has met what since anyone asked: more than these are not kept. */
+static xb_logo_hit logo_hits[16];
+static int logo_hit_count;
 
 /* Turn about x, then y, then z, then move; a corner is scaled first. */
 static void logo_rotation(double *m, double ax, double ay, double az)
@@ -414,6 +417,24 @@ static float logo_chance(void)
     return (float)((logo_seed >> 8) & 0xffff) / 32767.5f - 1;
 }
 
+static void logo_met(int a, int b, double speed, const float *at)
+{
+    xb_logo_hit *hit;
+    if (logo_hit_count >= (int)(sizeof(logo_hits) / sizeof(logo_hits[0]))) return;
+    hit = &logo_hits[logo_hit_count++];
+    hit->a = a; hit->b = b; hit->speed = (float)speed;
+    hit->x = at[0]; hit->y = at[1]; hit->z = at[2];
+}
+
+int xb_logo_hits(xb_logo_hit *hits, int most)
+{
+    int count;
+    count = hits && most > 0 ? (most < logo_hit_count ? most : logo_hit_count) : 0;
+    if (count) memcpy(hits, logo_hits, (size_t)count * sizeof(*hits));
+    logo_hit_count = 0;
+    return count;
+}
+
 /* A solid turns back from a wall, or from another solid, that faces n. A
  * wall only turns it back; another solid sends it off faster than it came,
  * and turning the other way: no physics says so. */
@@ -440,7 +461,7 @@ static void logo_float(float h)
 {
     logo_body *a = &logo_bodies[LOGO_SOLIDS];
     double m[9], c, s;
-    float reach, lo, hi, off, spring, speed, swing;
+    float reach, lo, hi, off, spring, speed, swing, at[3];
     int j, k;
     swing = 0;
     for (k = 0; k < 3; ++k) {
@@ -471,8 +492,15 @@ static void logo_float(float h)
                      (logo_slab_half[j] - (j < 2 ? logo_slab_round : 0));
         lo = k < 2 ? -logo_room[k] : (float)LOGO_EYE;
         hi = k < 2 ? logo_room[k] : (float)LOGO_EYE + 2;
-        if ((a->p[k] < lo + reach && a->v[k] < 0) || (a->p[k] > hi - reach && a->v[k] > 0))
+        if ((a->p[k] < lo + reach && a->v[k] < 0) || (a->p[k] > hi - reach && a->v[k] > 0)) {
+            /* The open side is no wall: it turns things back without a sound. */
+            if (k < 2 || a->v[k] > 0) {
+                for (j = 0; j < 3; ++j) at[j] = a->p[j];
+                at[k] = a->v[k] < 0 ? lo : hi;
+                logo_met(XB_LOGO_SIGN, XB_LOGO_WALL, fabs(a->v[k]), at);
+            }
             a->v[k] = -a->v[k];
+        }
     }
     speed = (float)sqrt(a->v[0] * a->v[0] + a->v[1] * a->v[1] + a->v[2] * a->v[2]);
     swing = (float)sqrt(swing);
@@ -504,8 +532,17 @@ static void logo_drift(float h)
             a->p[k] += a->v[k] * h;
             a->angle[k] += a->turn[k] * h;
             n[0] = n[1] = n[2] = 0;
-            if (a->p[k] < lo[k]) { a->p[k] = lo[k]; n[k] = 1; logo_bounce(a, n, 0); }
-            if (a->p[k] > hi[k]) { a->p[k] = hi[k]; n[k] = -1; logo_bounce(a, n, 0); }
+            if (a->p[k] < lo[k]) {
+                a->p[k] = lo[k]; n[k] = 1;
+                /* The open side is no wall, and makes no sound. */
+                if (k < 2 && a->v[k] < 0) logo_met(i, XB_LOGO_WALL, -a->v[k], a->p);
+                logo_bounce(a, n, 0);
+            }
+            if (a->p[k] > hi[k]) {
+                a->p[k] = hi[k]; n[k] = -1;
+                if (a->v[k] > 0) logo_met(i, XB_LOGO_WALL, a->v[k], a->p);
+                logo_bounce(a, n, 0);
+            }
         }
         /* From the nearest point of the logo's slab to the solid's middle. */
         for (k = 0; k < 3; ++k) from[k] = a->p[k] - g->p[k];
@@ -531,6 +568,8 @@ static void logo_drift(float h)
             if (along < 0) {
                 /* A small thing meets a large one: it goes back nearly as
                  * it came, and the large one is moved and turned a little. */
+                for (k = 0; k < 3; ++k) n[k] = g->p[k] + arm[k];
+                logo_met(i, XB_LOGO_SIGN, -along, n);
                 along *= 2 / (LOGO_MASS + 1);
                 for (k = 0; k < 3; ++k) {
                     a->v[k] -= along * LOGO_MASS * from[k];
@@ -545,7 +584,13 @@ static void logo_drift(float h)
             for (k = 0; k < 3; ++k) n[k] = a->p[k] - c->p[k];
             d = (float)sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             if (d >= a->radius + c->radius || d <= 0) continue;
-            for (k = 0; k < 3; ++k) n[k] /= d;
+            along = 0;
+            for (k = 0; k < 3; ++k) {
+                n[k] /= d;
+                along += (a->v[k] - c->v[k]) * n[k];
+                from[k] = (a->p[k] + c->p[k]) / 2;
+            }
+            if (along < 0) logo_met(j, i, -along, from);
             logo_bounce(a, n, 1);
             for (k = 0; k < 3; ++k) n[k] = -n[k];
             logo_bounce(c, n, 1);
@@ -575,6 +620,7 @@ void xb_logo_move(xb_logo *logo, double seconds)
          * some way at its slow pace, turning a little about each axis, and
          * so does the logo, more slowly: which way is by chance. */
         if (!logo_seed) logo_seed = (unsigned long)time(NULL) | 1;
+        logo_hit_count = 0;
         logo_rotation(m, LOGO_TILT, LOGO_LEAN, 0);
         for (i = 0; i <= LOGO_SOLIDS; ++i) {
             a = &logo_bodies[i];

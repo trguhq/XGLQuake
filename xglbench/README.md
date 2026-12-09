@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.16`). Its last
+The version is the first line of every report (`xglbench 0.9.17`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -293,8 +293,9 @@ Options:
 | `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. Called `-nowait` before 0.9.13. See [the rests](#the-rests-between-cases). |
 | `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which is otherwise shown for 3 seconds before the first case and timed as `logo/still`. |
 | `-animate` | The opening picture moves for its 3 seconds, and is timed as `logo/animated`. |
+| `-sound` | With `-animate`, the moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,178 triangles), 2 (2,536) or 3 (4,242). The default goes by the XGL device. |
-| `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
+| `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
@@ -383,6 +384,62 @@ pictures of the same motion, and as many as XGL can finish.
   pace, and turning the other way; the extra speed tapers off over a few
   seconds. This is not physics, and is the only place speed comes from.
 
+### The sound
+
+What meets in a moving picture is heard. The solids are glass, the logo is
+metal and the walls are wood, and both things that meet are struck: a solid
+on the logo is a clink and a ring together. A harder meeting is louder and
+brighter, a meeting on the left is heard on the left, and the room answers
+with a short echo. `cgsixdemo` and `-demo` have sound unless given
+`-nosound`; the benchmark's `-animate` picture has it only with `-sound`.
+
+- **FM synthesis, on the processor.** Each struck thing is one two-operator
+  FM voice (Chowning, 1973): a sine wave whose phase is pushed by a second
+  one. How far it is pushed is the brightness, and it dies away before the
+  note does. Glass has its second wave at 3.25 times the note, which puts
+  overtones at 2.25 and 4.25 times it; the four solids are the notes of one
+  chord (E5, A5, C#6, E6), the bowl lowest and longest. Metal is Chowning's
+  bell ratio, 1 to 1.4, at E4, ringing 2.4 seconds with overtones at no whole
+  multiples. Wood is his drum ratio, a knock of a seventh of a second near
+  A3, never quite the same note twice. All of it is one table in
+  `xglbench_sound.c`, `sound_patch`, which is the place to change a sound.
+- **No multiplying.** GCC's default SPARC code calls a subroutine to
+  multiply, so the loops that make samples only add, shift and look up: a
+  wave and its loudness are kept as logarithms, in two tables of 512 and 256
+  entries, as Yamaha's FM chips kept them. Eight voices at most; a ninth
+  takes over the faintest.
+- **The echo is the room's.** Four delays that feed themselves, as long as
+  sound takes across the room, up it, through it and cornerwise, taking the
+  room as 2.8 m across its shorter way; two short ones before them to smear
+  a knock. A wider window is a wider room and a longer echo across. It dies
+  away in about 0.6 seconds and is skipped whenever nothing is ringing.
+- **The device** is Solaris's `/dev/audio`, used as XGLQuake uses it: opened
+  without waiting, 16-bit linear at 11025 Hz, stereo or else mono, written
+  without blocking. `AUDIODEV` names another device. A device that is busy,
+  missing or has no 16-bit sound (the 8 kHz chip of a SPARCstation 1 or 2)
+  is one line on standard error and a silent demo. The volume and output
+  port are left as they are; `audiocontrol` or `audiotool` sets them.
+- **Timing.** Sound is made once before and once after each picture, and
+  kept ahead of the device by twice the longest recent picture time plus
+  30 ms (50 ms at least, half a second at most). A meeting is therefore
+  heard about that long after it happens: under a tenth of a second at 30
+  pictures a second, about a quarter of a second at 8.
+- **What it costs.** Counted on a development host, a ringing voice is about
+  54 instructions a sample and the echo about 150, at 11025 samples a second:
+  0.6 million instructions a second for each voice and 1.6 million for the
+  echo. In the demo something is ringing about nine tenths of the time, two
+  or three voices at a typical moment, so that is 3 to 4 million a second,
+  and nothing in the silences. On a 60 MHz processor this is an estimate of
+  5 to 10 percent, which a board that lights on the processor (an SX) gives
+  up in pictures a second, and a ZX hardly notices. It has not been measured
+  on a SPARC; `-nosound` gives it back.
+
+The sound has been checked by measurement only, and never listened to: the
+notes, overtones, ring times, loudness, the echo's decay and the difference
+between its two sides were measured on a development host, and the device
+code was run against a mock `/dev/audio`. Whether glass sounds like glass is
+for an ear to say.
+
 ### cgsixdemo
 
 `cgsixdemo` is the picture alone, as a program of its own:
@@ -403,7 +460,8 @@ motion goes on. `-winsize W H` asks for another size to start with.
 
 | Option | Purpose |
 |---|---|
-| `-noanimate` | A still picture. |
+| `-noanimate` | A still picture, and so a silent one. |
+| `-nosound` | No [sound](#the-sound). |
 | `-fps` | Pictures a second in the top left corner, in XGL stroke text, renewed twice a second. For a still picture, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
@@ -1386,6 +1444,16 @@ which is `cgsixdemo` with the test double. The test double draws a picture
 only when `XB_TEST_LOGO` is set, so every other test runs as it did before
 there was one.
 
+`build/test_sound` checks the synthesizer with no device: that glass is
+higher and brighter than metal and metal than wood, how long each rings,
+that harder is louder and nothing wraps when everything is struck at once,
+left and right, that the echo follows a knock, fades and stops, that its
+lengths follow the window's shape, and that the same meetings always make
+the same samples. `build/test_logo` checks what the motion reports as having
+met. `tests/test_logo.sh` checks `-sound` and `-nosound` through
+`XB_TEST_SOUND`, which on a host that is not Solaris names a file to be
+given what a device would be. None of this can say what it sounds like.
+
 A separate `build/xglbench-profile-test` uses a simulated clock to check all
 profile selections, mandatory idle scheduling, fixed limits despite option
 overrides, and rejection of interrupted results without waiting through full
@@ -1395,7 +1463,13 @@ answers. Watchdog tests exercise real alarm delivery, the ten-second grace timer
 and forced process exit even when standard error is a full, unread pipe.
 
 On a modern development host, `make syntax-check` checks C syntax and selected
-API usage against the hand-written declarations in `tests/api_contract/`.
+API usage against the hand-written declarations in `tests/api_contract/`,
+the Solaris side of the sound included (`sys/audioio.h` there holds the few
+names of audio(7I) it uses). `build/test_native_sound`, part of
+`make native-contract-check`, runs that side against a mock `/dev/audio`:
+how the device is opened and set, the fall back to mono, and that a device
+taking an odd few bytes at a time, or none, or interrupted, is still given
+whole frames in order and kept the right time ahead.
 Those declarations are documentation-derived test scaffolding, **not the Sun
 SDK**. This check cannot validate binary ABI compatibility, the arguments
 passed through XGL's variadic attribute interfaces, native behavior, or

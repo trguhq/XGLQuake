@@ -60,6 +60,8 @@ static void usage(FILE *f)
         "lit and moved by XGL; the same as xglbench -demo\n"
         "Usage: cgsixdemo [options]\n"
         "  -noanimate         A still picture\n"
+        "  -nosound           No sound: glass, metal and wood as they meet, made by FM\n"
+        "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
         "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
@@ -98,11 +100,13 @@ static void usage(FILE *f)
     fprintf(f,
         "  -nologo            No opening picture (shown 3 seconds, and timed as logo/still)\n"
         "  -animate           The opening picture moves for its 3 seconds (logo/animated)\n"
+        "  -sound             With -animate, its sound too, which the processor makes:\n"
+        "                     the time is then not the picture's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
-        "                     no tests. With it, -noanimate keeps it still and -fps shows\n"
-        "                     pictures a second in XGL text. \"gmake demo\" builds it alone\n"
-        "                     as cgsixdemo\n"
+        "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
+        "                     it quiet and -fps shows pictures a second in XGL text.\n"
+        "                     \"gmake demo\" builds it alone as cgsixdemo\n"
         "  -list              List selected cases without opening XGL\n"
         "  -help              Show this help\n"
         "Choose one profile. Explicit timing/repeat/rest options override its\n"
@@ -174,6 +178,10 @@ static int options(int argc, char **argv, xb_options *o)
             o->animate = 1;
         } else if (!strcmp(argv[i], "-noanimate")) {
             o->noanimate = 1;
+        } else if (!strcmp(argv[i], "-sound")) {
+            o->sound = 1;
+        } else if (!strcmp(argv[i], "-nosound")) {
+            o->nosound = 1;
         } else if (!strcmp(argv[i], "-demo")) {
             o->demo = 1;
         } else if (!strcmp(argv[i], "-fps")) {
@@ -892,6 +900,9 @@ static int logo_detail(const xb_options *o)
  * motion is drawn again as soon as XGL has finished the last, and what is in
  * it is moved by the clock, so a slow device shows fewer pictures and the
  * same motion. A still one is drawn again only when the window needs it.
+ * What meets in a moving picture is heard, in cgsixdemo unless it is told
+ * not, and in the benchmark's picture only when asked, for the processor
+ * makes the sound and the time would not be the picture's alone.
  * Returns the seconds spent waiting, not drawing; r->triangles says whether
  * any picture was shown. */
 static double logo_show(const xb_options *o, double limit, int animate, xb_result *r)
@@ -900,7 +911,8 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5];
     unsigned long timed, counted;
     size_t calls;
-    int width, height, w, h, state, fresh, draw, text, spoiled;
+    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit;
+    xb_logo_hit hits[16];
     char label[32];
     memset(r, 0, sizeof(*r));
     xb_backend_dimensions(&width, &height);
@@ -924,6 +936,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     fresh = spoiled = 0;
     draw = 1;
     text = o->fps && !(limit > 0);
+    sound = animate && (limit > 0 ? o->sound : !o->nosound) && xb_sound_open(width, height);
     r->triangles = (size_t)logo.triangles;
     for (;;) {
         state = xb_backend_events();
@@ -935,6 +948,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
             if (w != width || h != height) {
                 width = w; height = h;
                 if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
+                if (sound) xb_sound_room(width, height);
                 fresh = 1;
             }
             /* What an exposed, covered or resized window does to a time is
@@ -947,6 +961,13 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
         if (animate || draw) {
             cpu = xb_cpu_now();
             if (animate) xb_logo_move(&logo, begun - start);
+            if (sound) {
+                /* What met is struck, and heard from the side it met on. */
+                for (hit = xb_logo_hits(hits, 16); hit-- > 0;)
+                    xb_sound_hit(hits[hit].a, hits[hit].b, hits[hit].speed,
+                                 width > height ? hits[hit].x * height / width : hits[hit].x);
+                xb_sound_run(xb_now());
+            }
             moved = xb_now();
             xb_backend_clear(1, 1);
             calls = xb_backend_logo(&logo, fresh);
@@ -959,6 +980,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
             xb_backend_swap();
             xb_backend_sync();
             shown = xb_now();
+            if (sound) xb_sound_run(shown);
             if (!calls) {
                 fprintf(stderr, "Opening picture stopped: %s\n",
                         *xb_backend_error() ? xb_backend_error() : "it could not be drawn");
@@ -997,6 +1019,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
         }
     }
     xb_backend_sync();
+    if (sound) xb_sound_close();
     r->width = width; r->height = height;
     strcpy(r->test.name, animate ? "logo/animated" : "logo/still");
     r->test.work = XB_SCENE_FRAME; r->test.method = XB_MULTI; r->test.batch = 256;
@@ -1020,7 +1043,8 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
     sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights; %s",
-            logo_detail(o), animate ? "in motion" : "the second drawing of two");
+            logo_detail(o), sound ? "in motion, and the processor making its sound" :
+            animate ? "in motion" : "the second drawing of two");
     return idle;
 }
 
