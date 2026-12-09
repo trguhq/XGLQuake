@@ -379,6 +379,7 @@ static void shadows(void)
         xb_logo_move(&logo, 30 + j * 2.5);
         xb_logo_shadows(&logo);
         check(logo.shade_count >= 5 && logo.shade_count <= XB_LOGO_SHADES, "every light throws shadows");
+        check(logo.lamp_shade > 0 && logo.lamp_shade < 1, "a lamp's shadow takes a part of its light");
         total = 0; ok = 1;
         for (i = 0; i < logo.shade_count; ++i) {
             g = &logo.shades[i];

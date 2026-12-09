@@ -2510,6 +2510,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     static Xgl_pt_list lists[XB_LOGO_TRIANGLES], shade_lists[XB_LOGO_SHADE_TRIANGLES];
     static const xb_logo_corner *shade_base;
     const xb_logo_shade *shade;
+    const xb_logo_part *lit[XB_LOGO_PARTS + 2];
+    int dimmed[XB_LOGO_PARTS + 2], dark;
+    float keep;
     Xgl_boolean switches[XB_LOGO_PARTS + 2];
     Xgl_matrix_f3d matrix;
     Xgl_color color;
@@ -2579,12 +2582,15 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                        XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &heading, 0);
         if (b.errors) return 0;
     }
+    memset(lit, 0, sizeof(lit));
+    memset(dimmed, 0, sizeof(dimmed));
     /* A lamp is where its solid's model transform puts the solid's middle.
      * As for the game's lights, a position is XGL's double point. */
     for (lamp = 2, i = 0; i < XB_LOGO_PARTS && !b.errors; ++i) {
         part = &logo->parts[i];
         if (!(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
         if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
+        lit[lamp] = part;
         position.x = part->place[3][0]; position.y = part->place[3][1];
         position.z = part->place[3][2];
         if (fresh) {
@@ -2646,7 +2652,10 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         }
         /* Shadows on the walls go straight after the room, placed and
          * polished as it is. Each group is the wall again where some of
-         * the lights do not reach: XGL lights it with those switched off. */
+         * the lights do not reach. XGL lights it with the far light
+         * switched off if that is one of them, and with each lamp among
+         * them turned down by as much as a lamp's shadow takes: a lamp
+         * that takes all is switched off too. */
         if (order[j] != 0 || logo->shade_count < 1 || !logo->shade_corners) continue;
         if (logo->shade_corners != shade_base) {
             for (i = 0; i < XB_LOGO_SHADE_TRIANGLES; ++i) {
@@ -2662,8 +2671,18 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
             if (shade->first < 0 || shade->triangles < 1 ||
                 shade->first + shade->triangles > XB_LOGO_SHADE_TRIANGLES) continue;
             /* XGL's lights are the ambient one, the far one, then the lamps. */
-            for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp)
-                switches[lamp] = lamp < 1 || !(shade->dark >> (lamp - 1) & 1u) ? TRUE : FALSE;
+            switches[0] = TRUE;
+            for (lamp = 1; lamp < XB_LOGO_PARTS + 2; ++lamp) {
+                dark = (int)(shade->dark >> (lamp - 1) & 1u);
+                switches[lamp] = TRUE;
+                if (lamp < 2 || !lit[lamp] || logo->lamp_shade >= 1) { switches[lamp] = dark ? FALSE : TRUE; continue; }
+                if (dark == dimmed[lamp]) continue;
+                dimmed[lamp] = dark;
+                keep = dark ? 1 - logo->lamp_shade : 1;
+                color.rgb.r = lit[lamp]->lamp.r * keep; color.rgb.g = lit[lamp]->lamp.g * keep;
+                color.rgb.b = lit[lamp]->lamp.b * keep;
+                xgl_object_set(b.lights[lamp], XGL_LIGHT_COLOR, &color, 0);
+            }
             xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
             for (start = shade->first; start < shade->first + shade->triangles && !b.errors; start += count) {
                 count = shade->first + shade->triangles - start;
@@ -2674,7 +2693,13 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                 ++calls;
             }
         }
-        for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp) switches[lamp] = TRUE;
+        for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp) {
+            switches[lamp] = TRUE;
+            if (!dimmed[lamp]) continue;
+            dimmed[lamp] = 0;
+            color.rgb.r = lit[lamp]->lamp.r; color.rgb.g = lit[lamp]->lamp.g; color.rgb.b = lit[lamp]->lamp.b;
+            xgl_object_set(b.lights[lamp], XGL_LIGHT_COLOR, &color, 0);
+        }
         xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
     }
     if (blended && !b.errors) {
