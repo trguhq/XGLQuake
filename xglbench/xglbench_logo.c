@@ -75,14 +75,14 @@ typedef struct {
 /* Red, green and blue of the room, the logo and the solids. The room is
  * dim, that the solids' own lights show on it. */
 static const float logo_color[XB_LOGO_PARTS][3] = {
-    {.45f, .445f, .40f}, {.60f, .60f, .615f}, {.12f, .58f, 1.0f},
+    {.505f, .49f, .435f}, {.55f, .55f, .56f}, {.12f, .58f, 1.0f},
     {1.0f, .08f, .04f}, {.06f, .90f, .10f}, {.98f, .78f, .03f}
 };
 /* How bright and how tight each one's highlights are, and its share of the
  * ambient light: the solids, which are lamps, take most of it, and the room
  * and the logo little, so that what no light reaches is deep. */
 static const float logo_gloss[XB_LOGO_PARTS][3] = {
-    {0, 8, .50f}, {.85f, 22, .50f}, {.43f, 27, .75f}, {.43f, 27, .75f}, {.43f, 27, .75f}, {.43f, 27, .75f}
+    {0, 8, .63f}, {.78f, 20, .63f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}
 };
 /* Where each solid starts, from the room's middle and its open side, and
  * how it first lies. Where it heads and how it turns is by chance. */
@@ -996,10 +996,10 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->view[3][2] = (float)(-near * far / (far - near));
     logo->ambient = .50f;
     /* One white light over the right shoulder, and the solids' own. */
-    logo->daylight.r = .51f; logo->daylight.g = .495f; logo->daylight.b = .46f;
+    logo->daylight.r = .525f; logo->daylight.g = .51f; logo->daylight.b = .47f;
     logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;
     logo->daylight_heading.z = .832f;
-    logo->fade[0] = .34f; logo->fade[1] = 1.68f;
+    logo->fade[0] = .36f; logo->fade[1] = 1.77f;
     /* Everything goes on from where it is: a wall that has moved inside a
      * solid brings it in at its next step. */
     xb_logo_move(logo, logo_clock < 0 ? 0 : logo_clock);
