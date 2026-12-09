@@ -46,13 +46,14 @@ What each tier sets:
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
 | `xgl_shapefigures` | 0 | 0 | 1 | 1 | 1 |
-| `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
+| `r_wateralpha` | 1 | 1 | 1 | .4 | .4 |
 | `xgl_maxlights` | 4 | 4 | 4 | 4 | 8 |
 
-`r_wateralpha` is Quake's own setting: only `ultra` has
-[translucent water](#translucent-water), since 0.1.42. It may only work
-well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
-frame rate of `demo2`.
+`r_wateralpha` is Quake's own setting: `ultra` has
+[translucent water](#translucent-water) since 0.1.42 and `high` since
+0.1.52. It may only work well on the higher-end boards; it cost 9 to 12% of
+the frame rate of `demo2` on the Elite3D m6 at `ultra`, and 11% on a
+Creator3D Series 3 at `high`.
 
 From 0.1.45 `ultra` also has eight dynamic lights where the other tiers
 have four. [xglbench on the Elite3D m6](hardware.md#elite3d-m6) found the
@@ -196,23 +197,26 @@ nothing changes and nothing is spent.
 
 Useful values: 0.7 is a strong tint through which what is under the water
 shows faintly, the example in id's GLQuake notes; 0.4 shows it clearly and
-is the value this was tried with, on an Elite3D m6 in an Ultra 60, where
-it works; 0.3 is very faint,
-"almost like fog" in id's words; 0 does not draw the water at all. From
-0.1.42 the `ultra` tier sets 0.4 and every other tier 1; given after
+is the value this was tried with, on an Elite3D m6 in an Ultra 60 and on a
+Creator3D Series 3, where it works; 0.3 is very faint,
+"almost like fog" in id's words; 0 does not draw the water at all. The
+`ultra` tier sets 0.4 from 0.1.42 and the `high` tier from 0.1.52, the
+lower tiers 1; given after
 `+xgl_quality` on the command line, `+r_wateralpha` replaces the tier's
 value, and it can be typed in the console. It is not saved in
 `config.cfg`. It may only work well on the higher-end boards, which is why
-only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
-`demo2` at 800x600 and 12% at 1024x768
-([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)).
-By xglbench blending itself costs nothing there
-([Elite3D m6](hardware.md#elite3d-m6)), so that is the cost of the further
-drawing behind the water. The
+only `high` and `ultra` have it; on the Elite3D m6 at `ultra` it cost 9% of
+the frame rate of `demo2` at 800x600 and 12% at 1024x768
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)),
+and on a Creator3D Series 3 at `high` 11% at 800x600
+([measured](../README.md#high-quality-on-a-creator3d-series-3-800x600)).
+By xglbench blending itself costs nothing on the Elite3D m6
+([Elite3D m6](hardware.md#elite3d-m6)), so there that is the cost of the
+further drawing behind the water. The
 Creator3D and Elite3D report blending in hardware
-(`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
-one board it has been seen working on; for the ZX and SX the line has not
-been recorded and it has not been tried.
+(`transparency=2` in the `XGL device:` line), and it has been seen working
+on an Elite3D m6 and a Creator3D Series 3; for the ZX and SX the line has
+not been recorded and it has not been tried.
 
 It reaches one surface deep: seen through water, a second water surface
 has nothing drawn beyond it unless that was in view anyway. And the server

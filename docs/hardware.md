@@ -472,12 +472,14 @@ minute for the key numbers, or three for all of them, from `xglbench`:
 Add `-winsize 800 600` to measure at the size the game is played at. The
 Elite3D m6's answers are [above](#elite3d-m6), from a 1024x768 run. The ZX,
 the SX and the Creator3D have not been run with 0.9.7 or later, so what
-more than four lights and translucent water cost on them is still open.
+more than four lights cost on them is still open, and what translucent water
+costs on the ZX and SX. A Creator3D Series 3 has drawn translucent water in
+the game, for 11% of the frame rate of `demo2` at `high` at 800x600.
 
 | Hardware | `xgl_quality` | Expected |
 | --- | --- | --- |
 | ZX, TurboZX | `zx`, `medium` | Works: the board the renderer was made on. |
-| Creator3D | `creator`, `high` | Works, and has been run at `high`. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). |
+| Creator3D | `creator`, `high` | Works, and has been run at `high`. 24-bit windows with hardware double buffering and Z through XGL. See the note on gamma in [setup](setup.md). A Creator3D Series 3 ran the `demo1` and `demo3` timedemos at `high` at 24.6 and 21.5 FPS at 800x600; see [measured performance](../README.md#high-quality-on-a-creator3d-series-3-800x600). It draws [translucent water](render.md#translucent-water) (`r_wateralpha 0.4`), for 11% of the frame rate of `demo2` at `high` at 800x600 (24.7 to 21.9 FPS), and `high` turns it on from 0.1.52. |
 | Elite3D | `elite`, `ultra` | Works. An Elite3D m6 in a two-processor 450 MHz Ultra 60 under Solaris 7 ran the `demo1` timedemo at `medium` at 59.5 FPS and the `demo3` timedemo at `ultra` at 33.3 FPS with 0.1.32 and 40.6 FPS with 0.1.35, all at 800x600; see [measured performance](../README.md#measured-performance). The `medium` figures are held by the buffer switch, which waits for retrace and came 66.1 times a second on this display; see [Elite3D m6](#elite3d-m6). `-xglnowait` times a demo without that wait; see [timing without the retrace](render.md#timing-without-the-retrace). [Translucent water](render.md#translucent-water) (`r_wateralpha 0.4`) works on it with 0.1.41, for 9% of the frame rate of `demo2` at `ultra` at 800x600 and 12% at 1024x768. |
 | Creator (not 3D) | none | Will not work: no double buffering or Z for 24-bit windows. |
 | SX (SPARCstation 10SX, 20) | `sx`, `low` | Works as it is, at about a quarter of the ZX's speed for each triangle; see [SX](#sx). |
