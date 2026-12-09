@@ -552,11 +552,16 @@ void xb_logo_chance(int chance)
 }
 
 /* A solid that bumps into something flashes: its lamp is brighter and its
- * own color fuller for a moment, the more the harder it was hit, and both
- * fall back by the clock. */
+ * own color fuller for an instant, the more the harder it was hit, and
+ * both fall back by the clock. The picture drawn straight after the bump
+ * has all of it and the next ones what is left, which is nothing after a
+ * sixth of a second: on a slow board it is one picture long. A touch too
+ * gentle to hear does not flash, so nothing that rests on another glows. */
 #define LOGO_FLASH_LAMP .6      /* how much brighter the lamp is at the most */
 #define LOGO_FLASH_GLOW .3      /* and how much more of the ambient light the solid takes */
-#define LOGO_FLASH_TIME .35     /* seconds in which a flash falls to about a third */
+#define LOGO_FLASH_TIME .06     /* seconds in which a flash falls to about a third */
+#define LOGO_FLASH_LEAST .06    /* less of a flash than this is none */
+#define LOGO_FLASH_SPEED .2     /* of the usual pace: a slower touch does not flash */
 static double logo_flash[LOGO_SOLIDS];
 
 static void logo_met(int a, int b, double speed, const double *at)
@@ -564,6 +569,7 @@ static void logo_met(int a, int b, double speed, const double *at)
     xb_logo_hit *hit;
     double flash = speed / LOGO_PACE * .7;
     if (flash > 1) flash = 1;
+    if (speed < LOGO_FLASH_SPEED * LOGO_PACE) flash = 0;
     if (a >= 0 && a < LOGO_SOLIDS && flash > logo_flash[a]) logo_flash[a] = flash;
     if (b >= 0 && b < LOGO_SOLIDS && flash > logo_flash[b]) logo_flash[b] = flash;
     if (logo_hit_count >= (int)(sizeof(logo_hits) / sizeof(logo_hits[0]))) return;
@@ -954,7 +960,10 @@ void xb_logo_move(xb_logo *logo, double seconds)
     if (left > 1) left = 1;
     if (left > 0) {
         d = exp(-left / LOGO_FLASH_TIME);
-        for (i = 0; i < LOGO_SOLIDS; ++i) logo_flash[i] *= d;
+        for (i = 0; i < LOGO_SOLIDS; ++i) {
+            logo_flash[i] *= d;
+            if (logo_flash[i] < LOGO_FLASH_LEAST) logo_flash[i] = 0;
+        }
     }
     for (; left > 0; left -= LOGO_STEP)
         logo_drift(left > LOGO_STEP ? LOGO_STEP : left);

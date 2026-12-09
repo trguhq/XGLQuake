@@ -495,7 +495,7 @@ static void flashes(void)
     const xb_logo_part *p;
     float most[XB_LOGO_PARTS], least[XB_LOGO_PARTS];
     double t;
-    int i, bad = 0;
+    int i, bad = 0, lit = 0, checked = 0;
     logo_clock = -1;        /* a picture made anew while in motion goes on as it was, flash and all */
     xb_logo_build(&logo, 640, 480, 1);
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
@@ -510,13 +510,15 @@ static void flashes(void)
             p = &logo.parts[i];
             if (i < 2 ? p->bright != 1 || p->glow != logo_gloss[i][2] :
                         p->bright < 1 || p->bright > 1.6001f || p->glow < logo_gloss[i][2] || p->glow > 1) ++bad;
+            if (i >= 2) { ++checked; lit += p->bright > 1; }
             if (p->bright > most[i]) most[i] = p->bright;
             if (p->bright < least[i]) least[i] = p->bright;
         }
     }
     check(!bad, "only the solids flash, and no further than XGL can show");
     for (i = 2; i < XB_LOGO_PARTS; ++i)
-        check(most[i] > 1.2f && least[i] < 1.01f, "each solid flashes when it is bumped and is then as it was");
+        check(most[i] > 1.2f && least[i] == 1, "each solid flashes when it is bumped and is then as it was");
+    check(lit < checked / 8, "a flash is brief: most of the time nothing is flashing");
     logo_clock = -1;
     xb_logo_move(&logo, 0);
     for (i = 2; i < XB_LOGO_PARTS; ++i) check(logo.parts[i].bright == 1, "a new start has no flash left in it");
