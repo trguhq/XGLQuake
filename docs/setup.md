@@ -56,3 +56,24 @@ installations return an empty error ID and only `Error number` as the message;
 the remaining fields are retained to help identify the failing attribute.
 Startup console drawing begins before sound initialization, so a graphics
 failure at that point does not imply an audio failure.
+
+### A held key that stops
+
+X repeats only the key pressed last. A key held down while another is
+pressed sends nothing more, so if the game is ever told wrongly that it was
+let go, it stays so until it is pressed again: holding forward, the player
+stops. Two things could tell the game that, and from 0.1.53 neither does:
+
+- A window manager that takes the keyboard for a moment, for a key
+  combination of its own, makes X report that the window lost the keyboard,
+  and the game then released every key. That report is now ignored; a real
+  loss of focus still releases everything. When the keyboard comes back,
+  the keys that were let go meanwhile are released, by asking X which are
+  down.
+- A repeat arrives as a release followed at once by a press, which the game
+  drops as a pair. Where the release has arrived and the press has not, the
+  game now asks X whether the key is down before believing the release.
+
+Which of the two was seen on the Sun is not known, and the change has not
+been run there yet. If a held key still stops, note whether the pointer had
+left the window and which other keys were down.

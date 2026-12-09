@@ -105,6 +105,41 @@ static int XGL_Key(XKeyEvent *event)
     }
 }
 
+/* X repeats only the key pressed last, so a key that is held and was
+ * wrongly released stays up until it is pressed again. Two things could
+ * release one wrongly, and both are checked against the keyboard itself.
+ *
+ * Whether X has the key of this code down now. */
+static int XGL_KeycodeDown(unsigned int code)
+{
+    char map[32];
+    memset(map, 0, sizeof(map));
+    XQueryKeymap(xgl_display, map);
+    return code < 256 && ((map[code >> 3] >> (code & 7)) & 1);
+}
+
+/* The keys held now, by their numbers in the game: read when the keyboard
+ * comes back from a grab, where it is known which were let go meanwhile. */
+static byte xgl_keys_held[256];
+static void XGL_NoteKeysHeld(void)
+{
+    XKeyEvent event;
+    char map[32];
+    unsigned int code;
+    int key;
+    memset(map, 0, sizeof(map));
+    XQueryKeymap(xgl_display, map);
+    memset(xgl_keys_held, 0, sizeof(xgl_keys_held));
+    memset(&event, 0, sizeof(event));
+    event.display = xgl_display;
+    for (code = 8; code < 256; ++code) {
+        if (!((map[code >> 3] >> (code & 7)) & 1)) continue;
+        event.keycode = code;
+        key = XGL_Key(&event);
+        if (key > 0 && key < 256) xgl_keys_held[key] = 1;
+    }
+}
+
 void IN_ClearStates(void)
 {
     xgl_mouse_x = xgl_mouse_y = xgl_old_x = xgl_old_y = 0;
@@ -154,13 +189,23 @@ void XGL_ReadInput(void)
         xgl_event_keys[xgl_event_count] = 0;
         switch (event.type) {
         case KeyRelease:
-            /* X11 autorepeat sends a release immediately followed by a press. */
+            /* X11 autorepeat sends a release immediately followed by a
+             * press. When the press has not arrived yet, nothing follows
+             * the release at all, and X is asked whether the key is down:
+             * a release taken at its word there would stop a held key. */
             if (XPending(xgl_display)) {
                 XPeekEvent(xgl_display, &next);
                 if (next.type == KeyPress && next.xkey.time == event.xkey.time &&
                     next.xkey.keycode == event.xkey.keycode) continue;
-            }
+            } else if (XGL_KeycodeDown(event.xkey.keycode)) continue;
             xgl_event_keys[xgl_event_count] = XGL_Key(&event.xkey);
+            break;
+        case FocusIn:
+            /* Back from a keyboard grab, a window manager's as a rule. */
+            if (event.xfocus.mode == NotifyUngrab) {
+                XGL_NoteKeysHeld();
+                xgl_event_keys[xgl_event_count] = 1;
+            }
             break;
         case KeyPress:
             xgl_event_keys[xgl_event_count] = XGL_Key(&event.xkey);
@@ -227,8 +272,18 @@ void Sys_SendKeyEvents(void)
             break;
         case FocusIn:
             xgl_focused = 1;
+            /* The keys let go while something else had the keyboard sent
+             * their releases there. The mouse buttons are not its keys. */
+            if (key)
+                for (key = 0; key < 256; ++key)
+                    if (keydown[key] && !xgl_keys_held[key] &&
+                        (key < K_MOUSE1 || key > K_MWHEELDOWN)) Key_Event(key, false);
             break;
         case FocusOut:
+            /* A window manager that takes the keyboard for a moment, for a
+             * key combination of its own, has not taken the focus: the keys
+             * held stay held. FocusIn above sees to those let go. */
+            if (event.xfocus.mode == NotifyGrab) break;
             xgl_focused = 0;
             XGL_ReleaseKeys(0, 255);
             Key_ClearStates();
