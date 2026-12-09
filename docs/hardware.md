@@ -698,7 +698,7 @@ From 0.9.11 each report ends with a
 [summary sheet](../xglbench/README.md#the-summary-sheet) that sets the
 board beside the ZX row by row (triangles a second, pixels a second, what a
 call, a light and a clear cost); `-summary` prints that sheet alone, and
-`-nowait` shortens the rests between cases to a second:
+`-nowait` leaves out the rests between cases:
 
 ```sh
 ./xglbench -medium -nowait -summary

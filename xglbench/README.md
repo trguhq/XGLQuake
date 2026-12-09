@@ -85,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.11`). Its last
+The version is the first line of every report (`xglbench 0.9.12`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -282,7 +282,7 @@ Options:
 | `-test TEXT[,TEXT]` | Select names containing any of the comma-separated texts from the full registry, retaining the profile's other settings. |
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
-| `-nowait` | Rest one second after setup and after every case, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Not with `-pause`. See [the rests](#the-rests-between-cases). |
+| `-nowait` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Not with `-pause`. See [the rests](#the-rests-between-cases). |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
@@ -1035,17 +1035,20 @@ ZX at triangles and 30 times at changes of state.
 
 After setup and after every case xglbench rests the device: for the
 profile's minimum pause or twice the time the case took, whichever is
-longer. Most of a run's minutes are these rests. `-nowait` makes every rest
-one second and changes nothing else: the same cases, the same trials of the
-same length, the same time limit.
+longer. Most of a run's minutes are these rests. `-nowait` leaves them out
+altogether and changes nothing else: the same cases, the same trials of the
+same length, the same time limit. (In 0.9.11 it rested one second; from
+0.9.12 not at all.)
 
 ```sh
 ./xglbench -medium -nowait -summary
 ```
 
 The rests are there as a courtesy to old hardware, with no measurement of
-temperature behind them; the report says which rule was used. A case's
-timing does not include the rest either way.
+temperature behind them; the report says which rule was used. With
+`-nowait` the device works without a break for the whole run: about a
+quarter of a minute of drawing for the quick profile and under two minutes
+for the long one. A case's timing does not include the rest either way.
 
 ## Reading the report
 

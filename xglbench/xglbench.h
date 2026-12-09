@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.11"
+#define XB_VERSION "0.9.12"
 #define XB_MAX_QUEUE 8
 #define XB_MAX_LIGHTS 16
 #define XB_STYLE_LAYERS 4
@@ -100,8 +100,8 @@ typedef struct {
     int repeats, base_triangles, allow_fallback, list_only, queue, custom_timing, sim_fps;
     /* Leave XGL_SYS_ST_ERROR_DETECTION at FALSE, XGL's own default. */
     int no_error_detection;
-    /* Rest one second between cases, whatever the profile and however long
-     * the case before took. The cases and their trials are the profile's. */
+    /* No rest after setup or between cases. The cases and their trials are
+     * the profile's. */
     int nowait;
     /* Print the summary sheet and nothing else; the CSV is as ever. */
     int summary_only;

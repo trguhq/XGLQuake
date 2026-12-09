@@ -63,7 +63,7 @@ static void usage(FILE *f)
         "  -warmup S          Warm-up per case, outside measurements\n"
         "  -repeats N         Repeated trials, 1..31 (profile default)\n"
         "  -pause S           Minimum idle seconds (always also >= 2x active time)\n"
-        "  -nowait            Rest 1 second between cases; the profile is otherwise as it is\n");
+        "  -nowait            No rest between cases; the profile is otherwise as it is\n");
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
     fprintf(f, "  -queue N           Streaming window, 1..8 work items (default 2)\n");
     fprintf(f,
@@ -186,7 +186,7 @@ static int options(int argc, char **argv, xb_options *o)
     if (o->nowait && o->pause >= 0) {
         fprintf(stderr, "Choose -nowait or -pause, not both.\n"); return 0;
     }
-    if (o->nowait) o->pause = 1;
+    if (o->nowait) o->pause = 0;
     if (o->pause < 0) o->pause = pause[o->profile];
     if (!o->repeats) o->repeats = repeats[o->profile];
     return 1;
@@ -2034,9 +2034,8 @@ int main(int argc, char **argv)
         printf("Time limit: %.0f seconds including setup and idle; incomplete tests are discarded.\n", budget);
     if (o.custom_timing) printf("Custom trial/idle settings; profile time limit is unchanged.\n");
     if (o.nowait)
-        printf("Idle after setup and between cases: %.2f second, with -nowait: the device is not rested\n"
-               "for twice the time it worked, as it is without. The cases and trials are the profile's.\n",
-               o.pause);
+        printf("No idle after setup or between cases, with -nowait: the device is not rested for\n"
+               "twice the time it worked, as it is without. The cases and trials are the profile's.\n");
     else
         printf("Idle after setup and between cases: at least %.2f seconds or twice preceding active time.\n",
                o.pause);

@@ -536,31 +536,36 @@ test "$(grep -c '^Summary for ' "$test_dir/output")" = 2 || fail "two sizes did 
 grep -x 'Summary for 640x480 on Test:double (synthetic tests, not Quake FPS)' "$test_dir/output" \
     >/dev/null || fail "second size has no summary"
 
-# -nowait rests one second after setup and after every case, whatever the
+# -nowait does not rest at all, after setup or after a case, whatever the
 # profile's rest and however long a case took; cases and trials are the
-# profile's own. Without it the same run rests longer.
+# profile's own. Without it the same run rests after each.
 for profile in quick medium long; do
     "$bench" "-$profile" -list >"$test_dir/with.list" || fail "$profile list"
     "$bench" "-$profile" -nowait -list >"$test_dir/nowait.list" || fail "$profile -nowait list"
     cmp -s "$test_dir/with.list" "$test_dir/nowait.list" || fail "-nowait changed the $profile cases"
 done
-XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -winsize 320 240 \
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' "$bench" -medium -winsize 320 240 \
     -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "medium lighting run failed"
 grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
     "$test_dir/output" >/dev/null || fail "medium settings are not the profile's"
 test "$(grep -c '^Idle pause: ' "$test_dir/progress")" = 9 || fail "medium lighting run did not rest nine times"
+grep '^Coverage: 9 planned; 9 passed' "$test_dir/output" >/dev/null || fail "medium lighting cases did not all pass"
 grep -x 'Idle pause: 2.50 seconds' "$test_dir/progress" >/dev/null || fail "medium rest is not the profile's"
-if grep -x 'Idle pause: 1.00 seconds' "$test_dir/progress" >/dev/null; then fail "rest of one second without -nowait"; fi
 awk '/^Idle pause: / && $3 + 0 > 2.6 { long = 1 } END { exit !long }' "$test_dir/progress" \
     || fail "a long case was not followed by twice its time"
-XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -nowait -winsize 320 240 \
+XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' XB_TEST_LOG="$test_dir/nowait.log" \
+    "$bench" -medium -nowait -winsize 320 240 \
     -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "-nowait run failed"
 grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
     "$test_dir/output" >/dev/null || fail "-nowait changed the trials"
-test "$(grep -c '^Idle pause: ' "$test_dir/progress")" = 9 || fail "-nowait did not rest nine times"
-test "$(grep -c -x 'Idle pause: 1.00 seconds' "$test_dir/progress")" = 9 || fail "-nowait rest is not one second each time"
-grep '^Idle after setup and between cases: 1.00 second, with -nowait' "$test_dir/output" >/dev/null \
+if grep '^Idle pause: ' "$test_dir/progress" >/dev/null; then fail "-nowait rested"; fi
+if grep '^clock-sleep ' "$test_dir/nowait.log" >/dev/null; then fail "-nowait slept between cases"; fi
+test "$(grep -c '^\[320x240\] probe/lighting/' "$test_dir/progress")" = 9 || fail "-nowait did not run the nine cases"
+grep '^Coverage: 9 planned; 9 passed' "$test_dir/output" >/dev/null || fail "-nowait cases did not all pass"
+grep '^No idle after setup or between cases, with -nowait' "$test_dir/output" >/dev/null \
     || fail "-nowait is not stated in the report"
+grep '^Nominal active + minimum idle: 4\.8 seconds' "$test_dir/output" >/dev/null \
+    || fail "-nowait estimate still counts rests"
 grep '^Time limit: 180 seconds' "$test_dir/output" >/dev/null || fail "-nowait changed the time limit"
 if grep 'Custom trial/idle settings' "$test_dir/output" >/dev/null; then fail "-nowait reported as custom timing"; fi
 expect_fail -nowait -pause 2 -list
