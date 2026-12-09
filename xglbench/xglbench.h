@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.14"
+#define XB_VERSION "0.9.15"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0
@@ -19,6 +19,11 @@
 #define XB_MAX_REPEATS 31
 #define XB_METHODS 4
 #define XB_TEXTURE_WIDTH 64
+/* The opening picture: how long it stays, the most triangles it has, and its
+ * parts, which are the room, the Sun logo and four solids. */
+#define XB_LOGO_SECONDS 3.0
+#define XB_LOGO_TRIANGLES 6400
+#define XB_LOGO_PARTS 6
 
 typedef struct { float x, y, z; } xb_point;
 typedef struct { float r, g, b; } xb_rgb;
@@ -108,6 +113,11 @@ typedef struct {
     int norest;
     /* Print the summary sheet and nothing else; the CSV is as ever. */
     int summary_only;
+    /* The opening picture: not shown; shown moving; shown alone, as cgsixdemo
+     * shows it, with no tests; that one shown still, or with its pictures a
+     * second in a corner; and how finely it is made, 1..3, or 0 for what
+     * suits the device. */
+    int nologo, animate, demo, noanimate, fps, detail;
     enum xb_profile profile;
     double seconds, warmup, rest;
     const char *csv_path, *filter, *display;
@@ -179,6 +189,33 @@ void xb_lighting_state(const xb_case *test, unsigned long sequence,
 xb_rgb xb_lighting_evaluate(const xb_light_state *state, const xb_point *position,
                             const xb_point *normal, const xb_rgb *material);
 
+/* The picture a Sun GX board was known by. xglbench_logo.c makes triangles
+ * and says where they, the eye and the lights are; XGL lights, places and
+ * projects every one of them. A corner is XGL's point with a color and a
+ * normal, field for field. */
+typedef struct { float x, y, z, r, g, b, nx, ny, nz; } xb_logo_corner;
+typedef struct {
+    int first, triangles;
+    float shine, power;       /* highlights: XGL's specular coefficient and power */
+    float place[4][4];        /* XGL's model transform, for its row vectors */
+    xb_rgb lamp;              /* the light at its middle; black where there is none */
+} xb_logo_part;
+typedef struct {
+    const xb_logo_corner *corners;    /* three a triangle; the module's own */
+    xb_logo_part parts[XB_LOGO_PARTS];
+    float view[4][4];         /* XGL's view transform: the eye looks along z */
+    int triangles;
+    float ambient, fade[2];   /* fade: a lamp's two attenuation terms */
+    xb_rgb sun;               /* one light from far off, and the way it shines */
+    xb_point sun_heading;
+} xb_logo;
+/* Make the picture for a window of this shape; detail is 1..3. Zero when it
+ * cannot be made. The solids stay where xb_logo_move last put them. */
+int xb_logo_build(xb_logo *logo, int width, int height, int detail);
+/* Put the solids where they are `seconds` after the start: zero is the still
+ * picture. Time that runs backwards starts them again. */
+void xb_logo_move(xb_logo *logo, double seconds);
+
 /* Time is elapsed wall time; gethrtime() on Solaris. CPU includes user+system. */
 double xb_now(void);
 double xb_cpu_now(void);
@@ -219,6 +256,14 @@ void xb_backend_swap(void);
 /* Native text/geometry UI. Formatting, layout and submission are included in
  * this call and measured as render time; failure rejects the work item. */
 int xb_backend_ui(enum xb_ui kind, unsigned long sequence);
+/* Draw the opening picture into the cleared drawing buffer with XGL's own
+ * lights and transforms; `fresh` says its triangles or its view are new.
+ * Returns the drawing calls made, zero when it could not be drawn. The next
+ * xb_backend_configure puts back all it changed. */
+size_t xb_backend_logo(const xb_logo *logo, int fresh);
+/* One line of XGL stroke text in the drawing buffer's top left corner, over
+ * the picture. Zero when it cannot be drawn, as in a window under 320x200. */
+int xb_backend_text(const char *text);
 int xb_backend_events(void); /* 0 requests exit; -1 means resized/exposed */
 void xb_backend_label(const char *name);
 int xb_backend_has_double_buffer(void);

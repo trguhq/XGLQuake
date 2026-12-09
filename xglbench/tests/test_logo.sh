@@ -1,0 +1,141 @@
+#!/bin/sh
+# The opening picture's options and reports, and cgsixdemo, against the test
+# double and the simulated clock. Never draws and never measures XGL.
+# GPL-2.0-or-later; see COPYING.
+set -eu
+
+bench=${1:-./build/xglbench-profile-test}
+demo=${2:-./build/cgsixdemo-test}
+test_dir=build/logo-test-$$
+mkdir -p "$test_dir"
+trap 'rm -rf "$test_dir"' 0
+trap 'exit 1' 1 2 3 15
+out=$test_dir/output
+log=$test_dir/log
+
+fail()
+{
+    echo "Logo test failed: $*" >&2
+    if test -f "$out"; then cat "$out" >&2; fi
+    exit 1
+}
+
+# Lines of the log that begin with $1.
+count()
+{
+    grep -c "^$1" "$log" || true
+}
+
+# How many different places the first solid and the logo were drawn at.
+places()
+{
+    grep '^logo-at ' "$log" | sort -u | wc -l | tr -d ' '
+}
+
+# One short case after the picture. The test double draws a picture only
+# when XB_TEST_LOGO is set; 0 is a window that stays open.
+run()
+{
+    rm -f "$log"
+    XB_TEST_LOG="$log" "$bench" -quick -test overhead/swap "$@" >"$out" 2>&1
+}
+
+for bad in '-detail' '-detail 0' '-detail 4' '-detail 2x'; do
+    if "$bench" $bad -list >"$out" 2>&1; then fail "accepted $bad"; fi
+done
+
+# With no picture drawn, a run is as it was before there was one.
+run || fail "a run without a picture failed"
+grep 'logo/' "$out" >/dev/null && fail "a picture that was not drawn was reported"
+grep 'Opening picture' "$out" >/dev/null && fail "a picture that was not drawn was announced"
+test "$(count logo)" = 0 || fail "the log has a picture"
+
+# Still, by default: drawn twice, the second time for its time, and left up
+# for its three seconds.
+XB_TEST_LOGO=0 run -csv "$test_dir/still.csv" || fail "the still picture failed the run"
+grep '^Opening picture: 3 seconds' "$out" >/dev/null || fail "the picture was not announced"
+grep '^logo/still  *[0-9.]* ' "$out" >/dev/null || fail "no logo/still result"
+grep 'logo/animated' "$out" >/dev/null && fail "the still picture was reported as moving"
+test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still picture was not drawn twice"
+test "$(places)" = 1 || fail "the still picture moved"
+grep '^open 320 240' "$log" >/dev/null || fail "the picture was not in the test's window"
+grep '^logo-fresh 2536 3200240' "$log" >/dev/null || fail "the picture was not made for the window, at detail 2"
+grep '^trial,320,240,"logo/still",ok,1,' "$test_dir/still.csv" >/dev/null || fail "no CSV trial row"
+grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || fail "no CSV summary row"
+grep 'Logo picture, 2,536 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the picture"
+grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
+# Its line is after the table's heading and before the first case's.
+awk '/^Test  *total_ms/ { head = NR } /^logo\/still/ { logo = NR } /^overhead\/swap / { first = NR }
+     END { exit !(head && head < logo && logo < first) }' "$out" || fail "logo/still is not at the head of the table"
+# Three seconds of it, nearly all waiting: 0.1 second at a time.
+test "$(grep -c '^clock-sleep 0.100000000' "$log")" -ge 25 || fail "the still picture was not left up"
+
+# -animate: drawn again and again for the three seconds, and moving.
+XB_TEST_LOGO=0 run -animate -csv "$test_dir/moving.csv" || fail "the moving picture failed the run"
+grep '^logo/animated  *[0-9.]* ' "$out" >/dev/null || fail "no logo/animated result"
+test "$(count 'logo ')" -ge 20 || fail "the moving picture was drawn too few times"
+test "$(places)" -ge 10 || fail "the moving picture did not move"
+grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV row for the moving picture"
+grep 'Logo moving, 2,536 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
+test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
+
+# -nologo: none, though one could be drawn.
+XB_TEST_LOGO=0 run -nologo || fail "-nologo failed the run"
+test "$(count logo)" = 0 || fail "-nologo drew a picture"
+grep 'logo/\|Opening picture' "$out" >/dev/null && fail "-nologo reported a picture"
+
+# -summary keeps the picture's line and says nothing of it meanwhile.
+XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
+grep 'Logo picture, 2,536 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
+grep 'Opening picture' "$out" >/dev/null && fail "-summary announced the picture"
+
+# -detail: coarser is fewer triangles.
+XB_TEST_LOGO=0 run -detail 1 || fail "-detail 1 failed"
+coarse=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log")
+XB_TEST_LOGO=0 run -detail 3 || fail "-detail 3 failed"
+fine=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log")
+test "$coarse" -lt 2536 && test "$fine" -gt 2536 || fail "-detail did not change the triangles ($coarse, $fine)"
+
+# -demo, and cgsixdemo, which is the same: only the picture, moving, in a
+# square window of its own, until the window is closed. No case is run.
+for program in "$bench -demo" "$bench -quick -demo -test overhead/swap" "$demo"; do
+    rm -f "$log"
+    XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed"
+    grep '^cgsixdemo (xglbench ' "$out" >/dev/null || fail "$program did not say what it is"
+    grep 'pictures a second' "$out" >/dev/null || fail "$program did not say how fast it drew"
+    grep 'Profile:\|planned cases\|total_ms\|Opening picture' "$out" >/dev/null && fail "$program ran the benchmark"
+    grep '^open 512 512' "$log" >/dev/null || fail "$program did not open 512x512"
+    test "$(count logo)" = 80 || fail "$program did not draw until its window closed"
+    test "$(places)" -ge 10 || fail "$program did not move"
+    test "$(count "text ")" = 0 || fail "$program drew text unasked"
+    grep '^close 512 512' "$log" >/dev/null || fail "$program did not close its window"
+done
+for program in "$bench -demo -noanimate" "$demo -noanimate"; do
+    rm -f "$log"
+    XB_TEST_LOGO=2 XB_TEST_LOG="$log" $program -winsize 640 480 >"$out" 2>&1 || fail "$program failed"
+    grep 'a still picture' "$out" >/dev/null || fail "$program did not say it was still"
+    grep '^open 640 480' "$log" >/dev/null || fail "$program ignored -winsize"
+    test "$(places)" = 1 || fail "$program moved"
+done
+# -fps: the rate, in the picture, once there is a rate to show.
+for program in "$bench -demo -fps" "$demo -fps"; do
+    rm -f "$log"
+    XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed"
+    grep '^text [0-9][0-9.]* FPS$' "$log" >/dev/null || fail "$program showed no rate"
+done
+# A still picture is drawn a third time, to carry what its drawing took.
+rm -f "$log"
+XB_TEST_LOGO=3 XB_TEST_LOG="$log" "$demo" -fps -noanimate >"$out" 2>&1 || fail "the still demo with -fps failed"
+test "$(count "text ")" = 1 || fail "the still demo showed no rate"
+# Where no picture can be drawn the demo has nothing to show, and says so.
+if "$demo" >"$out" 2>&1; then fail "a demo with no picture succeeded"; fi
+# cgsixdemo's help is its own; xglbench's names the options.
+"$demo" -help >"$out" 2>&1
+test "$(sed -n '1s/ .*//p' "$out")" = cgsixdemo || fail "cgsixdemo's help is not its own"
+grep -e '-noanimate' "$out" >/dev/null && grep -e '-fps' "$out" >/dev/null || fail "cgsixdemo's help omits its options"
+"$bench" -help >"$out" 2>&1
+for option in -nologo -animate -detail -demo -noanimate -fps; do
+    grep -e "$option" "$out" >/dev/null || fail "help omits $option"
+done
+
+echo "logo tests passed"

@@ -36,6 +36,8 @@ enum {
 Display *XOpenDisplay(const char *);
 int XCloseDisplay(Display *);
 int DefaultScreen(Display *);
+int DisplayWidth(Display *, int);
+int DisplayHeight(Display *, int);
 Window RootWindow(Display *, int);
 int ConnectionNumber(Display *);
 char *DisplayString(Display *);

@@ -634,8 +634,36 @@ int xb_backend_ui(enum xb_ui ui, unsigned long sequence)
     }
     return 1;
 }
+/* The opening picture. The test double draws none, and the tests of
+ * scheduling and reports are as they were without one, unless XB_TEST_LOGO
+ * is set: to how many pictures are drawn before the window is closed, or to
+ * 0 for a window that stays open. */
+static long test_logo_pictures;
+size_t xb_backend_logo(const xb_logo *logo, int fresh)
+{
+    if (!getenv("XB_TEST_LOGO")) return 0;
+    ++test_logo_pictures;
+    test_log(fresh ? "logo-fresh" : "logo", logo->triangles, test_width * 10000 + test_height);
+    /* Where the first solid and the logo are, in thousandths. */
+    test_log("logo-at", (int)(logo->parts[2].place[3][0] * 1000), (int)(logo->parts[1].place[3][1] * 1000));
+    return (size_t)XB_LOGO_PARTS;
+}
+int xb_backend_text(const char *text)
+{
+    const char *path;
+    FILE *file;
+    path = getenv("XB_TEST_LOG");
+    if (path && (file = fopen(path, "a")) != NULL) {
+        fprintf(file, "text %s\n", text);
+        fclose(file);
+    }
+    return 1;
+}
 int xb_backend_events(void)
 {
+    const char *pictures;
+    pictures = getenv("XB_TEST_LOGO");
+    if (pictures && atol(pictures) > 0 && test_logo_pictures >= atol(pictures)) return 0;
 #ifdef XB_PROFILE_TEST_CLOCK
     if (getenv("XB_TEST_CANCEL_ON_REST") && xb_test_rested()) {
         test_log("rest-cancel", test_width, test_height);

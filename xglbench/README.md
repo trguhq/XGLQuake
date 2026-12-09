@@ -30,6 +30,11 @@ cd xglbench
 gmake
 ```
 
+`gmake demo` builds `cgsixdemo` beside it from the same sources: the
+[opening picture](#the-opening-picture-and-cgsixdemo) as a program of its
+own. It takes the same `XGLHOME`, `OPENWINHOME` and `XGL_FIXED_HEADERS`
+settings as `gmake`.
+
 XGL's headers are taken from `/usr/openwin/include/xgl`, where Solaris 2.6
 and 7 install them, and its libraries from
 `/opt/SUNWits/Graphics-sw/xgl/lib`, as for the game. `OPENWINHOME` and
@@ -85,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.14`). Its last
+The version is the first line of every report (`xglbench 0.9.15`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -286,6 +291,10 @@ Options:
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
 | `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. Called `-nowait` before 0.9.13. See [the rests](#the-rests-between-cases). |
+| `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which is otherwise shown for 3 seconds before the first case and timed as `logo/still`. |
+| `-animate` | The opening picture moves for its 3 seconds, and is timed as `logo/animated`. |
+| `-detail N` | How finely the opening picture is made: 1 (1,178 triangles), 2 (2,536) or 3 (4,242). The default goes by the XGL device. |
+| `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
@@ -295,12 +304,117 @@ Options:
 The graphics window shows test geometry; the launching terminal receives the
 report. Progress goes to standard error. CSV output is optional and its name
 is supplied by the caller. Keep the window fully visible and unobscured, and
-avoid moving or resizing it during a trial. Run on the workstation's local
+avoid moving it during a trial. From 0.9.15 the window manager is told that
+the window has one size, the test's, so that it offers no way to resize it;
+only `-demo` and `cgsixdemo` have a window that can be resized. Run on the workstation's local
 OpenWindows display rather than through SSH X forwarding. Background work
 and window-system activity can materially affect a 60 MHz machine. There is
 no randomized test order, so rerun close comparisons and control changes in
 background load. The quick profile's single trial is an initial comparison,
 not an assessment of run-to-run variation.
+
+## The opening picture and cgsixdemo
+
+For its first 3 seconds xglbench shows the picture a Sun GX (cg6) board was
+known by: a room, the Sun logo floating in it and four solids, a cube, a
+bowl, a rod and a four-cornered solid, each lit and each a lamp of its own
+color. It is a test like the others, and of the kind this program is for:
+everything in it is XGL's work.
+
+- The picture is lit triangles with a color and a normal at each corner,
+  sent by `xgl_multi_simple_polygon` in batches of 256, as the game sends
+  its lit geometry.
+- XGL lights them at each corner: one ambient light, one directional light
+  and four positional lights with attenuation, one in the middle of each
+  solid, with specular highlights. Nothing is lit by the processor.
+- XGL's view transform is the perspective, and its model transform puts the
+  logo and each solid where it is. A picture in motion costs the processor
+  five small matrices and four light positions, and nothing for each point.
+- XGL's Z buffer sorts it. There are no shadows: XGL has none to give.
+
+The window is the test's window, at the test's size. The room takes the
+window's shape: in a 640x480 window it is wider than it is high, and the
+logo and the solids are the size they are in a square one, with more room
+round them. Nothing is stretched.
+
+The picture is still unless `-animate` is given. Either way its drawing is
+timed, and reported at the head of the first size's table:
+
+```text
+Test                                    total_ms   prep_ms render_ms   swap_ms   done/sec  calls
+logo/still                              ...
+```
+
+| Result | What is timed |
+|---|---|
+| `logo/still` | The picture is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The picture then stays up for the rest of the 3 seconds. |
+| `logo/animated` | Every picture drawn in the 3 seconds, one as soon as the last is shown. `total_ms` is from one picture shown to the next, so `done/sec` divided by the triangle count is the pictures a second. |
+
+`prep_ms` is the motion, `render_ms` the clear and the drawing, and
+`swap_ms` the buffer switch. The result is also in the CSV, as a trial row
+and a summary row, and in [the summary sheet](#the-summary-sheet) as `Logo
+picture` or `Logo moving`. It is not one of the planned cases and is in none
+of their counts. If the window is exposed or covered meanwhile, the picture
+is reported as not timed. A device whose XGL cannot light shows no picture,
+says so, and runs its cases as before. The seconds a still picture stays up
+are not counted as work when the first rest is reckoned.
+
+`-detail` sets how finely the round things are made. The default is 1 on
+`Sun:SX`, which draws a triangle in about four times a ZX's time and lights
+on the processor, 3 on `Sun:FFB` and `Sun:AFB`, and 2 on a ZX and anything
+else. The result's note names the detail and its line the triangle count, so
+two boards are compared at the same `-detail`.
+
+### The motion
+
+The motion goes by the clock, not by the pictures: a slow board shows fewer
+pictures of the same motion, and as many as XGL can finish.
+
+- Everything starts where the still picture has it. Each solid sets off at a
+  slow pace in a direction chosen by chance, turning slowly about each axis.
+  Each run starts differently.
+- A wall turns a solid back as it came: a reflection, and no faster.
+- The logo is heavy, eight solids' worth. A solid that meets it goes back
+  nearly as it came, as a small thing does from a large one, and the logo is
+  moved and turned a little. Left alone the logo drifts at a third of a
+  solid's pace and sways a few degrees about the way it first lay, never far
+  enough to turn its back.
+- A solid that meets another solid goes off faster, up to three times its
+  pace, and turning the other way; the extra speed tapers off over a few
+  seconds. This is not physics, and is the only place speed comes from.
+
+### cgsixdemo
+
+`cgsixdemo` is the picture alone, as a program of its own:
+
+```sh
+gmake demo
+./cgsixdemo
+./cgsixdemo -fps
+./xglbench -demo -fps
+```
+
+`xglbench -demo` is the same thing from the benchmark's executable. Both
+show the picture in motion until Escape is pressed or the window is closed,
+run no case, write no report, and on leaving print how many pictures a
+second were drawn. The window is 512x512, or the largest square the display
+has room for, and can be resized to any shape: the room follows it and the
+motion goes on. `-winsize W H` asks for another size to start with.
+
+| Option | Purpose |
+|---|---|
+| `-noanimate` | A still picture. |
+| `-fps` | Pictures a second in the top left corner, in XGL stroke text, renewed twice a second. For a still picture, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
+| `-detail N` | As for xglbench. |
+| `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
+
+The picture has been checked on a development host only: a renderer written
+for the purpose applies XGL's documented lighting equations to exactly what
+is handed to XGL, and the calls themselves are checked against mock XGL
+functions. It has not been run on a ZX, an SX or any other XGL device. The
+placing of the highlights depends on the eye point XGL derives from the view
+transform, and the picture's speed on how each device lights; both are to be
+seen on the hardware.
 
 ## Questions the suite addresses
 
@@ -1257,6 +1371,17 @@ interruption, or unexpected resize cannot turn a partial trial into a valid
 measurement. An unexpected size change stops the sequence so that subsequent
 results cannot be labeled with the old dimensions.
 
+`build/test_logo` checks what the opening picture is made of at each
+`-detail` and window shape, and its motion: that the same motion is seen at
+8 pictures a second and at 76, that walls give back the speed they meet,
+that only another solid adds speed, and that over ten minutes nothing leaves
+the room or outruns its limit. `tests/test_logo.sh` checks `-nologo`,
+`-animate`, `-detail`, `-demo`, `-noanimate` and `-fps`, the `logo/*` result
+in the report, the CSV and the summary sheet, and `build/cgsixdemo-test`,
+which is `cgsixdemo` with the test double. The test double draws a picture
+only when `XB_TEST_LOGO` is set, so every other test runs as it did before
+there was one.
+
 A separate `build/xglbench-profile-test` uses a simulated clock to check all
 profile selections, mandatory idle scheduling, fixed limits despite option
 overrides, and rejection of interrupted results without waiting through full
@@ -1281,6 +1406,10 @@ rejection of setup or rendering failures, without allowing UI raster copies.
 A scalar
 color/depth model also injects clear, blending, depth and readback faults to
 verify that the new correctness gates reject them and restore drawing state.
+`build/test_native_logo` checks what the opening picture asks of XGL: every
+triangle once and in order, lit state and a view in place before the first,
+six lights of the right kinds and colors, a lamp at each solid's middle and
+moved with it, and nothing set again that has not changed.
 A model device that keeps the triangles it is given checks that the mesh
 probes submit the strips, lists and calls they report, and that one which draws a
 strip as separate triangles, a list as a strip, without interpolation, or
@@ -1292,7 +1421,7 @@ does not require or emulate the XGL runtime and is not a Solaris build target.
 Passing portable checks does not validate compilation against the proprietary
 XGL headers, correct native rendering, or ZX performance. Those require the
 Solaris build and native run. `make clean` removes only this folder's generated
-binary and `build/` directory.
+binaries, `xglbench` and `cgsixdemo`, and `build/` directory.
 
 ## References and license
 

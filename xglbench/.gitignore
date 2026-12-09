@@ -1,4 +1,5 @@
 /build/
 /xglbench
+/cgsixdemo
 /*.csv
 /*.log

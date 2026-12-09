@@ -54,6 +54,7 @@ typedef struct {
     Xgl_ctx ui_ctx;
     Xgl_sfont ui_font;
     int ui_ready, ui_pending, ui_checked[3];
+    int demo;                    /* cgsixdemo: a covered window is no error */
     float ui_scale, ui_x, ui_char_height;
     char ui_font_name[80], ui_font_directory[160];
     Xgl_bounds_f2d ui_hud_bounds[3][101], ui_menu_bounds[8];
@@ -896,13 +897,31 @@ static int choose_visual(int width, int height, int allow_fallback)
     return 1;
 }
 
+/* The window manager is told the window's size and, for a benchmark, that
+ * it has no other: a test is of so many pixels, and nobody is to drag the
+ * window to some other number of them. cgsixdemo's window may be any size. */
+static void size_hints(int width, int height)
+{
+    XSizeHints hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.flags = PSize;
+    hints.width = width;
+    hints.height = height;
+    if (!b.demo) {
+        hints.flags |= PMinSize | PMaxSize;
+        hints.min_width = hints.max_width = width;
+        hints.min_height = hints.max_height = height;
+    }
+    XSetWMNormalHints(b.display, b.window, &hints);
+}
+
 int xb_backend_open(const xb_options *options, int width, int height)
 {
     Xgl_X_window xwindow;
     Xgl_obj_desc descriptor;
     Xgl_color black;
-    XSizeHints hints;
     char *version;
+    int room;
     memset(&b, 0, sizeof(b));
     b.stage = "native initialization";
     if (sizeof(Xgl_usgn32) != 4 || sizeof(void *) != 4 || sizeof(float) != 4) {
@@ -922,6 +941,16 @@ int xb_backend_open(const xb_options *options, int width, int height)
     }
     if (xb_cancel_requested()) return 0;
     b.screen = DefaultScreen(b.display);
+    b.demo = options->demo;
+    if (options->demo && !options->force_size) {
+        /* cgsixdemo's window is square, and smaller than asked where the
+         * display has no room for it and a window manager's frame. */
+        room = DisplayWidth(b.display, b.screen);
+        if (DisplayHeight(b.display, b.screen) < room) room = DisplayHeight(b.display, b.screen);
+        room -= 96;
+        if (room < 128) room = 128;
+        if (width > room || height > room) width = height = room;
+    }
     b.system = xgl_open((Xgl_attribute)NULL);
     if (!b.system) { fail("xgl_open failed"); return 0; }
     if (xb_cancel_requested()) return 0;
@@ -949,12 +978,9 @@ int xb_backend_open(const xb_options *options, int width, int height)
     }
     b.wm_delete = XInternAtom(b.display, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(b.display, b.window, &b.wm_delete, 1);
-    memset(&hints, 0, sizeof(hints));
-    hints.flags = PSize;
-    hints.width = width;
-    hints.height = height;
-    XSetWMNormalHints(b.display, b.window, &hints);
-    XStoreName(b.display, b.window, "xglbench: initializing (Escape to stop)");
+    size_hints(width, height);
+    XStoreName(b.display, b.window, options->demo ? "cgsixdemo (Escape stops)" :
+               "xglbench: initializing (Escape to stop)");
     XMapRaised(b.display, b.window);
     XSync(b.display, False);
     if (!wait_window(width, height) || xb_cancel_requested()) return 0;
@@ -1071,6 +1097,8 @@ int xb_backend_resize(int width, int height)
     if (b.errors || b.quit || xb_cancel_requested()) return 0;
     xb_backend_sync();
     if (xb_cancel_requested()) return 0;
+    /* The next size is the only size, before the window is asked to take it. */
+    size_hints(width, height);
     XResizeWindow(b.display, b.window, (unsigned int)width, (unsigned int)height);
     XSync(b.display, False);
     if (!wait_window(width, height) || xb_cancel_requested()) return 0;
@@ -2468,6 +2496,151 @@ int xb_backend_ui(enum xb_ui kind, unsigned long sequence)
     return !b.errors && !xb_cancel_requested();
 }
 
+/* The opening picture, and cgsixdemo's. XGL does all of it: its own lights
+ * (one all round, one from far off and one inside each solid, the six the
+ * game gives it) with highlights, its view transform for the perspective
+ * and its model transform to put each solid in the room. The triangles are
+ * sent as the game sends lit ones, a few hundred to a call. Nothing here is
+ * worked out for a point. What only changes with the picture's shape is set
+ * when it is `fresh`; a picture in motion sets a transform for the logo and
+ * for each solid, and four lights' places. */
+#define XB_LOGO_BATCH 256
+size_t xb_backend_logo(const xb_logo *logo, int fresh)
+{
+    static Xgl_pt_list lists[XB_LOGO_TRIANGLES];
+    Xgl_boolean switches[XB_LOGO_PARTS + 2];
+    Xgl_matrix_f3d matrix;
+    Xgl_color color;
+    Xgl_pt_f3d heading;
+    Xgl_pt_d3d position;
+    const xb_logo_part *part;
+    size_t calls;
+    float shine, power;
+    int i, lamp, start, count;
+    if (b.errors || b.fatal || xb_cancel_requested()) return 0;
+    if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
+        fail("the opening picture has no triangles, or too many");
+        return 0;
+    }
+    if (sizeof(Xgl_pt_color_normal_f3d) != sizeof(xb_logo_corner) ||
+        b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "the opening picture needs XGL lighting and its lit points of nine floats");
+        return 0;
+    }
+    b.stage = "opening picture";
+    memset(&color, 0, sizeof(color));
+    if (fresh) {
+        for (i = 0; i < logo->triangles; ++i) {
+            lists[i].pt_type = XGL_PT_COLOR_NORMAL_F3D;
+            lists[i].num_pts = 3;
+            lists[i].num_data_values = 0;
+            lists[i].pts.color_normal_f3d = (Xgl_pt_color_normal_f3d *)(logo->corners + i * 3);
+        }
+        memcpy(matrix, logo->view, sizeof(matrix));
+        xgl_transform_write(b.view, matrix);
+        if (b.errors) return 0;
+        for (lamp = 2, i = 0; i < XB_LOGO_PARTS; ++i)
+            if (logo->parts[i].lamp.r > 0 || logo->parts[i].lamp.g > 0 || logo->parts[i].lamp.b > 0) ++lamp;
+        color.rgb.r = color.rgb.g = color.rgb.b = 1;
+        b.current_z = 1;
+        xgl_object_set(b.ctx,
+            XGL_3D_CTX_HLHSR_MODE, XGL_HLHSR_Z_BUFFER,
+            XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_OFF,
+            XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_VERTEX_ILLUM_DEP,
+            XGL_3D_CTX_SURF_FRONT_ILLUMINATION, XGL_ILLUM_PER_VERTEX,
+            XGL_3D_CTX_SURF_NORMAL_FLIP, FALSE,
+            XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP, FALSE,
+            XGL_3D_CTX_SURF_FRONT_AMBIENT, 1.0,
+            XGL_3D_CTX_SURF_FRONT_DIFFUSE, 1.0,
+            XGL_3D_CTX_SURF_FRONT_SPECULAR_COLOR, &color,
+            XGL_3D_CTX_SURF_FRONT_LIGHT_COMPONENT,
+                XGL_LIGHT_ENABLE_COMP_AMBIENT | XGL_LIGHT_ENABLE_COMP_DIFFUSE |
+                XGL_LIGHT_ENABLE_COMP_SPECULAR,
+            XGL_3D_CTX_LIGHT_NUM, (Xgl_usgn32)lamp, 0);
+        if (b.errors) return 0;
+        memset(b.lights, 0, sizeof(b.lights));
+        xgl_object_get(b.ctx, XGL_3D_CTX_LIGHTS, b.lights);
+        if (b.errors) return 0;
+        for (i = 0; i < lamp; ++i) {
+            if (!b.lights[i]) { fail("XGL returned a missing Light object"); return 0; }
+            switches[i] = TRUE;
+        }
+        xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
+        if (b.errors) return 0;
+        color.rgb.r = color.rgb.g = color.rgb.b = logo->ambient;
+        xgl_object_set(b.lights[0], XGL_LIGHT_TYPE, XGL_LIGHT_AMBIENT,
+                       XGL_LIGHT_COLOR, &color, 0);
+        color.rgb.r = logo->sun.r; color.rgb.g = logo->sun.g; color.rgb.b = logo->sun.b;
+        heading.x = logo->sun_heading.x; heading.y = logo->sun_heading.y;
+        heading.z = logo->sun_heading.z;
+        xgl_object_set(b.lights[1], XGL_LIGHT_TYPE, XGL_LIGHT_DIRECTIONAL,
+                       XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &heading, 0);
+        if (b.errors) return 0;
+    }
+    /* A lamp is where its solid's model transform puts the solid's middle.
+     * As for the game's lights, a position is XGL's double point. */
+    for (lamp = 2, i = 0; i < XB_LOGO_PARTS && !b.errors; ++i) {
+        part = &logo->parts[i];
+        if (!(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
+        if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
+        position.x = part->place[3][0]; position.y = part->place[3][1];
+        position.z = part->place[3][2];
+        if (fresh) {
+            color.rgb.r = part->lamp.r; color.rgb.g = part->lamp.g; color.rgb.b = part->lamp.b;
+            xgl_object_set(b.lights[lamp], XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
+                XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
+                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0],
+                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1], 0);
+        } else xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position, 0);
+        ++lamp;
+    }
+    calls = 0;
+    shine = power = -1;
+    for (i = 0; i < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++i) {
+        part = &logo->parts[i];
+        /* A part that lies as the one before it needs no new transform. */
+        if (!i || memcmp(part->place, logo->parts[i - 1].place, sizeof(part->place))) {
+            memcpy(matrix, part->place, sizeof(matrix));
+            xgl_transform_write(b.model, matrix);
+        }
+        if (part->shine != shine || part->power != power) {
+            shine = part->shine; power = part->power;
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
+                           XGL_3D_CTX_SURF_FRONT_SPECULAR_POWER, (double)power, 0);
+        }
+        for (start = part->first; start < part->first + part->triangles && !b.errors; start += count) {
+            count = part->first + part->triangles - start;
+            if (count > XB_LOGO_BATCH) count = XB_LOGO_BATCH;
+            xgl_multi_simple_polygon(b.ctx,
+                XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
+                NULL, NULL, (Xgl_usgn32)count, lists + start);
+            ++calls;
+        }
+    }
+    return b.errors || xb_cancel_requested() ? 0 : calls;
+}
+
+/* One line of XGL stroke text in the top left corner of the drawing buffer,
+ * over what is drawn there: cgsixdemo's -fps. The text context, its font and
+ * its size are the native UI's. */
+int xb_backend_text(const char *text)
+{
+    Xgl_pt_f2d at;
+    if (b.errors || xb_cancel_requested() || !text) return 0;
+    /* The native UI has no layout for a window this small: no text, no error. */
+    if (b.width < 320 || b.height < 200) return 1;
+    if (!ensure_ui()) return 0;
+    /* The picture first: nothing orders two contexts' deferred work. */
+    xb_backend_sync();
+    if (b.errors) return 0;
+    at.x = 6.0f * b.ui_scale - b.ui_probe_bounds.xmin;
+    at.y = 6.0f * b.ui_scale + b.ui_probe_bounds.ymax;
+    b.ui_pending = 1;
+    xgl_stroke_text(b.ui_ctx, (void *)text, &at, NULL);
+    (void)ui_complete();
+    return !b.errors;
+}
+
 int xb_backend_events(void)
 {
     XEvent event;
@@ -2518,6 +2691,7 @@ int xb_backend_events(void)
     }
     if (b.quit || b.fatal) return 0;
     if (b.errors) return -1;
+    if (b.demo) return changed ? -1 : 1;
     if (b.obscured)
         fail("window is obscured; keep the entire drawable visible for valid timing");
     return changed || b.obscured ? -1 : 1;
