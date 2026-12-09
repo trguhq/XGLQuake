@@ -97,7 +97,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     char label[32];
     memset(r, 0, sizeof(*r));
     xb_backend_dimensions(&width, &height);
-    xb_logo_flash(!o->noflash);
+    xb_logo_flash(o->flash);
     if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
     logo.clear = logo_clear(o);
     if (o->shadows) xb_logo_shadows(&logo);
@@ -290,7 +290,7 @@ static void usage(FILE *f)
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
         "  -flash, -noflash   A solid that bumps into anything flashes for an instant,\n"
-        "                     or does not (default: it flashes)\n"
+        "                     or does not (default: it does not)\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
@@ -328,8 +328,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-trans")) { o.trans = 1; o.notrans = 0; }
         else if (!strcmp(argv[i], "-notrans")) { o.notrans = 1; o.trans = 0; }
         else if (!strcmp(argv[i], "-shadows")) o.shadows = 1;
-        else if (!strcmp(argv[i], "-flash")) o.noflash = 0;
-        else if (!strcmp(argv[i], "-noflash")) o.noflash = 1;
+        else if (!strcmp(argv[i], "-flash")) o.flash = 1;
+        else if (!strcmp(argv[i], "-noflash")) o.flash = 0;
         else if (!strcmp(argv[i], "-fps")) o.fps = 1;
         else if (!strcmp(argv[i], "-allow-fallback")) o.allow_fallback = 1;
         else if (!strcmp(argv[i], "-detail")) {

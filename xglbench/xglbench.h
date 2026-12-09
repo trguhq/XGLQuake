@@ -118,7 +118,7 @@ typedef struct {
      * shows it, with no tests; that one shown still, or with its pictures a
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
-    int nologo, animate, demo, noanimate, fps, detail, shadows, noflash;
+    int nologo, animate, demo, noanimate, fps, detail, shadows, flash;
     /* Sound for a picture in motion: asked for, which the benchmark's
      * picture needs, or refused, which cgsixdemo's needs. */
     int sound, nosound;
@@ -262,7 +262,8 @@ void xb_logo_shadows(xb_logo *logo);
  * unless told; or, with 0, the one way that is written down, the same every
  * time. Either starts the motion again. */
 void xb_logo_chance(int chance);
-/* Whether a solid that bumps into something flashes: it does unless told not to. */
+/* Whether a solid that bumps into something flashes. The programs ask for
+ * it only with -flash. */
 void xb_logo_flash(int flash);
 /* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
  * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
