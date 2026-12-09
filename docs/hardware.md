@@ -462,8 +462,14 @@ specifications. The subsections are those of the [ZX](#sun-zx) above.
 At each size 25 cases completed, and every check of the picture passed. The
 other nine, every case that needs illumination, were not run: XGL reports
 lighting in software on this board, and xglbench 0.9.8 timed illumination
-only where XGL reported it in hardware. From 0.9.9 it runs them (see
-[below](#triangles-illumination-and-lights-2)).
+only where XGL reported it in hardware. 0.9.9 runs them, and a second run
+on the same machine a day later, 11 cases in a 320x240 window, all
+completed and checked, gave the figures for lights and for state changes
+below:
+
+```sh
+./xglbench -medium -test probe/lighting/,probe/state/ -csv ffb-light.csv >ffb-light.txt 2>&1
+```
 
 Times are drawing times without the clear, which adds 0.06 ms at 320x240
 and 0.12 ms at 640x480. The two trials of a case agreed within 3%. The
@@ -501,39 +507,51 @@ been run on this board.
 
 ### Triangles: illumination and lights
 
-2,048 smooth-shaded triangles in 16 calls:
+2,048 smooth-shaded triangles of 22 pixels each, in 16 calls at 320x240:
 
-| Submission | 22 pixels each (320x240) | 87 pixels each (640x480) | Per triangle |
-| --- | ---: | ---: | ---: |
-| Unlit, color-only points | 3.67 ms | 3.64 ms | 1.8 µs |
-| Illuminated, any light | not run | not run | |
+| Submission | Time | Per triangle |
+| --- | ---: | ---: |
+| Unlit, color-only points | 3.62–3.67 ms | 1.8 µs |
+| Unlit, points that also carry normals | 3.73 ms | 1.8 µs |
+| Illuminated, ambient light only | 5.73–6.05 ms | 2.8–3.0 µs |
+| Illuminated, one directional light | 6.72 ms | 3.3 µs |
+| Illuminated, one point light | 8.97 ms | 4.4 µs |
+| Illuminated, four point lights | 17.9 ms | 8.7 µs |
+| Illuminated, eight point lights | 29.7 ms | 14.5 µs |
+| Illuminated, sixteen point lights | 53.4 ms | 26.1 µs |
 
-- An unlit triangle sent as three points costs 1.8 µs, where the ZX takes
-  4.2. Four times the pixels took the same time, so at these sizes it is
-  the points sent that set the time, not the pixels.
 - XGL reports lighting in software here: the board draws, and the
-  processor works out each light.
+  processor works out each light. Every illuminated case passed its check
+  of the picture.
+- An unlit triangle sent as three points costs 1.8 µs, where the ZX takes
+  4.2. At 640x480, with four times the pixels (87 each), the unlit case
+  took the same 3.64 ms, so at these sizes it is the points sent that set
+  the time, not the pixels. Normals on unlit points cost 3%.
+- Illumination by itself, with ambient light only, adds 1.0 to 1.2 µs to a
+  triangle: 60% or more over unlit. The ZX adds 40%, the Elite3D nothing.
+- Each point light adds 1.45 µs to every lit triangle, 3.0 ms for the
+  2,048, the same for the sixteenth as for the first. The ZX's figure is
+  1.8 µs and the Elite3D m6's 0.44. Against this board's quick unlit
+  triangle that is a great deal: one point light makes a triangle two and a
+  half times as dear, four make it five times.
+- Sixteen point lights are taken at once: the pictures with eight and with
+  sixteen passed, and the time grew by the same amount for each.
 - XGLQuake uses XGL's lights on this board as on every other. It prints
   what XGL reports of lighting at startup and does not act on it: the walls
   a dynamic light reaches are illuminated by XGL point lights, four at
   `high`, whichever does the work. In play on a Creator3D that has been
   fast enough, and the `high` figures in the
   [README](../README.md#high-quality-on-a-creator3d-series-3-800x600)
-  include it.
-- What a light costs a triangle here has not been measured, nor whether
-  more than four are taken. xglbench 0.9.9 and later run the illuminated
-  cases on a board that reports software lighting, each marked
-  `XGL reports lighting in software`, in under two minutes:
-
-```sh
-./xglbench -medium -test probe/lighting/,probe/state/ -csv ffb-light.csv >ffb-light.txt 2>&1
-```
+  include it. Illuminating only the walls a light reaches, with only the
+  lights that reach something, pays here more than anywhere.
 
 ### State changes
 
-Not run: the cases change between illuminated and unlit drawing, and so
-were declined by xglbench 0.9.8 with the illumination cases. The command
-above includes them.
+Changing between illuminated and unlit drawing (three attribute calls, as
+the renderer issues them) costs about 16 µs per change: 16 changes in a
+frame took 0.22 ms longer than 2. The ZX's figure is 0.54 ms and the
+Elite3D m6's about 5 µs. Ordering the frame by native state, which the
+renderer does for the ZX, gains next to nothing here.
 
 Replacing the model transform was not timed.
 
@@ -678,9 +696,8 @@ minute for the key numbers, or three for all of them, from `xglbench`:
 
 Add `-winsize 800 600` to measure at the size the game is played at. The
 Elite3D m6's answers are [above](#elite3d-m6), from a 1024x768 run, and a
-Creator3D's [above](#creator3d), at 320x240 and 640x480, all but the lights:
-XGL lights in software on that board, which xglbench timed only from 0.9.9,
-so what a light costs there is still open. The ZX and the SX have not been run with 0.9.7 or later, so what more
+Creator3D's [above](#creator3d), at 320x240 and 640x480, with its lights,
+which XGL works out in software on that board, from a run of 0.9.9. The ZX and the SX have not been run with 0.9.7 or later, so what more
 than four lights cost on them is still open, and what translucent water
 costs. A Creator3D Series 3 has drawn translucent water in the game, for
 11% of the frame rate of `demo2` at `high` at 800x600.
