@@ -5,7 +5,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#define XB_VERSION "0.9.9"
+/* The last part goes up by one before every push that changes xglbench;
+ * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
+ * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
+#define XB_VERSION "0.9.10"
 #define XB_MAX_QUEUE 8
 #define XB_MAX_LIGHTS 16
 #define XB_STYLE_LAYERS 4
