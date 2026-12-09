@@ -157,7 +157,7 @@ int main(void)
     /* One ambient light, one far light and a lamp in each solid. */
     assert(light_num == 6 && light_num_sets == 1 && switches_on == 6);
     assert(light_type[0] == XGL_LIGHT_AMBIENT && light_color[0].rgb.g == logo.ambient);
-    assert(light_type[1] == XGL_LIGHT_DIRECTIONAL && light_heading.z == logo.sun_heading.z);
+    assert(light_type[1] == XGL_LIGHT_DIRECTIONAL && light_heading.z == logo.daylight_heading.z);
     for (i = 2; i < XB_LOGO_PARTS; ++i) {
         assert(light_type[i] == XGL_LIGHT_POSITIONAL);
         assert(light_color[i].rgb.r == logo.parts[i].lamp.r && light_color[i].rgb.b == logo.parts[i].lamp.b);

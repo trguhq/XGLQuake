@@ -666,8 +666,9 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->view[3][2] = (float)(-near * far / (far - near));
     logo->ambient = .38f;
     /* One white light over the right shoulder, and the solids' own. */
-    logo->sun.r = .54f; logo->sun.g = .52f; logo->sun.b = .48f;
-    logo->sun_heading.x = -.421f; logo->sun_heading.y = .361f; logo->sun_heading.z = .832f;
+    logo->daylight.r = .54f; logo->daylight.g = .52f; logo->daylight.b = .48f;
+    logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;
+    logo->daylight_heading.z = .832f;
     logo->fade[0] = .45f; logo->fade[1] = 2.2f;
     /* Everything goes on from where it is: a wall that has moved inside a
      * solid brings it in at its next step. */

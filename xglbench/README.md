@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.15`). Its last
+The version is the first line of every report (`xglbench 0.9.16`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -1356,6 +1356,10 @@ On a development host without Solaris/XGL:
 ```sh
 make check
 ```
+
+It first compiles every source with `sun` and `sparc` defined as 1, as
+Solaris compilers define them: a variable or structure member of either name
+builds on a development host and fails on the workstation, as 0.9.15 did.
 
 This compiles geometry and lighting-math tests, plus a separate
 `build/xglbench-test` executable linked with `tests/test_backend.c`. That

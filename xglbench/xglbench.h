@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.15"
+#define XB_VERSION "0.9.16"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0
@@ -206,8 +206,8 @@ typedef struct {
     float view[4][4];         /* XGL's view transform: the eye looks along z */
     int triangles;
     float ambient, fade[2];   /* fade: a lamp's two attenuation terms */
-    xb_rgb sun;               /* one light from far off, and the way it shines */
-    xb_point sun_heading;
+    xb_rgb daylight;          /* one light from far off, and the way it shines */
+    xb_point daylight_heading;
 } xb_logo;
 /* Make the picture for a window of this shape; detail is 1..3. Zero when it
  * cannot be made. The solids stay where xb_logo_move last put them. */

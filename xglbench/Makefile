@@ -51,7 +51,7 @@ NATIVE_OBJS = build/xglbench.o build/xglbench_scene.o \
               build/xglbench_lighting.o build/xglbench_timer.o build/xglbench_watchdog.o \
               build/xglbench_logo.o build/xglbench_xgl.o
 
-.PHONY: all native demo sdk-check check syntax-check native-contract-check clean
+.PHONY: all native demo sdk-check check solaris-names-check syntax-check native-contract-check clean
 all: native
 native: sdk-check
 	$(MAKE) xglbench
@@ -142,7 +142,16 @@ build/cgsixdemo-test: $(COMMON) tests/test_backend.c tests/test_profile_clock.c 
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO -DXB_PROFILE_TEST_CLOCK -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
 	    -o $@ $(filter-out xglbench_timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
 
-check: build/test_scene build/test_timer build/test_lighting build/test_watchdog build/test_logo \
+# Solaris compilers define sun and sparc as 1 before the first line, so a
+# variable or a member of either name compiles on a development host and
+# fails there. Compile every source once with both defined.
+solaris-names-check:
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -I. -fsyntax-only $(COMMON) tests/test_backend.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -DXB_DEMO -I. -fsyntax-only xglbench.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+
+check: solaris-names-check \
+       build/test_scene build/test_timer build/test_lighting build/test_watchdog build/test_logo \
        build/xglbench-test build/xglbench-profile-test build/cgsixdemo-test
 	./build/test_scene
 	./build/test_timer

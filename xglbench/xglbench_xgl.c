@@ -2570,9 +2570,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         color.rgb.r = color.rgb.g = color.rgb.b = logo->ambient;
         xgl_object_set(b.lights[0], XGL_LIGHT_TYPE, XGL_LIGHT_AMBIENT,
                        XGL_LIGHT_COLOR, &color, 0);
-        color.rgb.r = logo->sun.r; color.rgb.g = logo->sun.g; color.rgb.b = logo->sun.b;
-        heading.x = logo->sun_heading.x; heading.y = logo->sun_heading.y;
-        heading.z = logo->sun_heading.z;
+        color.rgb.r = logo->daylight.r; color.rgb.g = logo->daylight.g; color.rgb.b = logo->daylight.b;
+        heading.x = logo->daylight_heading.x; heading.y = logo->daylight_heading.y;
+        heading.z = logo->daylight_heading.z;
         xgl_object_set(b.lights[1], XGL_LIGHT_TYPE, XGL_LIGHT_DIRECTIONAL,
                        XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &heading, 0);
         if (b.errors) return 0;
