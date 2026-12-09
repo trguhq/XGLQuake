@@ -551,9 +551,21 @@ void xb_logo_chance(int chance)
     logo_clock = -1;
 }
 
+/* A solid that bumps into something flashes: its lamp is brighter and its
+ * own color fuller for a moment, the more the harder it was hit, and both
+ * fall back by the clock. */
+#define LOGO_FLASH_LAMP .6      /* how much brighter the lamp is at the most */
+#define LOGO_FLASH_GLOW .3      /* and how much more of the ambient light the solid takes */
+#define LOGO_FLASH_TIME .35     /* seconds in which a flash falls to about a third */
+static double logo_flash[LOGO_SOLIDS];
+
 static void logo_met(int a, int b, double speed, const double *at)
 {
     xb_logo_hit *hit;
+    double flash = speed / LOGO_PACE * .7;
+    if (flash > 1) flash = 1;
+    if (a >= 0 && a < LOGO_SOLIDS && flash > logo_flash[a]) logo_flash[a] = flash;
+    if (b >= 0 && b < LOGO_SOLIDS && flash > logo_flash[b]) logo_flash[b] = flash;
     if (logo_hit_count >= (int)(sizeof(logo_hits) / sizeof(logo_hits[0]))) return;
     hit = &logo_hits[logo_hit_count++];
     hit->a = a; hit->b = b; hit->speed = (float)speed;
@@ -898,6 +910,7 @@ void xb_logo_move(xb_logo *logo, double seconds)
          * was asked to be the same every time. */
         if (!logo_seed) logo_seed = (unsigned long)time(NULL) | 1;
         logo_hit_count = 0;
+        memset(logo_flash, 0, sizeof(logo_flash));
         memset(logo_parted, 0, sizeof(logo_parted));
         for (i = 0; i <= LOGO_SOLIDS; ++i) {
             a = &logo_bodies[i];
@@ -939,8 +952,16 @@ void xb_logo_move(xb_logo *logo, double seconds)
     left = seconds - logo_clock;
     logo_clock = seconds;
     if (left > 1) left = 1;
+    if (left > 0) {
+        d = exp(-left / LOGO_FLASH_TIME);
+        for (i = 0; i < LOGO_SOLIDS; ++i) logo_flash[i] *= d;
+    }
     for (; left > 0; left -= LOGO_STEP)
         logo_drift(left > LOGO_STEP ? LOGO_STEP : left);
+    for (i = 0; i < LOGO_SOLIDS; ++i) {
+        logo->parts[2 + i].bright = (float)(1 + LOGO_FLASH_LAMP * logo_flash[i]);
+        logo->parts[2 + i].glow = (float)(logo_gloss[2 + i][2] * (1 + LOGO_FLASH_GLOW * logo_flash[i]));
+    }
     for (i = 0; i <= LOGO_SOLIDS; ++i) {
         a = &logo_bodies[i];
         place = logo->parts[i < LOGO_SOLIDS ? 2 + i : 1].place;
@@ -1364,6 +1385,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].shine = logo_gloss[i][0];
         logo->parts[i].power = logo_gloss[i][1];
         logo->parts[i].glow = logo_gloss[i][2];
+        logo->parts[i].bright = 1;
         for (k = 0; k < 4; ++k) logo->parts[i].place[k][k] = 1;
         if (i >= 2) {
             logo->parts[i].lamp.r = logo_color[i][0];

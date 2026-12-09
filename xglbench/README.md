@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.36`). Its last
+The version is the first line of every report (`xglbench 0.9.37`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -518,6 +518,13 @@ pictures of the same motion, and as many as XGL can finish.
   the only place speed comes from. Nothing goes or turns more than three
   times as fast as it settles to, and the extra tapers off over a few
   seconds.
+- A solid that bumps into anything flashes: for about a third of a second
+  its lamp is up to 1.6 times as bright and the solid itself takes up to
+  0.3 more of the ambient light, the more the harder it was hit. XGL does
+  both: the lamp is given a lesser fall-off with distance
+  (`XGL_LIGHT_ATTENUATION_1` and `_2`), so no color goes over 1, and the
+  solid a greater ambient coefficient. Each is set once before a picture
+  is drawn, and only when it has changed.
 - The still picture has the four-cornered solid leaning out of the open
   side and into the logo's edge, and the logo's corner in a side wall, as
   the original has them. In motion they are eased apart over the first

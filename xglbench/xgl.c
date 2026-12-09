@@ -2512,6 +2512,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     const xb_logo_shade *shade;
     Xgl_boolean switches[2 * XB_LOGO_PARTS + 2];
     static int dim_first;       /* the first of the lamps' dimmer second lights, if they have them */
+    static float lamp_bright[XB_LOGO_PARTS + 2];
+    float bright;
+    int flashed;
     Xgl_light dim;
     Xgl_matrix_f3d matrix;
     Xgl_color color;
@@ -2598,6 +2601,12 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
         position.x = part->place[3][0]; position.y = part->place[3][1];
         position.z = part->place[3][2];
+        /* A lamp that is brighter for a moment fades less with distance:
+         * that is given once, before anything of the picture is drawn, and
+         * only when it has changed. */
+        bright = part->bright > 0 ? part->bright : 1;
+        flashed = fresh || bright != lamp_bright[lamp];
+        lamp_bright[lamp] = bright;
         if (dim_first) {
             dim = b.lights[dim_first + lamp - 2];
             if (!dim) { fail("the opening picture's lights were not made"); return 0; }
@@ -2607,17 +2616,23 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                 color.rgb.b = part->lamp.b * (1 - logo->lamp_shade);
                 xgl_object_set(dim, XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
                     XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
-                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0],
-                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1], 0);
-            } else xgl_object_set(dim, XGL_LIGHT_POSITION, &position, 0);
+                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+            } else if (flashed) xgl_object_set(dim, XGL_LIGHT_POSITION, &position,
+                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+            else xgl_object_set(dim, XGL_LIGHT_POSITION, &position, 0);
         }
         if (fresh) {
             color.rgb.r = part->lamp.r; color.rgb.g = part->lamp.g; color.rgb.b = part->lamp.b;
             xgl_object_set(b.lights[lamp], XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
                 XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
-                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0],
-                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1], 0);
-        } else xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position, 0);
+                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+        } else if (flashed) xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position,
+                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+        else xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position, 0);
         ++lamp;
     }
     /* Solids that are seen through are drawn after all that is not, and the

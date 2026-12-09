@@ -213,6 +213,10 @@ typedef struct {
     float glow;               /* its share of the ambient light: XGL's ambient coefficient */
     float place[4][4];        /* XGL's model transform, for its row vectors */
     xb_rgb lamp;              /* the light at its middle; black where there is none */
+    /* How many times as bright as usual that light is now: 1, but more for
+     * a moment after its solid has bumped into something. XGL is given it
+     * as a lamp that fades less with distance, so no color goes over 1. */
+    float bright;
 } xb_logo_part;
 typedef struct {
     const xb_logo_corner *corners;    /* three a triangle; the module's own */

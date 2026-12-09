@@ -318,6 +318,19 @@ int main(void)
     draw(&logo, 0);
     for (i = 2; i < 6; ++i)
         assert(light_position[i + 4].x == light_position[i].x && light_position[i + 4].y == light_position[i].y);
+    /* A lamp that is brighter for a moment fades less with distance, and
+     * its second light with it; no color is changed for it, and no other
+     * lamp is touched. */
+    for (i = 2; i < 6; ++i) logo.parts[i].bright = 1;
+    draw(&logo, 0);
+    logo.parts[2].bright = 1.5f;
+    draw(&logo, 0);
+    assert(fade[2][0] == (double)logo.fade[0] / (double)1.5f && fade[2][1] == (double)logo.fade[1] / (double)1.5f);
+    assert(fade[6][0] == fade[2][0] && fade[6][1] == fade[2][1]);
+    assert(fade[3][0] == (double)logo.fade[0] && fade[7][1] == (double)logo.fade[1]);
+    logo.parts[2].bright = 1;
+    draw(&logo, 0);
+    assert(fade[2][0] == (double)logo.fade[0] && fade[6][1] == (double)logo.fade[1]);
     logo.clear = 0;
     /* Asked for no longer, none is drawn. */
     xb_logo_build(&logo, 640, 480, 2);

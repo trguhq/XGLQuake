@@ -487,6 +487,41 @@ static void shadows(void)
     xb_logo_shadows(NULL);
 }
 
+/* A solid that bumps into something is brighter for a moment, its lamp and
+ * its own color, and then as it was. */
+static void flashes(void)
+{
+    static xb_logo logo;
+    const xb_logo_part *p;
+    float most[XB_LOGO_PARTS], least[XB_LOGO_PARTS];
+    double t;
+    int i, bad = 0;
+    logo_clock = -1;        /* a picture made anew while in motion goes on as it was, flash and all */
+    xb_logo_build(&logo, 640, 480, 1);
+    for (i = 0; i < XB_LOGO_PARTS; ++i) {
+        check(logo.parts[i].bright == 1 && logo.parts[i].glow == logo_gloss[i][2], "nothing flashes in the still picture");
+        most[i] = 0; least[i] = 9;
+    }
+    logo_seed = 4;
+    logo_clock = -1;
+    for (t = .05; t < 120; t += .05) {
+        xb_logo_move(&logo, t);
+        for (i = 0; i < XB_LOGO_PARTS; ++i) {
+            p = &logo.parts[i];
+            if (i < 2 ? p->bright != 1 || p->glow != logo_gloss[i][2] :
+                        p->bright < 1 || p->bright > 1.6001f || p->glow < logo_gloss[i][2] || p->glow > 1) ++bad;
+            if (p->bright > most[i]) most[i] = p->bright;
+            if (p->bright < least[i]) least[i] = p->bright;
+        }
+    }
+    check(!bad, "only the solids flash, and no further than XGL can show");
+    for (i = 2; i < XB_LOGO_PARTS; ++i)
+        check(most[i] > 1.2f && least[i] < 1.01f, "each solid flashes when it is bumped and is then as it was");
+    logo_clock = -1;
+    xb_logo_move(&logo, 0);
+    for (i = 2; i < XB_LOGO_PARTS; ++i) check(logo.parts[i].bright == 1, "a new start has no flash left in it");
+}
+
 int main(void)
 {
     static xb_logo logo, other;
@@ -724,6 +759,7 @@ int main(void)
     check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_MOST * LOGO_PACE * 1.01, "a long pause is one second of motion");
 
     fixed();
+    flashes();
     shadows();
 
     if (failures) return 1;
