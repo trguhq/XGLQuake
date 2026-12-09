@@ -90,6 +90,18 @@ static const float logo_start[LOGO_SOLIDS][6] = {
     { .65f,  .47f, .31f,  2.54f, -.55f, 2.74f}
 };
 
+/* How each sets off, and the logo last, when it is not left to chance: the
+ * way it goes and the way it turns, by the second. The benchmark's picture
+ * starts so, that one run's five seconds are another's. */
+static const float logo_set[LOGO_SOLIDS + 1][6] = {
+    { .060f,  .050f,  .062f,   .10f, -.08f,  .06f},
+    {-.070f,  .060f, -.040f,  -.06f,  .11f,  .05f},
+    { .050f, -.060f,  .060f,   .08f,  .05f, -.10f},
+    {-.060f, -.050f,  .060f,  -.09f, -.07f,  .08f},
+    { .020f, -.015f,  .030f,   .06f, -.07f,  .05f}
+};
+static int logo_fixed;
+
 static xb_logo_corner logo_corners[XB_LOGO_TRIANGLES * 3];
 static xb_logo_corner logo_sheet_corners[LOGO_GRID];
 static int logo_count, logo_sheet_count, logo_full, logo_part;
@@ -502,11 +514,19 @@ static void logo_solid(int which, int detail)
     logo_lathe(outline, count, 8 * detail);
 }
 
-/* A number from -1 to 1. How the motion starts is by chance. */
+/* A number from -1 to 1. How the motion starts is by chance, and the chance
+ * is these two lines of plain arithmetic: it asks nothing of any system's
+ * library, and is the same on all of them. */
 static float logo_chance(void)
 {
     logo_seed = logo_seed * 1103515245UL + 12345UL;
     return (float)((logo_seed >> 8) & 0xffff) / 32767.5f - 1;
+}
+
+void xb_logo_chance(int chance)
+{
+    logo_fixed = !chance;
+    logo_clock = -1;
 }
 
 static void logo_met(int a, int b, double speed, const double *at)
@@ -852,7 +872,8 @@ void xb_logo_move(xb_logo *logo, double seconds)
     if (logo_clock < 0) {
         /* Everything starts where the picture has it. Each solid sets off
          * some way at its slow pace, turning a little about each axis, and
-         * so does the logo, more slowly: which way is by chance. */
+         * so does the logo, more slowly: which way is by chance, unless it
+         * was asked to be the same every time. */
         if (!logo_seed) logo_seed = (unsigned long)time(NULL) | 1;
         logo_hit_count = 0;
         memset(logo_parted, 0, sizeof(logo_parted));
@@ -874,6 +895,10 @@ void xb_logo_move(xb_logo *logo, double seconds)
                                             m[3 * j + 2] * roll[6 + k];
                 a->p[0] = LOGO_X; a->p[1] = LOGO_Y; a->p[2] = LOGO_EYE + LOGO_Z;
                 for (k = 0; k < 3; ++k) a->p[k] += m[3 * k + 2] * logo_thick;
+            }
+            if (logo_fixed) {
+                for (k = 0; k < 3; ++k) { a->v[k] = logo_set[i][k]; a->turn[k] = logo_set[i][3 + k]; }
+                continue;
             }
             do {
                 for (k = 0; k < 3; ++k) a->v[k] = logo_chance();

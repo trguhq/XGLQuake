@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.21"
+#define XB_VERSION "0.9.22"
 /* The shortest minimum rest -rest accepts, in seconds; -norest is the only
  * way to rest less, and it asks first. */
 #define XB_MIN_REST 1.0
@@ -21,7 +21,8 @@
 #define XB_TEXTURE_WIDTH 64
 /* The opening picture: how long it stays, the most triangles it has, and its
  * parts, which are the room, the Sun logo and four solids. */
-#define XB_LOGO_SECONDS 3.0
+#define XB_LOGO_SECONDS 5.0        /* the opening picture, in motion */
+#define XB_LOGO_STILL_SECONDS 3.0  /* and kept still */
 #define XB_LOGO_TRIANGLES 6400
 #define XB_LOGO_PARTS 6
 
@@ -223,6 +224,10 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail);
 /* Put the solids where they are `seconds` after the start: zero is the still
  * picture. Time that runs backwards starts them again. */
 void xb_logo_move(xb_logo *logo, double seconds);
+/* How the motion sets off: by chance, differently each time, as it does
+ * unless told; or, with 0, the one way that is written down, the same every
+ * time. Either starts the motion again. */
+void xb_logo_chance(int chance);
 /* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
  * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
  * wall; how fast they closed, by the second; and where, in the room. Copies

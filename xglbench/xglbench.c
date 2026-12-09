@@ -100,9 +100,11 @@ static void usage(FILE *f)
         "  -allow-fallback    Permit non-DGA/software/single-buffer investigation\n"
         "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
     fprintf(f,
-        "  -nologo            No opening picture (shown 3 seconds, and timed as logo/still)\n"
-        "  -animate           The opening picture moves for its 3 seconds (logo/animated)\n"
-        "  -sound             With -animate, its sound too, which the processor makes:\n"
+        "  -nologo            No opening picture (it moves for 5 seconds, the same way\n"
+        "                     every run, and is timed as logo/animated)\n"
+        "  -noanimate         The opening picture kept still for 3 seconds (logo/still);\n"
+        "                     -animate, the default, undoes it\n"
+        "  -sound             The moving picture's sound too, which the processor makes:\n"
         "                     the time is then not the picture's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -trans, -notrans   Its four solids seen through, 75%% opaque, or not\n"
@@ -179,9 +181,9 @@ static int options(int argc, char **argv, xb_options *o)
         } else if (!strcmp(argv[i], "-nologo")) {
             o->nologo = 1;
         } else if (!strcmp(argv[i], "-animate")) {
-            o->animate = 1;
+            o->animate = 1; o->noanimate = 0;
         } else if (!strcmp(argv[i], "-noanimate")) {
-            o->noanimate = 1;
+            o->noanimate = 1; o->animate = 0;
         } else if (!strcmp(argv[i], "-trans")) {
             o->trans = 1; o->notrans = 0;
         } else if (!strcmp(argv[i], "-notrans")) {
@@ -927,6 +929,8 @@ static float logo_clear(const xb_options *o)
  * motion is drawn again as soon as XGL has finished the last, and what is in
  * it is moved by the clock, so a slow device shows fewer pictures and the
  * same motion. A still one is drawn again only when the window needs it.
+ * The caller says beforehand, with xb_logo_chance, whether the motion sets
+ * off by chance or as written: the benchmark's does not go by chance.
  * What meets in a moving picture is heard, in cgsixdemo unless it is told
  * not, and in the benchmark's picture only when asked, for the processor
  * makes the sound and the time would not be the picture's alone.
@@ -2420,11 +2424,14 @@ int main(int argc, char **argv)
     }
     device[0] = '\0';
     strncat(device, xb_backend_device(), sizeof(device) - 1);
-    /* The opening picture: three seconds of the run's time, and of the
-     * device's rest when it is still. */
+    /* The opening picture: five seconds of the run's time in motion, set
+     * off the same way every run so that its time can be compared; or
+     * three seconds still, which are also three of the device's rest. */
     logo_idle = 0;
     if (!o.nologo) {
-        logo_idle = logo_show(&o, XB_LOGO_SECONDS, o.animate, &xb_logo_result);
+        xb_logo_chance(0);
+        logo_idle = logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
+                              &xb_logo_result);
     }
     printf("xglbench " XB_VERSION " - native XGL geometry and lighting investigation\n");
     if (uname(&host) == 0)

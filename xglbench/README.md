@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.21`). Its last
+The version is the first line of every report (`xglbench 0.9.22`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -291,9 +291,9 @@ Options:
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
 | `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. Called `-nowait` before 0.9.13. See [the rests](#the-rests-between-cases). |
-| `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which is otherwise shown for 3 seconds before the first case and timed as `logo/still`. |
-| `-animate` | The opening picture moves for its 3 seconds, and is timed as `logo/animated`. |
-| `-sound` | With `-animate`, the moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
+| `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which otherwise moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
+| `-noanimate` | The opening picture is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
+| `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,274 triangles), 2 (2,728) or 3 (4,530). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
@@ -317,7 +317,7 @@ not an assessment of run-to-run variation.
 
 ## The opening picture and cgsixdemo
 
-For its first 3 seconds xglbench shows the picture a Sun GX (cg6) board was
+For its first 5 seconds xglbench shows the picture a Sun GX (cg6) board was
 known by: a room, the Sun logo floating in it and four solids, a cube, a
 bowl, a rod and a four-cornered solid, each lit and each a lamp of its own
 color. It is a test like the others, and of the kind this program is for:
@@ -343,18 +343,22 @@ window's shape: in a 640x480 window it is wider than it is high, and the
 logo and the solids are the size they are in a square one, with more room
 round them. Nothing is stretched.
 
-The picture is still unless `-animate` is given. Either way its drawing is
-timed, and reported at the head of the first size's table:
+The picture [moves](#the-motion) for those 5 seconds, without sound, and
+every run's 5 seconds are the same: what is in it sets off at speeds and
+spins that are written down, not left to chance, so that one run's time can
+be set against another's. With `-noanimate` it is still, for 3 seconds.
+Either way its drawing is timed, and reported at the head of the first
+size's table:
 
 ```text
 Test                                    total_ms   prep_ms render_ms   swap_ms   done/sec  calls
-logo/still                              ...
+logo/animated                           ...
 ```
 
 | Result | What is timed |
 |---|---|
-| `logo/still` | The picture is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The picture then stays up for the rest of the 3 seconds. |
-| `logo/animated` | Every picture drawn in the 3 seconds, one as soon as the last is shown. `total_ms` is from one picture shown to the next, so `done/sec` divided by the triangle count is the pictures a second. |
+| `logo/animated` | Every picture drawn in the 5 seconds, one as soon as the last is shown. `total_ms` is from one picture shown to the next, so `done/sec` divided by the triangle count is the pictures a second. |
+| `logo/still` | With `-noanimate`. The picture is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The picture then stays up for the rest of the 3 seconds. |
 
 `prep_ms` is the motion, `render_ms` the clear and the drawing, and
 `swap_ms` the buffer switch. The result is also in the CSV, as a trial row
@@ -401,8 +405,15 @@ The motion goes by the clock, not by the pictures: a slow board shows fewer
 pictures of the same motion, and as many as XGL can finish.
 
 - Everything starts where the still picture has it. Each solid sets off at a
-  slow pace in a direction chosen by chance, turning slowly about each axis.
-  Each run starts differently.
+  slow pace, turning slowly about each axis. In `cgsixdemo` and `-demo` the
+  direction and the turning are chosen by chance, and each run starts
+  differently. The benchmark's picture sets off the same way every run, from
+  the table `logo_set` in `xglbench_logo.c`, and things meet in its 5
+  seconds, so the work of their meeting is in its time.
+- Chance is a small generator of the program's own, started from the time of
+  day. It asks nothing of the system's library, which differs from one
+  Solaris release to another, and it gives the same numbers on a 32-bit and a
+  64-bit machine.
 - The logo floats free. It is heavy, eight solids' worth, and nothing holds
   it to the way it first lay: it drifts at under half a solid's pace and
   turns over about once a minute, any which way, so its back is seen as
@@ -442,7 +453,7 @@ metal and the walls are wood, and both things that meet are struck: a solid
 on the logo is a clink and a ring together. A harder meeting is louder and
 brighter, a meeting on the left is heard on the left, and the room answers
 with a short echo. `cgsixdemo` and `-demo` have sound unless given
-`-nosound`; the benchmark's `-animate` picture has it only with `-sound`.
+`-nosound`; the benchmark's picture has it only with `-sound`.
 
 - **FM synthesis, on the processor.** Each struck thing is one two-operator
   FM voice (Chowning, 1973): a sine wave whose phase is pushed by a second
@@ -1495,8 +1506,11 @@ is moved a little and turned by what strikes it off its middle, and only
 two solids meeting adds speed; that the same motion is seen at 8 pictures a
 second and at 76; and that over ten minutes nothing leaves the room, nothing
 is inside anything else, nothing outruns its limit, and the logo is seen
-from in front and from behind. `tests/test_logo.sh` checks `-nologo`,
-`-animate`, `-detail`, `-demo`, `-noanimate` and `-fps`, the `logo/*` result
+from in front and from behind; and that the benchmark's start is what is
+written down, whatever the time of day and however many pictures are drawn.
+`tests/test_logo.sh` checks `-nologo`, `-animate`, `-detail`, `-demo`,
+`-noanimate` and `-fps`, that two runs of the benchmark move the same way and
+two demos do not, the `logo/*` result
 in the report, the CSV and the summary sheet, and `build/cgsixdemo-test`,
 which is `cgsixdemo` with the test double. The test double draws a picture
 only when `XB_TEST_LOGO` is set, so every other test runs as it did before

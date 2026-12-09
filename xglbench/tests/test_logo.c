@@ -244,6 +244,54 @@ static void shaped(void)
     check(!early, "two that are further apart than was asked about are told so");
 }
 
+/* The benchmark's picture sets off as it is written down: the same whatever
+ * the seed and however many pictures are drawn, so that one run's five
+ * seconds are another's. Chance comes back when it is asked for. */
+static void fixed(void)
+{
+    static xb_logo logo;
+    double was[LOGO_SOLIDS + 1][3], apart, d;
+    int i, k, pass;
+    xb_logo_chance(0);
+    check(logo_clock < 0, "asking for the written start begins again");
+    logo_seed = 3;
+    xb_logo_build(&logo, 512, 512, 1);
+    xb_logo_move(&logo, 0);
+    for (i = 0; i <= LOGO_SOLIDS; ++i) {
+        for (k = 0; k < 3; ++k)
+            check(logo_bodies[i].v[k] == logo_set[i][k] && logo_bodies[i].turn[k] == logo_set[i][3 + k],
+                  "the written start is what is written");
+        d = length(logo_bodies[i].v) / (i < LOGO_SOLIDS ? LOGO_PACE : LOGO_FLOAT);
+        check(d > .9 && d < 1.1, "the written start is at the usual pace");
+        d = length(logo_bodies[i].turn) / (i < LOGO_SOLIDS ? LOGO_SPIN : LOGO_TUMBLE);
+        check(d > .5 && d < 1, "and turning as slowly as usual");
+    }
+    run(&logo, 5, .05, 3);
+    check(logo_hit_count > 0, "something meets in the benchmark's five seconds");
+    for (i = 0; i <= LOGO_SOLIDS; ++i)
+        for (k = 0; k < 3; ++k) was[i][k] = logo_bodies[i].p[k];
+    for (pass = 0; pass < 2; ++pass) {
+        run(&logo, 5, pass ? .2 : .0131, 77 + pass);
+        apart = 0;
+        for (i = 0; i <= LOGO_SOLIDS; ++i)
+            for (k = 0; k < 3; ++k)
+                if (fabs(logo_bodies[i].p[k] - was[i][k]) > apart) apart = fabs(logo_bodies[i].p[k] - was[i][k]);
+        check(apart < .02, "the written start's five seconds are the same at any seed and rate");
+    }
+    xb_logo_chance(1);
+    check(logo_clock < 0, "asking for chance begins again");
+    run(&logo, 5, .05, 3);
+    for (i = 0; i <= LOGO_SOLIDS; ++i)
+        for (k = 0; k < 3; ++k) was[i][k] = logo_bodies[i].p[k];
+    run(&logo, 5, .05, 77);
+    apart = 0;
+    for (i = 0; i <= LOGO_SOLIDS; ++i)
+        for (k = 0; k < 3; ++k)
+            if (fabs(logo_bodies[i].p[k] - was[i][k]) > apart) apart = fabs(logo_bodies[i].p[k] - was[i][k]);
+    check(apart > .05, "chance starts differently by its seed");
+    xb_logo_hits(NULL, 0);
+}
+
 int main(void)
 {
     static xb_logo logo, other;
@@ -479,6 +527,8 @@ int main(void)
     check(xb_logo_hits(hits, 16) == 0 && xb_logo_hits(NULL, 0) == 0, "and nothing has met yet");
     xb_logo_move(&logo, 500);
     check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_MOST * LOGO_PACE * 1.01, "a long pause is one second of motion");
+
+    fixed();
 
     if (failures) return 1;
     printf("logo tests passed\n");
