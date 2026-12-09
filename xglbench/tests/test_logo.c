@@ -528,18 +528,42 @@ static void flashes(void)
     logo_clock = -1;
     xb_logo_move(&logo, 0);
     for (i = 2; i < XB_LOGO_PARTS; ++i) check(logo.parts[i].bright == 1, "a new start has no flash left in it");
-    /* The flash is as much as the surfaces met fast: the cube come down
-     * flat on a wall at the usual pace, at twice that, and faster than the
-     * fullest flash is for. */
-    for (i = 0; i < 3; ++i) {
-        logo_body *a = rest(0, -logo_room[0] + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8);
-        a->v[0] = -LOGO_PACE * (i == 0 ? 1 : i == 1 ? 2 : 4);
-        logo_flash[0] = 0;
-        logo_wall(0, 1.0 / 30);
-        check(fabs(logo_flash[0] - (i == 0 ? 1 : i == 1 ? 2 : LOGO_FLASH_FULL) / LOGO_FLASH_FULL) < 1e-9,
-              "a flash is in proportion to how fast the two met, up to the fullest");
+    /* The flash is as much as the surfaces met fast: the top of the bowl's
+     * dome against the cube's flat side, each coming at the other, at the
+     * usual pace between them, at twice that, and faster than the fullest
+     * flash is for. Both flash, and alike. Told not to, neither does. */
+    for (i = 0; i < 4; ++i) {
+        logo_body *a = rest(1, 0, -logo_shapes[1].middle, LOGO_EYE + 1), *g;
+        double fast = i == 0 ? 1 : i == 1 ? 2 : 4;
+        a->v[1] = LOGO_PACE * fast / 2;
+        g = rest(0, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_shapes[0].box[1] + logo_shapes[0].round - .003, LOGO_EYE + 1);
+        g->v[1] = -LOGO_PACE * fast / 2;
+        logo_flash[0] = logo_flash[1] = 0;
+        xb_logo_flash(i < 3);
+        logo_meet(0, 1, 1.0 / 30);
+        if (i < 3)
+            check(fabs(logo_flash[0] - (fast < LOGO_FLASH_FULL ? fast : LOGO_FLASH_FULL) / LOGO_FLASH_FULL) < 1e-9 &&
+                  logo_flash[1] == logo_flash[0],
+                  "a flash is in proportion to how fast the two met, up to the fullest");
+        else check(logo_flash[0] == 0 && logo_flash[1] == 0, "told not to flash, they do not");
     }
-    logo_flash[0] = 0;
+    xb_logo_flash(1);
+    /* It flashes as much on a wall and on the logo, which itself has no
+     * lamp to flash. */
+    {
+        logo_body *a = rest(0, -logo_room[0] + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8), *g;
+        a->v[0] = -2 * LOGO_PACE;
+        logo_flash[0] = logo_flash[1] = 0;
+        logo_wall(0, 1.0 / 30);
+        check(fabs(logo_flash[0] - 2 / LOGO_FLASH_FULL) < 1e-9, "a solid that meets a wall flashes as much");
+        a = rest(1, 0, -logo_shapes[1].middle, LOGO_EYE + 1);
+        a->v[1] = 2 * LOGO_PACE;
+        g = rest(LOGO_SOLIDS, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_thick - .003, LOGO_EYE + 1);
+        logo_rotation(g->way, LOGO_PI / 2, 0, 0);
+        logo_meet(1, LOGO_SOLIDS, 1.0 / 30);
+        check(a->v[1] < 0 && fabs(logo_flash[1] - 2 / LOGO_FLASH_FULL) < 1e-9, "and one that meets the logo");
+    }
+    logo_flash[0] = logo_flash[1] = 0;
     xb_logo_hits(NULL, 0);
 }
 

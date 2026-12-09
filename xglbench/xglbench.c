@@ -72,6 +72,8 @@ static void usage(FILE *f)
         "                     (default: only on a Creator3D or an Elite3D)\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
         "                     their edges, XGL lights them. More work: its own result\n"
+        "  -flash, -noflash   A solid of its that bumps into anything flashes for an\n"
+        "                     instant, or does not (default: it flashes)\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
         "                     it quiet and -fps shows pictures a second in XGL text.\n"
@@ -151,6 +153,10 @@ static int options(int argc, char **argv, xb_options *o)
             o->demo = 1;
         } else if (!strcmp(argv[i], "-shadows")) {
             o->shadows = 1;
+        } else if (!strcmp(argv[i], "-flash")) {
+            o->noflash = 0;
+        } else if (!strcmp(argv[i], "-noflash")) {
+            o->noflash = 1;
         } else if (!strcmp(argv[i], "-fps")) {
             o->fps = 1;
         } else if (!strcmp(argv[i], "-detail")) {

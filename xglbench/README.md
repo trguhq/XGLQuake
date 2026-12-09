@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.40`). Its last
+The version is the first line of every report (`xglbench 0.9.41`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -310,6 +310,7 @@ Options:
 | `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
+| `-flash`, `-noflash` | Whether a solid in the opening picture that bumps into anything flashes for an instant. It does by default. The later of the two given is the one that counts. |
 | `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every picture and XGL lights them, so this is more work for both: the result's note says `shadows`. Off by default. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
@@ -518,7 +519,9 @@ pictures of the same motion, and as many as XGL can finish.
   the only place speed comes from. Nothing goes or turns more than three
   times as fast as it settles to, and the extra tapers off over a few
   seconds.
-- A solid that bumps into anything flashes, very briefly: the picture
+- A solid that bumps into anything flashes, very briefly: a wall, the
+  logo or another solid, which flashes too. `-noflash` turns it off
+  altogether. The picture
   drawn straight after the bump has all of the flash, it is a third of
   that 0.06 seconds later and gone within a sixth of a second, so on a
   slow board it is one picture long. A touch too gentle to be heard does
@@ -632,6 +635,7 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-detail N` | As for xglbench. |
 | `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
 | `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
+| `-flash`, `-noflash` | As for xglbench: whether a solid that bumps into anything flashes. It does by default. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
 
 The picture has been checked on a development host only: a renderer written

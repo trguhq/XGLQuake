@@ -167,9 +167,10 @@ grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
 grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
 grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
+grep -e '-flash' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
-for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows; do
+for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -flash -noflash; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
 
@@ -266,6 +267,17 @@ XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
 test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
 test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
 grep 'logo/animated.*highlights, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
+# A solid that bumps into something flashes, unless told not to; the later of the two counts.
+XB_TEST_LOGO=0 run || fail "the opening picture failed"
+test "$(count 'flash ')" -ge 1 || fail "no solid flashed in the opening picture"
+XB_TEST_LOGO=0 run -noflash || fail "-noflash failed"
+test "$(count 'flash ')" = 0 || fail "-noflash left the solids flashing"
+XB_TEST_LOGO=0 run -noflash -flash || fail "-noflash -flash failed"
+test "$(count 'flash ')" -ge 1 || fail "-flash did not undo -noflash"
+rm -f "$log"
+XB_TEST_LOGO=200 XB_TEST_LOG="$log" "$demo" -nosound -noflash >"$out" 2>&1 || fail "cgsixdemo -noflash failed"
+test "$(count 'flash ')" = 0 || fail "cgsixdemo -noflash left the solids flashing"
+XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
 # The shadows move with what throws them.
 test "$(grep '^shade ' "$log" | sort -u | wc -l | tr -d ' ')" -gt 1 || fail "the shadows did not change as things moved"
 XB_TEST_LOGO=0 run -noanimate -shadows -csv "$test_dir/shade.csv" || fail "-noanimate -shadows failed"

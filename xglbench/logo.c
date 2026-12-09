@@ -551,7 +551,8 @@ void xb_logo_chance(int chance)
     logo_clock = -1;
 }
 
-/* A solid that bumps into something flashes: its lamp is brighter and its
+/* A solid that bumps into something flashes, whatever it is: a wall, the
+ * logo or another solid, which flashes too. Its lamp is brighter and its
  * own color fuller for an instant, the more the harder it was hit, and
  * both fall back by the clock. The picture drawn straight after the bump
  * has all of it and the next ones what is left, which is nothing after a
@@ -566,6 +567,12 @@ void xb_logo_chance(int chance)
 #define LOGO_FLASH_LEAST .06    /* less of a flash than this is none */
 #define LOGO_FLASH_SPEED .2     /* of the usual pace: a slower touch does not flash */
 static double logo_flash[LOGO_SOLIDS];
+static int logo_dull;           /* told not to flash at all */
+
+void xb_logo_flash(int flash)
+{
+    logo_dull = !flash;
+}
 
 static void logo_met(int a, int b, double speed, const double *at)
 {
@@ -574,7 +581,7 @@ static void logo_met(int a, int b, double speed, const double *at)
      * loud: twice the speed is twice the flash. */
     double flash = speed / (LOGO_FLASH_FULL * LOGO_PACE);
     if (flash > 1) flash = 1;
-    if (speed < LOGO_FLASH_SPEED * LOGO_PACE) flash = 0;
+    if (speed < LOGO_FLASH_SPEED * LOGO_PACE || logo_dull) flash = 0;
     if (a >= 0 && a < LOGO_SOLIDS && flash > logo_flash[a]) logo_flash[a] = flash;
     if (b >= 0 && b < LOGO_SOLIDS && flash > logo_flash[b]) logo_flash[b] = flash;
     if (logo_hit_count >= (int)(sizeof(logo_hits) / sizeof(logo_hits[0]))) return;
