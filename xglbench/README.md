@@ -76,6 +76,16 @@ expose the installed Solaris/XGL interfaces. `__EXTENSIONS__` remains enabled
 for Solaris interfaces such as `gethrtime()`. The source remains compatible
 with C90; no strict-language flag is required.
 
+After the first build, `gmake` compiles only what has changed. Each source
+file is an object of its own under `build/`: after a `git pull` that changes
+one or two files, those are compiled and the program is linked, and
+`gmake demo` reuses the same objects. The version is alone in
+`xglbench_version.c`, so a new version compiles those few lines. Every
+source includes `xglbench.h`, so a change to it compiles them all.
+`gmake clean` is needed only when a setting given to `gmake` changes, such
+as `XGL_FIXED_HEADERS`, `XB_FBIO`, `XB_THREADS` or `CFLAGS`: give the same
+settings every time.
+
 `gmake sdk-check` checks the configured header locations. Compilation and
 linking against the real installed SDK remain the authoritative API check.
 
@@ -90,7 +100,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.27`). Its last
+The version is the first line of every report (`xglbench 0.9.28`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is

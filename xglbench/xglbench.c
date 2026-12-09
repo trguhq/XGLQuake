@@ -56,7 +56,7 @@ static void usage(FILE *f)
 {
 #ifdef XB_DEMO
     fprintf(f,
-        "cgsixdemo (xglbench " XB_VERSION ") - the picture a Sun GX board was known by, drawn,\n"
+        "cgsixdemo (xglbench %s) - the picture a Sun GX board was known by, drawn,\n"
         "lit and moved by XGL; the same as xglbench -demo\n"
         "Usage: cgsixdemo [options]\n"
         "  -noanimate         A still picture\n"
@@ -71,11 +71,11 @@ static void usage(FILE *f)
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
         "  -allow-fallback    Permit non-DGA/software/single-buffer devices\n"
         "  -help              Show this help\n"
-        "Escape or closing the window stops it.\n");
+        "Escape or closing the window stops it.\n", xb_version);
     return;
 #endif
     fprintf(f,
-        "xglbench " XB_VERSION " - native Sun XGL geometry and lighting benchmark\n"
+        "xglbench %s - native Sun XGL geometry and lighting benchmark\n"
         "Usage: xglbench [options]\n"
         "  -quick             Default: a board's key numbers, about 1 minute, 320x240\n"
         "  -medium            The rest of the board questions at 320x240, about 3 minutes\n"
@@ -88,7 +88,7 @@ static void usage(FILE *f)
         "  -rest S            Minimum rest in seconds, 1 or more (always also >= 2x\n"
         "                     active time); for less, -norest and its question\n"
         "  -norest            No rest between cases, after a y/N question; the profile\n"
-        "                     is otherwise as it is\n");
+        "                     is otherwise as it is\n", xb_version);
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
     fprintf(f, "  -queue N           Streaming window, 1..8 work items (default 2)\n");
     fprintf(f,
@@ -1094,8 +1094,8 @@ static int demo(xb_options *o)
         xb_backend_close();
         return 1;
     }
-    printf("cgsixdemo (xglbench " XB_VERSION ") on %s: Escape or closing the window stops it.\n",
-           xb_backend_device());
+    printf("cgsixdemo (xglbench %s) on %s: Escape or closing the window stops it.\n",
+           xb_version, xb_backend_device());
     fflush(stdout);
     logo_show(o, 0, !o->noanimate, &xb_logo_result);
     failed = !r->triangles || *xb_backend_error();
@@ -2433,7 +2433,7 @@ int main(int argc, char **argv)
         logo_idle = logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
                               &xb_logo_result);
     }
-    printf("xglbench " XB_VERSION " - native XGL geometry and lighting investigation\n");
+    printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
     if (uname(&host) == 0)
         printf("Host: %s %s %s %s\n", host.nodename, host.sysname, host.release, host.machine);
     printf("Build: %s %s; pointer %lu bytes; float %lu bytes\n", __DATE__, __TIME__,
@@ -2562,7 +2562,7 @@ int main(int argc, char **argv)
         fflush(stdout);
         if (dup2(report, 1) < 0) perror("-summary");
         close(report);
-        printf("xglbench " XB_VERSION "; profile %s\n", profile_name(o.profile));
+        printf("xglbench %s; profile %s\n", xb_version, profile_name(o.profile));
     }
     for (s = 0; s < sizes && s * selected < attempted; ++s)
         summary(results, attempted, results[s * selected].width, results[s * selected].height, device);

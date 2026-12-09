@@ -45,11 +45,16 @@ else
 XGL_RPATH ?=
 endif
 
+# Each source is compiled to an object of its own, and only when it or
+# xglbench.h has changed: after a change to one file, "make" compiles that
+# file and links. The version is in xglbench_version.c for the same reason.
+# "make clean" is needed only when a setting given to make is changed
+# (XGL_FIXED_HEADERS, XB_FBIO, XB_THREADS, CFLAGS and the like).
 COMMON = xglbench.c xglbench_scene.c xglbench_lighting.c xglbench_timer.c xglbench_watchdog.c \
-         xglbench_logo.c xglbench_sound.c
+         xglbench_logo.c xglbench_sound.c xglbench_version.c
 NATIVE_OBJS = build/xglbench.o build/xglbench_scene.o \
               build/xglbench_lighting.o build/xglbench_timer.o build/xglbench_watchdog.o \
-              build/xglbench_logo.o build/xglbench_sound.o build/xglbench_xgl.o
+              build/xglbench_logo.o build/xglbench_sound.o build/xglbench_version.o build/xglbench_xgl.o
 
 .PHONY: all native demo sdk-check check solaris-names-check syntax-check native-contract-check clean
 all: native
