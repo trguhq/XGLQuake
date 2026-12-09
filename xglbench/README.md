@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.35`). Its last
+The version is the first line of every report (`xglbench 0.9.36`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -446,6 +446,16 @@ XGL does the rest:
   (`XGL_3D_CTX_LIGHT_SWITCHES`). XGL lights them with the lights that are
   left, so a shadow is dark only of its own lights and keeps the others'
   colors. Nothing is painted darker by hand.
+- A lamp's shadow takes half of that lamp's light, not all of it: the
+  whole solid glows, and a point of light at its middle alone would
+  throw a harder shadow than it does. For that each lamp has a second
+  XGL light in the same place, half as bright and switched off; a patch
+  the lamp does not reach has the lamp switched off and that one switched
+  on in its stead. The far light's shadow takes all of the far light.
+  Only switches change while a picture is drawn, never a light's color:
+  0.9.32 turned the lamps themselves down and up again for this, and its
+  shadows flickered. XGL holds ten lights so, of which six are on at once
+  as before.
 - All of such a square is drawn again, its lit patches too, so that XGL
   lights both sides of a shadow's edge at the same places and the two
   differ only by the lights that are off.

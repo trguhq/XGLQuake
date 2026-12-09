@@ -454,6 +454,7 @@ static void shadows(void)
         check(ok, "a patch is out of a light only when something is between them");
     }
     check(most >= 3 && checked > 500, "some patches are out of three lights or more");
+    check(logo.lamp_shade > 0 && logo.lamp_shade < 1, "a lamp's shadow takes a part of its light, not all");
     /* The cube alone in the middle of the room: the far light throws its
      * shadow on the back wall where a ray through its middle ends. */
     rest(0, 0, 0, LOGO_EYE + 1.0);

@@ -2510,7 +2510,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     static Xgl_pt_list lists[XB_LOGO_TRIANGLES], shade_lists[XB_LOGO_SHADE_TRIANGLES];
     static const xb_logo_corner *shade_base;
     const xb_logo_shade *shade;
-    Xgl_boolean switches[XB_LOGO_PARTS + 2];
+    Xgl_boolean switches[2 * XB_LOGO_PARTS + 2];
+    static int dim_first;       /* the first of the lamps' dimmer second lights, if they have them */
+    Xgl_light dim;
     Xgl_matrix_f3d matrix;
     Xgl_color color;
     Xgl_pt_f3d heading;
@@ -2543,6 +2545,15 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         if (b.errors) return 0;
         for (lamp = 2, i = 0; i < XB_LOGO_PARTS; ++i)
             if (logo->parts[i].lamp.r > 0 || logo->parts[i].lamp.g > 0 || logo->parts[i].lamp.b > 0) ++lamp;
+        /* With shadows that take only a part of a lamp's light, each lamp
+         * has a second light in the same place, as bright as what is left
+         * of the lamp in its shadow, and switched off. A patch a lamp does
+         * not reach is lit by that one in the lamp's stead. Nothing about
+         * a light is changed while a picture is drawn but its switch:
+         * turning the lamp itself down and up again made the shadows
+         * flicker. */
+        dim_first = logo->shade_count > 0 && logo->lamp_shade > 0 && logo->lamp_shade < 1 ? lamp : 0;
+        if (dim_first) lamp += lamp - 2;
         color.rgb.r = color.rgb.g = color.rgb.b = 1;
         b.current_z = 1;
         xgl_object_set(b.ctx,
@@ -2565,7 +2576,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         if (b.errors) return 0;
         for (i = 0; i < lamp; ++i) {
             if (!b.lights[i]) { fail("XGL returned a missing Light object"); return 0; }
-            switches[i] = TRUE;
+            switches[i] = !dim_first || i < dim_first ? TRUE : FALSE;
         }
         xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
         if (b.errors) return 0;
@@ -2587,6 +2598,19 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
         position.x = part->place[3][0]; position.y = part->place[3][1];
         position.z = part->place[3][2];
+        if (dim_first) {
+            dim = b.lights[dim_first + lamp - 2];
+            if (!dim) { fail("the opening picture's lights were not made"); return 0; }
+            if (fresh) {
+                color.rgb.r = part->lamp.r * (1 - logo->lamp_shade);
+                color.rgb.g = part->lamp.g * (1 - logo->lamp_shade);
+                color.rgb.b = part->lamp.b * (1 - logo->lamp_shade);
+                xgl_object_set(dim, XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
+                    XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
+                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0],
+                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1], 0);
+            } else xgl_object_set(dim, XGL_LIGHT_POSITION, &position, 0);
+        }
         if (fresh) {
             color.rgb.r = part->lamp.r; color.rgb.g = part->lamp.g; color.rgb.b = part->lamp.b;
             xgl_object_set(b.lights[lamp], XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
@@ -2646,7 +2670,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         }
         /* Shadows on the walls go straight after the room, placed and
          * polished as it is. Each group is the wall again where some of
-         * the lights do not reach: XGL lights it with those switched off. */
+         * the lights do not reach: XGL lights it with those switched off,
+         * and with a lamp's dimmer second light, where it has one,
+         * switched on in its stead. */
         if (order[j] != 0 || logo->shade_count < 1 || !logo->shade_corners) continue;
         if (logo->shade_corners != shade_base) {
             for (i = 0; i < XB_LOGO_SHADE_TRIANGLES; ++i) {
@@ -2662,8 +2688,11 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
             if (shade->first < 0 || shade->triangles < 1 ||
                 shade->first + shade->triangles > XB_LOGO_SHADE_TRIANGLES) continue;
             /* XGL's lights are the ambient one, the far one, then the lamps. */
-            for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp)
+            for (lamp = 0; lamp < (dim_first ? dim_first : XB_LOGO_PARTS + 2); ++lamp) {
                 switches[lamp] = lamp < 1 || !(shade->dark >> (lamp - 1) & 1u) ? TRUE : FALSE;
+                if (dim_first && lamp >= 2 && lamp < dim_first)
+                    switches[dim_first + lamp - 2] = switches[lamp] ? FALSE : TRUE;
+            }
             xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
             for (start = shade->first; start < shade->first + shade->triangles && !b.errors; start += count) {
                 count = shade->first + shade->triangles - start;
@@ -2674,7 +2703,8 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                 ++calls;
             }
         }
-        for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp) switches[lamp] = TRUE;
+        for (lamp = 0; lamp < 2 * XB_LOGO_PARTS + 2; ++lamp)
+            switches[lamp] = !dim_first || lamp < dim_first ? TRUE : FALSE;
         xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
     }
     if (blended && !b.errors) {
