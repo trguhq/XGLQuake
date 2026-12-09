@@ -118,7 +118,7 @@ typedef struct {
      * shows it, with no tests; that one shown still, or with its pictures a
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
-    int nologo, animate, demo, noanimate, fps, detail;
+    int nologo, animate, demo, noanimate, fps, detail, shadows;
     /* Sound for a picture in motion: asked for, which the benchmark's
      * picture needs, or refused, which cgsixdemo's needs. */
     int sound, nosound;
@@ -200,6 +200,12 @@ xb_rgb xb_lighting_evaluate(const xb_light_state *state, const xb_point *positio
  * projects every one of them. A corner is XGL's point with a color and a
  * normal, field for field. */
 typedef struct { float x, y, z, r, g, b, nx, ny, nz; } xb_logo_corner;
+/* A group of shadow triangles and the lights that do not reach them: bit 0
+ * is the far light, bits 1 to 4 the lamps of the cube, the bowl, the rod
+ * and the four-cornered solid. One light for each group, then every two. */
+#define XB_LOGO_SHADES 15
+#define XB_LOGO_SHADE_TRIANGLES 1536
+typedef struct { int first, triangles; unsigned int dark; } xb_logo_shade;
 typedef struct {
     int first, triangles;
     float shine, power;       /* highlights: XGL's specular coefficient and power */
@@ -218,6 +224,12 @@ typedef struct {
     /* How much of what is behind a solid shows through it: 0, or .25 for
      * solids 75% opaque. The caller's: xb_logo_build leaves it 0. */
     float clear;
+    /* Shadows on the walls, when xb_logo_shadows has been asked for them:
+     * triangles in the room's own place, a little off the wall, each group
+     * to be lit as the room is but with some of the lights off. */
+    const xb_logo_corner *shade_corners;
+    xb_logo_shade shades[XB_LOGO_SHADES];
+    int shade_count;
 } xb_logo;
 /* Make the picture for a window of this shape; detail is 1..3. Zero when it
  * cannot be made. The solids stay where xb_logo_move last put them. */
@@ -225,6 +237,11 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail);
 /* Put the solids where they are `seconds` after the start: zero is the still
  * picture. Time that runs backwards starts them again. */
 void xb_logo_move(xb_logo *logo, double seconds);
+/* Work out the shadows the solids and the logo throw on the walls from
+ * where they now are, for each light: call it after xb_logo_build or
+ * xb_logo_move, for every picture that is to have them. The processor
+ * finds their edges; XGL lights them. */
+void xb_logo_shadows(xb_logo *logo);
 /* How the motion sets off: by chance, differently each time, as it does
  * unless told; or, with 0, the one way that is written down, the same every
  * time. Either starts the motion again. */

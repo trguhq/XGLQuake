@@ -647,6 +647,9 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     /* Where the first solid and the logo are, in thousandths. */
     test_log("logo-at", (int)(logo->parts[2].place[3][0] * 1000), (int)(logo->parts[1].place[3][1] * 1000));
     if (logo->clear > 0) test_log("clear", (int)(logo->clear * 100 + .5), 0);
+    if (logo->shade_count > 0)
+        test_log("shade", logo->shade_count,
+                 logo->shades[logo->shade_count - 1].first + logo->shades[logo->shade_count - 1].triangles);
     return (size_t)XB_LOGO_PARTS;
 }
 

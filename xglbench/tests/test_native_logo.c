@@ -20,7 +20,7 @@ static double fade[XB_LOGO_PARTS][2];
 static float model[4][4], view[4][4];
 static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
-static unsigned int part_triangles[XB_LOGO_PARTS];
+static unsigned int part_triangles[XB_LOGO_PARTS], shade_triangles, switch_mask;
 static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS];
 static float part_place[XB_LOGO_PARTS][4][4];
 /* How XGL was told to blend, and what it was told when each part was drawn. */
@@ -73,7 +73,10 @@ void xgl_object_set(Xgl_object object, ...)
         case XGL_3D_CTX_LIGHT_NUM: light_num = (int)va_arg(args, Xgl_usgn32); ++light_num_sets; break;
         case XGL_3D_CTX_LIGHT_SWITCHES: {
             Xgl_boolean *on = va_arg(args, Xgl_boolean *);
-            for (switches_on = 0, i = 0; i < light_num; ++i) switches_on += on[i] == TRUE;
+            for (switches_on = 0, switch_mask = 0, i = 0; i < light_num; ++i) {
+                switches_on += on[i] == TRUE;
+                if (on[i] == TRUE) switch_mask |= 1u << i;
+            }
             break;
         }
         default: assert(!"unmodeled context attribute");
@@ -109,7 +112,33 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     /* XGL is asked to light: lit state, lights and a view are in place. */
     assert(depth_mode == XGL_HLHSR_Z_BUFFER && illumination == XGL_ILLUM_PER_VERTEX);
     assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP && view_writes && model_writes);
+    /* A call of shadows is of one group of them: straight after the room,
+     * placed and polished as the room is, and lit by every light but the
+     * group's own. XGL's lights are the ambient one, the far one, the lamps. */
+    first = (const xb_logo_corner *)lists[0].pts.color_normal_f3d;
+    if (shown->shade_count > 0 && first >= shown->shade_corners &&
+        first < shown->shade_corners + XB_LOGO_SHADE_TRIANGLES * 3) {
+        at = (int)(first - shown->shade_corners) / 3;
+        for (part = 0; part < shown->shade_count; ++part)
+            if (at >= shown->shades[part].first &&
+                at < shown->shades[part].first + shown->shades[part].triangles) break;
+        assert(part < shown->shade_count && drawn == 1 && part_triangles[0] == (unsigned int)shown->parts[0].triangles);
+        assert(at + (int)count <= shown->shades[part].first + shown->shades[part].triangles);
+        assert(switch_mask == (((1u << light_num) - 1) & ~(shown->shades[part].dark << 1)));
+        assert(!memcmp(model, shown->parts[0].place, sizeof(model)));
+        assert(specular == (double)shown->parts[0].shine && ambient == (double)shown->parts[0].glow);
+        assert(transp_method == XGL_TRANSP_NONE && cull == XGL_CULL_OFF);
+        for (i = 0; i < count; ++i) {
+            assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
+            assert((const xb_logo_corner *)lists[i].pts.color_normal_f3d == first + i * 3);
+        }
+        shade_triangles += count;
+        if (count > largest) largest = count;
+        ++calls;
+        return;
+    }
     /* A call is of one part: the one its first triangle is in. */
+    assert(switches_on == light_num);
     at = (int)((const xb_logo_corner *)lists[0].pts.color_normal_f3d - shown->corners) / 3;
     for (part = 0; part < XB_LOGO_PARTS; ++part)
         if (at >= shown->parts[part].first && at < shown->parts[part].first + shown->parts[part].triangles) break;
@@ -140,7 +169,7 @@ static void draw(const xb_logo *logo, int fresh)
     size_t said;
     int i;
     shown = logo;
-    calls = triangles = largest = 0;
+    calls = triangles = largest = shade_triangles = 0;
     drawn = 0;
     memset(part_triangles, 0, sizeof(part_triangles));
     said = xb_backend_logo(logo, fresh);
@@ -152,6 +181,9 @@ static void draw(const xb_logo *logo, int fresh)
         assert(part_glow[i] == (double)logo->parts[i].glow);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
+    /* Every shadow there is was drawn, and every light is on again. */
+    for (i = 0, said = 0; i < logo->shade_count; ++i) said += (size_t)logo->shades[i].triangles;
+    assert(shade_triangles == said && switches_on == light_num);
     /* Whatever was blended, XGL is left as it was: nothing blended or culled. */
     assert(transp_method == XGL_TRANSP_NONE && blend_eq == XGL_BLEND_NONE && cull == XGL_CULL_OFF);
     assert(front_transp == 0 && back_transp == 0);
@@ -245,6 +277,25 @@ int main(void)
     logo.clear = 0;
     draw(&logo, 0);
     solid();
+
+    /* Shadows on the walls: with the solids solid, and seen through. */
+    xb_logo_shadows(&logo);
+    assert(logo.shade_count > 0 && logo.shade_count <= XB_LOGO_SHADES);
+    draw(&logo, 0);
+    assert(shade_triangles > 0);
+    solid();
+    b.inquiry.transparency = XGL_INQ_HARDWARE;
+    logo.clear = .25f;
+    xb_logo_move(&logo, 75);
+    xb_logo_shadows(&logo);
+    draw(&logo, 0);
+    assert(shade_triangles > 0 && part_method[2] == XGL_TRANSP_BLENDED);
+    logo.clear = 0;
+    /* Asked for no longer, none is drawn. */
+    xb_logo_build(&logo, 640, 480, 2);
+    assert(logo.shade_count == 0);
+    draw(&logo, 1);
+    assert(shade_triangles == 0);
 
     /* A device that cannot light shows no picture and says why. */
     b.inquiry.lighting = XGL_INQ_NOT_SUPPORTED;

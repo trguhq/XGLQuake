@@ -314,6 +314,108 @@ static void fixed(void)
     xb_logo_hits(NULL, 0);
 }
 
+/* Whether a point of a wall is in one of a group's shadow triangles there. */
+static int shaded(const xb_logo *logo, const xb_logo_shade *g, const xb_logo_corner *at)
+{
+    const xb_logo_corner *c;
+    double p[3][2], q[2], d[3];
+    int i, k, ax, u, v;
+    ax = fabs(at->nx) > .5 ? 0 : fabs(at->ny) > .5 ? 1 : 2;
+    u = (ax + 1) % 3; v = (ax + 2) % 3;
+    q[0] = (&at->x)[u]; q[1] = (&at->x)[v];
+    for (i = g->first; i < g->first + g->triangles; ++i) {
+        c = logo->shade_corners + 3 * i;
+        if (c->nx != at->nx || c->ny != at->ny || c->nz != at->nz) continue;
+        for (k = 0; k < 3; ++k) { p[k][0] = (&c[k].x)[u]; p[k][1] = (&c[k].x)[v]; }
+        for (k = 0; k < 3; ++k)
+            d[k] = (p[(k + 1) % 3][0] - p[k][0]) * (q[1] - p[k][1]) - (p[(k + 1) % 3][1] - p[k][1]) * (q[0] - p[k][0]);
+        if ((d[0] >= -1e-7 && d[1] >= -1e-7 && d[2] >= -1e-7) || (d[0] <= 1e-7 && d[1] <= 1e-7 && d[2] <= 1e-7)) return 1;
+    }
+    return 0;
+}
+
+/* Shadows on the walls: none unless asked; each group is of one light or of
+ * two; every triangle lies just off a wall, inside the room, facing as the
+ * wall does and of the wall's color; a thing's shadow from the far light is
+ * where the light would have struck the wall behind it; and where two
+ * lights' shadows cross, the crossing is in both. */
+static void shadows(void)
+{
+    static xb_logo logo;
+    const xb_logo_corner *c;
+    xb_logo_corner mid;
+    const xb_logo_shade *g, *one[LOGO_SOLIDS + 1];
+    double w, h, lift, t;
+    int i, j, k, bits, total, ok, crossed, a, b, ax;
+    logo_seed = 5; logo_clock = -1;
+    check(xb_logo_build(&logo, 640, 480, 2) && logo.shade_count == 0, "no shadows unless they are asked for");
+    xb_logo_move(&logo, 30);
+    check(logo.shade_count == 0, "nor when things move");
+    w = 640.0 / 480; h = 1;
+    for (j = 0; j < 40; ++j) {
+        xb_logo_move(&logo, 30 + j * 2.5);
+        xb_logo_shadows(&logo);
+        check(logo.shade_count >= 5 && logo.shade_count <= XB_LOGO_SHADES, "every light throws shadows");
+        total = 0; ok = 1; crossed = 0;
+        memset(one, 0, sizeof(one));
+        for (i = 0; i < logo.shade_count; ++i) {
+            g = &logo.shades[i];
+            for (bits = 0, k = 0; k < 8 * (int)sizeof(g->dark); ++k) bits += g->dark >> k & 1u;
+            if (g->first != total || g->triangles < 1 || bits < 1 || bits > 2 || g->dark >> (LOGO_SOLIDS + 1)) ok = 0;
+            if (bits == 1) for (k = 0; k <= LOGO_SOLIDS; ++k) if (g->dark == 1u << k) one[k] = g;
+            total += g->triangles;
+        }
+        check(ok && total <= XB_LOGO_SHADE_TRIANGLES, "the groups follow one another, each of one light or two");
+        for (i = 0, ok = 1; i < total * 3; ++i) {
+            c = &logo.shade_corners[i];
+            ax = fabs(c->nx) > .5 ? 0 : fabs(c->ny) > .5 ? 1 : 2;
+            if (fabs(fabs((&c->nx)[ax]) - 1) > 1e-6 || fabs((&c->nx)[(ax + 1) % 3]) + fabs((&c->nx)[(ax + 2) % 3]) > 1e-6) ok = 0;
+            /* How far it is off the wall it faces away from. */
+            lift = ax == 0 ? w - fabs(c->x) : ax == 1 ? h - fabs(c->y) : LOGO_EYE + 2 - c->z;
+            if (lift < LOGO_SHADE_LIFT * .5 || lift > LOGO_SHADE_LIFT * 12.5) ok = 0;
+            if ((&c->nx)[ax] * (ax == 2 ? 1 : (&c->x)[ax]) > 0) ok = 0;      /* it faces into the room */
+            if (fabs(c->x) > w + 1e-4 || fabs(c->y) > h + 1e-4 || c->z < LOGO_EYE - 1e-4 || c->z > LOGO_EYE + 2 + 1e-4) ok = 0;
+            if (c->r != logo_color[0][0] || c->g != logo_color[0][1] || c->b != logo_color[0][2]) ok = 0;
+        }
+        check(ok, "every shadow lies just off a wall, inside the room, and is the wall's color");
+        /* The middle of each triangle of a crossing is in both lights' shadows. */
+        for (i = 0, ok = 1; i < logo.shade_count; ++i) {
+            g = &logo.shades[i];
+            for (a = 0; a <= LOGO_SOLIDS && !(g->dark >> a & 1u); ++a) {}
+            for (b = a + 1; b <= LOGO_SOLIDS && !(g->dark >> b & 1u); ++b) {}
+            if (b > LOGO_SOLIDS) continue;
+            for (k = g->first; k < g->first + g->triangles; ++k) {
+                c = logo.shade_corners + 3 * k;
+                mid = c[0];
+                mid.x = (c[0].x + c[1].x + c[2].x) / 3; mid.y = (c[0].y + c[1].y + c[2].y) / 3;
+                mid.z = (c[0].z + c[1].z + c[2].z) / 3;
+                ++crossed;
+                if (!one[a] || !one[b] || !shaded(&logo, one[a], &mid) || !shaded(&logo, one[b], &mid)) ok = 0;
+            }
+        }
+        check(ok, "where two lights' shadows cross, the crossing is in both");
+        if (j == 0) check(crossed > 0, "and some do cross");
+    }
+    /* The cube alone in the middle of the room: the far light throws its
+     * shadow on the back wall where a ray through its middle ends. */
+    rest(0, 0, 0, LOGO_EYE + 1.0);
+    xb_logo_shadows(&logo);
+    t = (LOGO_EYE + 2 - logo_bodies[0].p[2]) / logo.daylight_heading.z;
+    memset(&mid, 0, sizeof(mid));
+    mid.x = (float)(logo_bodies[0].p[0] + t * logo.daylight_heading.x);
+    mid.y = (float)(logo_bodies[0].p[1] + t * logo.daylight_heading.y);
+    mid.nz = -1;
+    check(logo.shades[0].dark == 1u && shaded(&logo, &logo.shades[0], &mid), "the far light's shadow is behind what throws it");
+    mid.x += .9f;
+    check(!shaded(&logo, &logo.shades[0], &mid), "and not far to one side of it");
+    /* A lamp throws no shadow of the solid it is inside. */
+    for (i = 1; i <= LOGO_SOLIDS; ++i) rest(i, 0, 0, LOGO_EYE - 50 - 5.0 * i);  /* the rest far out of the open side */
+    xb_logo_shadows(&logo);
+    for (i = 0, ok = 1; i < logo.shade_count; ++i) if (logo.shades[i].dark & 2u) ok = 0;
+    check(ok && logo.shade_count >= 1, "a lamp throws no shadow of its own solid");
+    xb_logo_shadows(NULL);
+}
+
 int main(void)
 {
     static xb_logo logo, other;
@@ -551,6 +653,7 @@ int main(void)
     check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_MOST * LOGO_PACE * 1.01, "a long pause is one second of motion");
 
     fixed();
+    shadows();
 
     if (failures) return 1;
     printf("logo tests passed\n");

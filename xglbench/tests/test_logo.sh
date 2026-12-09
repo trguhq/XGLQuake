@@ -162,9 +162,10 @@ grep -e '-noanimate' "$out" >/dev/null && grep -e '-fps' "$out" >/dev/null || fa
 grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
 grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
+grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
-for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans; do
+for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
 
@@ -250,6 +251,33 @@ for program in "$bench -demo" "$demo"; do
     XB_TEST_DEVICE=Sun:AFB XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -notrans >"$out" 2>&1 || fail "$program -notrans failed"
     test "$(count 'clear ')" = 0 || fail "$program -notrans left the solids transparent"
     grep 'solids 75% opaque' "$out" >/dev/null && fail "$program -notrans said the solids were transparent"
+done
+
+# Shadows on the walls only when asked for: then every picture has them,
+# still or moving, and the result says so.
+XB_TEST_LOGO=0 run -csv "$test_dir/shade.csv" || fail "the picture failed"
+test "$(count 'shade ')" = 0 || fail "shadows were drawn without -shadows"
+grep 'logo/animated.*shadows' "$test_dir/shade.csv" >/dev/null && fail "a result without shadows says it had them"
+XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
+test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
+test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
+grep 'logo/animated.*highlights, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
+# The shadows move with what throws them.
+test "$(grep '^shade ' "$log" | sort -u | wc -l | tr -d ' ')" -gt 1 || fail "the shadows did not change as things moved"
+XB_TEST_LOGO=0 run -noanimate -shadows -csv "$test_dir/shade.csv" || fail "-noanimate -shadows failed"
+test "$(count 'shade ')" = 2 || fail "the still picture had no shadows with -shadows"
+grep 'logo/still.*highlights, shadows' "$test_dir/shade.csv" >/dev/null || fail "the still result does not say it had shadows"
+XB_TEST_DEVICE=Sun:FFB XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed with transparent solids"
+grep 'logo/animated.*solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the result does not name both transparency and shadows"
+for program in "$bench -demo" "$demo"; do
+    rm -f "$log"
+    XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -shadows >"$out" 2>&1 || fail "$program -shadows failed"
+    test "$(count 'shade ')" = 40 || fail "$program -shadows drew no shadows"
+    grep 'wall shadows' "$out" >/dev/null || fail "$program -shadows did not say so"
+    rm -f "$log"
+    XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed"
+    test "$(count 'shade ')" = 0 || fail "$program drew shadows unasked"
+    grep 'wall shadows' "$out" >/dev/null && fail "$program said it drew shadows unasked"
 done
 
 echo "logo tests passed"

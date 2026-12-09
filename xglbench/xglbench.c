@@ -66,6 +66,8 @@ static void usage(FILE *f)
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
         "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
         "  -notrans           the default on a Creator3D or an Elite3D; or not, anywhere\n"
+        "  -shadows           Shadows on the walls from every light: the processor finds\n"
+        "                     their edges, XGL lights them\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
@@ -109,6 +111,8 @@ static void usage(FILE *f)
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -trans, -notrans   Its four solids seen through, 75%% opaque, or not\n"
         "                     (default: only on a Creator3D or an Elite3D)\n"
+        "  -shadows           Shadows on its walls from every light: the processor finds\n"
+        "                     their edges, XGL lights them. More work: its own result\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
         "                     it quiet and -fps shows pictures a second in XGL text.\n"
@@ -194,6 +198,8 @@ static int options(int argc, char **argv, xb_options *o)
             o->nosound = 1;
         } else if (!strcmp(argv[i], "-demo")) {
             o->demo = 1;
+        } else if (!strcmp(argv[i], "-shadows")) {
+            o->shadows = 1;
         } else if (!strcmp(argv[i], "-fps")) {
             o->fps = 1;
         } else if (!strcmp(argv[i], "-detail")) {
@@ -949,6 +955,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     xb_backend_dimensions(&width, &height);
     if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
     logo.clear = logo_clear(o);
+    if (o->shadows) xb_logo_shadows(&logo);
     /* A first picture, not timed: XGL's first use of its lights and
      * transforms is in it, and it says whether the picture can be drawn. */
     xb_backend_clear(1, 1);
@@ -981,6 +988,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
                 width = w; height = h;
                 if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
                 logo.clear = logo_clear(o);
+                if (o->shadows) xb_logo_shadows(&logo);
                 if (sound) xb_sound_room(width, height);
                 fresh = 1;
             }
@@ -993,7 +1001,12 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
         }
         if (animate || draw) {
             cpu = xb_cpu_now();
-            if (animate) xb_logo_move(&logo, begun - start);
+            if (animate) {
+                xb_logo_move(&logo, begun - start);
+                /* The shadows move with what throws them: found again for
+                 * every picture, and that is in the time it is given. */
+                if (o->shadows) xb_logo_shadows(&logo);
+            }
             if (sound) {
                 /* What met is struck, and heard from the side it met on. */
                 for (hit = xb_logo_hits(hits, 16); hit-- > 0;)
@@ -1075,8 +1088,8 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     r->render[0] = r->render_median = sum[2] / timed;
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
-    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s; %s",
-            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "",
+    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s; %s",
+            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", o->shadows ? ", shadows" : "",
             sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
@@ -1086,7 +1099,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
 static int demo(xb_options *o)
 {
     const xb_result *r = &xb_logo_result;
-    const char *clear;
+    const char *clear, *shade;
     int failed;
     if (!o->force_size) o->width = o->height = 512;
     if (!xb_backend_open(o, o->width, o->height)) {
@@ -1100,14 +1113,15 @@ static int demo(xb_options *o)
     logo_show(o, 0, !o->noanimate, &xb_logo_result);
     failed = !r->triangles || *xb_backend_error();
     clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
+    shade = strstr(r->reason, ", shadows") ? ", wall shadows" : "";
     if (r->passed && !o->noanimate)
-        printf("%lu lit triangles a picture at detail %d%s, %dx%d: %.1f pictures a second "
+        printf("%lu lit triangles a picture at detail %d%s%s, %dx%d: %.1f pictures a second "
                "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, r->width, r->height, 1 / r->median,
+               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height, 1 / r->median,
                r->render_median * 1000, r->present_median * 1000, r->frames);
     else if (r->passed)
-        printf("%lu lit triangles at detail %d%s, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, r->width, r->height,
+        printf("%lu lit triangles at detail %d%s%s, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
+               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height,
                r->render_median * 1000, r->present_median * 1000);
     xb_backend_close();
     return failed;

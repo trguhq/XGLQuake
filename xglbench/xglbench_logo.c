@@ -954,6 +954,295 @@ void xb_logo_move(xb_logo *logo, double seconds)
     }
 }
 
+/* Shadows. A wall is flat, so the shadow a thing throws on it from one
+ * light is a flat shape, and where it falls the wall has every light but
+ * that one. The processor finds the shape; XGL is given it as triangles
+ * just off the wall and lights them with that light switched off. Where the
+ * shadows of two lights cross, their crossing is given again with both off.
+ * The solids and the logo throw shadows; only the walls receive them. Each
+ * thing is taken for the rounded shape that it meets other things with: the
+ * logo's slots are not cut out of its shadow. */
+#define LOGO_SHADE_LIFT .0008       /* a shadow's height off its wall, and the next one's above it */
+#define LOGO_SHADE_ROUND 24         /* the most corners a single shadow has */
+#define LOGO_SHADE_MOST 48          /* and the crossing of two */
+typedef struct {
+    int wall, n;
+    double at[LOGO_SHADE_ROUND][2], low[2], high[2];
+    double edge[LOGO_SHADE_ROUND][3];       /* inside each edge: a*x + b*y <= c */
+} logo_shade;
+static logo_shade logo_shades[LOGO_SOLIDS + 1][5 * (LOGO_SOLIDS + 1)];
+static int logo_shade_made[LOGO_SOLIDS + 1];
+static xb_logo_corner logo_shade_corners[XB_LOGO_SHADE_TRIANGLES * 3];
+static int logo_shade_count, logo_fine;
+
+/* The point of body i furthest the way d points, its rounding included. */
+static void logo_edge(int i, const double *d, double *out)
+{
+    double len = sqrt(logo_dot(d, d));
+    int k;
+    logo_furthest(i, d, out);
+    if (len > 0)
+        for (k = 0; k < 3; ++k) out[k] += logo_shapes[i].round * d[k] / len;
+}
+
+/* Body i's edge as a light sees it, n points round: from a lamp at `from`,
+ * or in light that travels the way `from` points. */
+static int logo_outline(int i, const double *from, int far, double (*loop)[3], int n)
+{
+    double a[3], e1[3], e2[3], d[3], r[3], len, turn;
+    int j, k;
+    for (k = 0; k < 3; ++k) a[k] = far ? from[k] : logo_bodies[i].p[k] - from[k];
+    len = sqrt(logo_dot(a, a));
+    if (!(len > 1e-9)) return 0;
+    for (k = 0; k < 3; ++k) a[k] /= len;
+    j = fabs(a[0]) < fabs(a[1]) ? (fabs(a[0]) < fabs(a[2]) ? 0 : 2) : (fabs(a[1]) < fabs(a[2]) ? 1 : 2);
+    d[0] = d[1] = d[2] = 0; d[j] = 1;
+    logo_cross(a, d, e1);
+    len = sqrt(logo_dot(e1, e1));
+    for (k = 0; k < 3; ++k) e1[k] /= len;
+    logo_cross(a, e1, e2);
+    for (j = 0; j < n; ++j) {
+        turn = 2 * LOGO_PI * j / n;
+        for (k = 0; k < 3; ++k) d[k] = cos(turn) * e1[k] + sin(turn) * e2[k];
+        logo_edge(i, d, loop[j]);
+        if (!far) {
+            /* A lamp near by sees a little round the side: the edge is
+             * where the body turns from the line to the lamp. */
+            for (k = 0; k < 3; ++k) r[k] = loop[j][k] - from[k];
+            len = logo_dot(d, r) / logo_dot(r, r);
+            for (k = 0; k < 3; ++k) d[k] -= len * r[k];
+            logo_edge(i, d, loop[j]);
+        }
+    }
+    return n;
+}
+
+/* A wall: which of x, y and z is across it, where it is, which way is into
+ * the room, and how far it reaches along the other two. */
+static void logo_side(int side, int *ax, double *c, double *s, double *low, double *high)
+{
+    double edge[3][2];
+    edge[0][0] = -logo_room[0]; edge[0][1] = logo_room[0];
+    edge[1][0] = -logo_room[1]; edge[1][1] = logo_room[1];
+    edge[2][0] = LOGO_EYE; edge[2][1] = LOGO_EYE + 2;
+    *ax = side / 2;
+    *s = side == 4 || (side & 1) ? -1 : 1;
+    *c = side == 4 ? edge[2][1] : edge[*ax][side & 1];
+    low[0] = edge[(*ax + 1) % 3][0]; high[0] = edge[(*ax + 1) % 3][1];
+    low[1] = edge[(*ax + 2) % 3][0]; high[1] = edge[(*ax + 2) % 3][1];
+}
+
+/* What is left of a flat shape where a*x + b*y <= c: its corners, none if
+ * fewer than three are left. */
+static int logo_cut(double (*p)[2], int n, int most, double a, double b, double c)
+{
+    double q[LOGO_SHADE_MOST][2], d[LOGO_SHADE_MOST], t;
+    int i, j, m;
+    for (i = m = 0; i < n; ++i) {
+        d[i] = a * p[i][0] + b * p[i][1] - c;
+        if (d[i] <= 0) ++m;
+    }
+    /* Most often all of it is left, or none. */
+    if (m == n) return n;
+    if (!m) return 0;
+    for (i = m = 0; i < n; ++i) {
+        j = i + 1 < n ? i + 1 : 0;
+        if (d[i] <= 0 && m < most) { q[m][0] = p[i][0]; q[m++][1] = p[i][1]; }
+        if ((d[i] <= 0) != (d[j] <= 0) && m < most) {
+            t = d[i] / (d[i] - d[j]);
+            q[m][0] = p[i][0] + t * (p[j][0] - p[i][0]);
+            q[m++][1] = p[i][1] + t * (p[j][1] - p[i][1]);
+        }
+    }
+    if (m < 3) return 0;
+    memcpy(p, q, (size_t)m * sizeof(*q));
+    return m;
+}
+
+/* The corners of the smallest shape with no dents that holds all of p, in
+ * order round it. */
+static int logo_hull(double (*p)[2], int n)
+{
+    double q[LOGO_SHADE_ROUND + 1][2], t[2];
+    int i, j, m, low, pass;
+    for (i = 1; i < n; ++i) {                /* left to right, and up */
+        t[0] = p[i][0]; t[1] = p[i][1];
+        for (j = i; j > 0 && (p[j - 1][0] > t[0] || (p[j - 1][0] == t[0] && p[j - 1][1] > t[1])); --j) {
+            p[j][0] = p[j - 1][0]; p[j][1] = p[j - 1][1];
+        }
+        p[j][0] = t[0]; p[j][1] = t[1];
+    }
+    /* Along the bottom, then back along the top, dropping every corner
+     * that would turn the wrong way. */
+    for (pass = m = 0, low = 2; pass < 2; ++pass, low = m + 1)
+        for (i = pass ? n - 2 : 0; pass ? i >= 0 : i < n; i += pass ? -1 : 1) {
+            while (m >= low && (q[m - 1][0] - q[m - 2][0]) * (p[i][1] - q[m - 2][1]) -
+                               (q[m - 1][1] - q[m - 2][1]) * (p[i][0] - q[m - 2][0]) <= 1e-12) --m;
+            q[m][0] = p[i][0]; q[m++][1] = p[i][1];
+        }
+    if (--m < 3) return 0;                   /* the last is the first again */
+    memcpy(p, q, (size_t)m * sizeof(*q));
+    return m;
+}
+
+/* Where a light throws an outline on a wall, cut to the wall. */
+static int logo_cast(int side, const double *from, int far, double (*loop)[3], int n, double (*at)[2])
+{
+    double c, s, low[2], high[2], lit, d0, d1, t, q[3];
+    int ax, u, v, i, j, k, m, cut;
+    logo_side(side, &ax, &c, &s, low, high);
+    u = (ax + 1) % 3; v = (ax + 2) % 3;
+    if (far) {
+        lit = -s * from[ax];                 /* how squarely it shines on the wall */
+        if (lit < .05) return 0;
+        for (i = 0; i < n; ++i) {
+            t = s * (loop[i][ax] - c) / lit;
+            at[i][0] = loop[i][u] + t * from[u]; at[i][1] = loop[i][v] + t * from[v];
+        }
+        m = n;
+    } else {
+        lit = s * (from[ax] - c);            /* how far the lamp is from the wall */
+        if (lit < .01) return 0;
+        /* Only what is nearer the wall than the lamp shades it: as a thing
+         * comes level with the lamp its shadow runs off along the wall. */
+        for (i = m = 0; i < n; ++i) {
+            j = (i + 1) % n;
+            d0 = s * (loop[i][ax] - c) - .97 * lit; d1 = s * (loop[j][ax] - c) - .97 * lit;
+            for (cut = 0; cut < 2; ++cut) {
+                if (cut ? (d0 <= 0) == (d1 <= 0) : d0 > 0) continue;
+                t = cut ? d0 / (d0 - d1) : 0;
+                for (k = 0; k < 3; ++k) q[k] = loop[i][k] + t * (loop[j][k] - loop[i][k]);
+                t = lit / (lit - s * (q[ax] - c));
+                if (m < LOGO_SHADE_ROUND - 4) {
+                    at[m][0] = from[u] + t * (q[u] - from[u]); at[m++][1] = from[v] + t * (q[v] - from[v]);
+                }
+            }
+        }
+        /* Seen from near by, the points found are not all on the edge. */
+        if (m < 3 || !(m = logo_hull(at, m))) return 0;
+    }
+    for (k = 0; k < 2 && m; ++k) {
+        m = logo_cut(at, m, LOGO_SHADE_ROUND, k ? 0 : 1, k ? 1 : 0, high[k]);
+        if (m) m = logo_cut(at, m, LOGO_SHADE_ROUND, k ? 0 : -1, k ? -1 : 0, -low[k]);
+    }
+    return m;
+}
+
+/* A shadow's triangles: from its middle to each edge, `level` lifts off
+ * its wall, the wall's color and facing the way the wall does. */
+static void logo_shade_fan(int side, double (*p)[2], int n, int level)
+{
+    double c, s, low[2], high[2], mid[2], q[3][2];
+    xb_logo_corner *o;
+    int ax, i, k;
+    logo_side(side, &ax, &c, &s, low, high);
+    mid[0] = mid[1] = 0;
+    for (i = 0; i < n; ++i) { mid[0] += p[i][0] / n; mid[1] += p[i][1] / n; }
+    for (i = 0; i < n; ++i) {
+        q[0][0] = mid[0]; q[0][1] = mid[1];
+        q[1][0] = p[i][0]; q[1][1] = p[i][1];
+        q[2][0] = p[(i + 1) % n][0]; q[2][1] = p[(i + 1) % n][1];
+        low[0] = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]);
+        if (fabs(low[0]) < 1e-9) continue;
+        if (logo_shade_count + 3 > XB_LOGO_SHADE_TRIANGLES * 3) return;
+        /* Round the way that XGL's own normal for it is the wall's. */
+        if (low[0] * s < 0) { q[1][0] = q[2][0]; q[1][1] = q[2][1]; q[2][0] = p[i][0]; q[2][1] = p[i][1]; }
+        for (k = 0; k < 3; ++k) {
+            float at[3], facing[3];
+            o = &logo_shade_corners[logo_shade_count++];
+            at[ax] = (float)(c + s * level * LOGO_SHADE_LIFT);
+            at[(ax + 1) % 3] = (float)q[k][0]; at[(ax + 2) % 3] = (float)q[k][1];
+            facing[0] = facing[1] = facing[2] = 0; facing[ax] = (float)s;
+            o->x = at[0]; o->y = at[1]; o->z = at[2];
+            o->nx = facing[0]; o->ny = facing[1]; o->nz = facing[2];
+            o->r = logo_color[0][0]; o->g = logo_color[0][1]; o->b = logo_color[0][2];
+        }
+    }
+}
+
+void xb_logo_shadows(xb_logo *logo)
+{
+    double loop[16][3], from[3], cross[LOGO_SHADE_MOST][2], len, turn;
+    logo_shade *made, *other;
+    int light, body, side, a, b, i, j, k, n, m, first, level;
+    if (!logo) return;
+    logo->shade_count = logo_shade_count = 0;
+    logo->shade_corners = logo_shade_corners;
+    if (logo_clock < 0) return;
+    for (light = 0; light <= LOGO_SOLIDS; ++light) {
+        logo_shade_made[light] = 0;
+        first = logo_shade_count;
+        from[0] = logo->daylight_heading.x; from[1] = logo->daylight_heading.y;
+        from[2] = logo->daylight_heading.z;
+        len = sqrt(logo_dot(from, from));
+        for (k = 0; k < 3; ++k) from[k] = light ? logo_bodies[light - 1].p[k] : from[k] / len;
+        for (body = 0; body <= LOGO_SOLIDS; ++body) {
+            if (body == light - 1) continue;         /* a lamp is inside its own solid */
+            n = logo_outline(body, from, !light, loop, 6 + 2 * logo_fine);
+            for (side = 0; n && side < 5; ++side) {
+                made = &logo_shades[light][logo_shade_made[light]];
+                made->n = logo_cast(side, from, !light, loop, n, made->at);
+                if (!made->n) continue;
+                made->wall = side;
+                for (k = 0; k < 2; ++k) {
+                    made->low[k] = made->high[k] = made->at[0][k];
+                    for (i = 1; i < made->n; ++i) {
+                        if (made->at[i][k] < made->low[k]) made->low[k] = made->at[i][k];
+                        if (made->at[i][k] > made->high[k]) made->high[k] = made->at[i][k];
+                    }
+                }
+                /* Inside it is to one hand of each of its edges: which
+                 * hand, by the way its corners go round. */
+                turn = 0;
+                for (i = 0; i < made->n; ++i) {
+                    k = i + 1 < made->n ? i + 1 : 0;
+                    turn += made->at[i][0] * made->at[k][1] - made->at[k][0] * made->at[i][1];
+                }
+                turn = turn < 0 ? -1 : 1;
+                for (i = 0; i < made->n; ++i) {
+                    k = i + 1 < made->n ? i + 1 : 0;
+                    made->edge[i][0] = turn * (made->at[k][1] - made->at[i][1]);
+                    made->edge[i][1] = -turn * (made->at[k][0] - made->at[i][0]);
+                    made->edge[i][2] = made->edge[i][0] * made->at[i][0] + made->edge[i][1] * made->at[i][1];
+                }
+                ++logo_shade_made[light];
+                /* One light's shadows lie level with another's: where two
+                 * cross, the crossing lies above them both. */
+                logo_shade_fan(side, made->at, made->n, 1);
+            }
+        }
+        if (logo_shade_count > first) {
+            logo->shades[logo->shade_count].first = first / 3;
+            logo->shades[logo->shade_count].triangles = (logo_shade_count - first) / 3;
+            logo->shades[logo->shade_count++].dark = 1u << light;
+        }
+    }
+    /* Where one light's shadow crosses another's, neither light reaches. */
+    level = 2;
+    for (a = 0; a <= LOGO_SOLIDS; ++a)
+        for (b = a + 1; b <= LOGO_SOLIDS; ++b, ++level) {
+            first = logo_shade_count;
+            for (i = 0; i < logo_shade_made[a]; ++i)
+                for (j = 0; j < logo_shade_made[b]; ++j) {
+                    made = &logo_shades[a][i]; other = &logo_shades[b][j];
+                    if (made->wall != other->wall || made->low[0] >= other->high[0] ||
+                        other->low[0] >= made->high[0] || made->low[1] >= other->high[1] ||
+                        other->low[1] >= made->high[1]) continue;
+                    m = made->n;
+                    memcpy(cross, made->at, (size_t)m * sizeof(*cross));
+                    for (k = 0; k < other->n && m; ++k)
+                        m = logo_cut(cross, m, LOGO_SHADE_MOST, other->edge[k][0], other->edge[k][1],
+                                     other->edge[k][2]);
+                    if (m) logo_shade_fan(made->wall, cross, m, level);
+                }
+            if (logo_shade_count > first) {
+                logo->shades[logo->shade_count].first = first / 3;
+                logo->shades[logo->shade_count].triangles = (logo_shade_count - first) / 3;
+                logo->shades[logo->shade_count++].dark = (1u << a) | (1u << b);
+            }
+        }
+}
+
 int xb_logo_build(xb_logo *logo, int width, int height, int detail)
 {
     double near, far;
@@ -961,6 +1250,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     if (!logo || width < 1 || height < 1) return 0;
     if (detail < 1) detail = 1;
     if (detail > 3) detail = 3;
+    logo_fine = detail;
     logo_room[0] = width > height ? (float)width / height : 1;
     logo_room[1] = height > width ? (float)height / width : 1;
     memset(logo, 0, sizeof(*logo));

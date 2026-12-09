@@ -2507,7 +2507,9 @@ int xb_backend_ui(enum xb_ui kind, unsigned long sequence)
 #define XB_LOGO_BATCH 256
 size_t xb_backend_logo(const xb_logo *logo, int fresh)
 {
-    static Xgl_pt_list lists[XB_LOGO_TRIANGLES];
+    static Xgl_pt_list lists[XB_LOGO_TRIANGLES], shade_lists[XB_LOGO_SHADE_TRIANGLES];
+    static const xb_logo_corner *shade_base;
+    const xb_logo_shade *shade;
     Xgl_boolean switches[XB_LOGO_PARTS + 2];
     Xgl_matrix_f3d matrix;
     Xgl_color color;
@@ -2642,6 +2644,38 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                 NULL, NULL, (Xgl_usgn32)count, lists + start);
             ++calls;
         }
+        /* Shadows on the walls go straight after the room, placed and
+         * polished as it is. Each group is the wall again where some of
+         * the lights do not reach: XGL lights it with those switched off. */
+        if (order[j] != 0 || logo->shade_count < 1 || !logo->shade_corners) continue;
+        if (logo->shade_corners != shade_base) {
+            for (i = 0; i < XB_LOGO_SHADE_TRIANGLES; ++i) {
+                shade_lists[i].pt_type = XGL_PT_COLOR_NORMAL_F3D;
+                shade_lists[i].num_pts = 3;
+                shade_lists[i].num_data_values = 0;
+                shade_lists[i].pts.color_normal_f3d = (Xgl_pt_color_normal_f3d *)(logo->shade_corners + i * 3);
+            }
+            shade_base = logo->shade_corners;
+        }
+        for (i = 0; i < logo->shade_count && i < XB_LOGO_SHADES && !b.errors; ++i) {
+            shade = &logo->shades[i];
+            if (shade->first < 0 || shade->triangles < 1 ||
+                shade->first + shade->triangles > XB_LOGO_SHADE_TRIANGLES) continue;
+            /* XGL's lights are the ambient one, the far one, then the lamps. */
+            for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp)
+                switches[lamp] = lamp < 1 || !(shade->dark >> (lamp - 1) & 1u) ? TRUE : FALSE;
+            xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
+            for (start = shade->first; start < shade->first + shade->triangles && !b.errors; start += count) {
+                count = shade->first + shade->triangles - start;
+                if (count > XB_LOGO_BATCH) count = XB_LOGO_BATCH;
+                xgl_multi_simple_polygon(b.ctx,
+                    XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
+                    NULL, NULL, (Xgl_usgn32)count, shade_lists + start);
+                ++calls;
+            }
+        }
+        for (lamp = 0; lamp < XB_LOGO_PARTS + 2; ++lamp) switches[lamp] = TRUE;
+        xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
     }
     if (blended && !b.errors) {
         set_transparency(0, 1.0, 1);
