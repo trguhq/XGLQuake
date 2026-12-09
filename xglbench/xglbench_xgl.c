@@ -2513,10 +2513,10 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     Xgl_color color;
     Xgl_pt_f3d heading;
     Xgl_pt_d3d position;
-    const xb_logo_part *part;
+    const xb_logo_part *part, *placed;
     size_t calls;
     float shine, power;
-    int i, lamp, start, count;
+    int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended;
     if (b.errors || b.fatal || xb_cancel_requested()) return 0;
     if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
         fail("the opening picture has no triangles, or too many");
@@ -2594,15 +2594,40 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         } else xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position, 0);
         ++lamp;
     }
+    /* Solids that are seen through are drawn after all that is not, and the
+     * furthest of them first, so that each is blended over what is behind
+     * it. Only their faces toward the eye are drawn: XGL leaves out the
+     * rest, and blends without writing depth. */
+    clear = logo->clear > 0 && logo->clear < 1 && b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED;
+    for (i = solid = 0; i < XB_LOGO_PARTS; ++i) {
+        part = &logo->parts[i];
+        if (!clear || !(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) order[solid++] = i;
+    }
+    for (count = solid, i = 0; i < XB_LOGO_PARTS; ++i) {
+        part = &logo->parts[i];
+        if (!clear || !(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
+        for (j = count; j > solid && logo->parts[order[j - 1]].place[3][2] < part->place[3][2]; --j)
+            order[j] = order[j - 1];
+        order[j] = i;
+        ++count;
+    }
     calls = 0;
     shine = power = -1;
-    for (i = 0; i < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++i) {
-        part = &logo->parts[i];
+    placed = NULL;
+    blended = 0;
+    for (j = 0; j < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++j) {
+        part = &logo->parts[order[j]];
+        if (j == solid) {
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_BACK, 0);
+            if (!set_transparency(1, 1.0 - logo->clear, 0)) break;
+            blended = 1;
+        }
         /* A part that lies as the one before it needs no new transform. */
-        if (!i || memcmp(part->place, logo->parts[i - 1].place, sizeof(part->place))) {
+        if (!placed || memcmp(part->place, placed->place, sizeof(part->place))) {
             memcpy(matrix, part->place, sizeof(matrix));
             xgl_transform_write(b.model, matrix);
         }
+        placed = part;
         if (part->shine != shine || part->power != power) {
             shine = part->shine; power = part->power;
             xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
@@ -2617,7 +2642,16 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
             ++calls;
         }
     }
+    if (blended && !b.errors) {
+        set_transparency(0, 1.0, 1);
+        xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_OFF, 0);
+    }
     return b.errors || xb_cancel_requested() ? 0 : calls;
+}
+
+int xb_backend_blends(void)
+{
+    return b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED;
 }
 
 /* One line of XGL stroke text in the top left corner of the drawing buffer,

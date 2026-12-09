@@ -646,8 +646,12 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     test_log(fresh ? "logo-fresh" : "logo", logo->triangles, test_width * 10000 + test_height);
     /* Where the first solid and the logo are, in thousandths. */
     test_log("logo-at", (int)(logo->parts[2].place[3][0] * 1000), (int)(logo->parts[1].place[3][1] * 1000));
+    if (logo->clear > 0) test_log("clear", (int)(logo->clear * 100 + .5), 0);
     return (size_t)XB_LOGO_PARTS;
 }
+
+/* XB_TEST_NO_BLEND is a device that cannot blend. */
+int xb_backend_blends(void) { return !getenv("XB_TEST_NO_BLEND"); }
 int xb_backend_text(const char *text)
 {
     const char *path;
@@ -694,7 +698,13 @@ int xb_backend_events(void)
 void xb_backend_label(const char *name) { (void)name; }
 int xb_backend_has_double_buffer(void) { return 1; }
 int xb_backend_has_hardware(void) { return 0; }
-const char *xb_backend_device(void) { return "Test:double"; }
+/* XB_TEST_DEVICE names another device, for what goes by the device's name. */
+const char *xb_backend_device(void)
+{
+    const char *name;
+    name = getenv("XB_TEST_DEVICE");
+    return name && *name ? name : "Test:double";
+}
 const char *xb_backend_error(void) { return test_error; }
 enum xb_failure xb_backend_failure(void)
 {

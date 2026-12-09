@@ -56,6 +56,20 @@ static void made(int width, int height, int detail, int *triangles)
         sum += logo.parts[i].triangles;
     }
     check(sum == logo.triangles, "its parts are all of it");
+    check(logo.clear == 0, "nothing shows through a solid unless the caller says");
+    /* XGL's own normal for a triangle, the cross product of its first edge
+     * and its last, points as its corners' normals do: XGL tells a face
+     * toward the eye from one turned away by it, when solids are seen
+     * through and only their near faces are drawn. */
+    for (i = k = 0; i < logo.triangles; ++i) {
+        c = logo.corners + 3 * i;
+        x = (c[1].y - c[0].y) * (c[2].z - c[0].z) - (c[1].z - c[0].z) * (c[2].y - c[0].y);
+        y = (c[1].z - c[0].z) * (c[2].x - c[0].x) - (c[1].x - c[0].x) * (c[2].z - c[0].z);
+        n = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[1].y - c[0].y) * (c[2].x - c[0].x);
+        if (!(x * (c[0].nx + c[1].nx + c[2].nx) + y * (c[0].ny + c[1].ny + c[2].ny) +
+              n * (c[0].nz + c[1].nz + c[2].nz) > 0)) ++k;
+    }
+    check(k == 0, "every triangle goes round the way its normals point");
     unit = colored = inside = 1;
     w = width > height ? (double)width / height : 1;
     h = height > width ? (double)height / width : 1;

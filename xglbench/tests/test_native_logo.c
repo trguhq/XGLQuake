@@ -20,9 +20,15 @@ static double fade[XB_LOGO_PARTS][2];
 static float model[4][4], view[4][4];
 static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
-static unsigned int part_now, part_triangles[XB_LOGO_PARTS];
+static unsigned int part_triangles[XB_LOGO_PARTS];
 static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS];
 static float part_place[XB_LOGO_PARTS][4][4];
+/* How XGL was told to blend, and what it was told when each part was drawn. */
+static int transp_method = XGL_TRANSP_NONE, blend_eq = XGL_BLEND_NONE, freeze, draw_mode = XGL_BLEND_DRAW_ALL;
+static double front_transp, back_transp;
+static int part_drawn[XB_LOGO_PARTS], drawn, part_method[XB_LOGO_PARTS], part_cull[XB_LOGO_PARTS];
+static int part_eq[XB_LOGO_PARTS], part_freeze[XB_LOGO_PARTS];
+static double part_transp[XB_LOGO_PARTS];
 
 int xb_cancel_requested(void) { return 0; }
 
@@ -47,6 +53,13 @@ void xgl_object_set(Xgl_object object, ...)
         } else switch (attribute) {
         case XGL_3D_CTX_HLHSR_MODE: depth_mode = va_arg(args, int); ++state_sets; break;
         case XGL_3D_CTX_SURF_FACE_CULL: cull = va_arg(args, int); break;
+        case XGL_3D_CTX_SURF_TRANSP_METHOD: transp_method = va_arg(args, int); break;
+        case XGL_3D_CTX_SURF_TRANSP_BLEND_EQ: blend_eq = va_arg(args, int); break;
+        case XGL_3D_CTX_SURF_FRONT_TRANSP: front_transp = va_arg(args, double); break;
+        case XGL_3D_CTX_SURF_BACK_TRANSP: back_transp = va_arg(args, double); break;
+        case XGL_3D_CTX_BLEND_FREEZE_Z_BUFFER: freeze = va_arg(args, int); break;
+        case XGL_3D_CTX_BLEND_DRAW_MODE: draw_mode = va_arg(args, int); break;
+        case XGL_3D_CTX_Z_BUFFER_WRITE_MASK: assert(va_arg(args, Xgl_usgn32) == 0xffffffffUL); break;
         case XGL_CTX_SURF_FRONT_COLOR_SELECTOR: selector = va_arg(args, int); break;
         case XGL_3D_CTX_SURF_FRONT_ILLUMINATION: illumination = va_arg(args, int); break;
         case XGL_3D_CTX_SURF_NORMAL_FLIP:
@@ -90,26 +103,33 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
 {
     const xb_logo_corner *first;
     Xgl_usgn32 i;
+    int part, at;
     assert(context == b.ctx && !facets && !bounds && count >= 1);
     assert(flags == (XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX));
     /* XGL is asked to light: lit state, lights and a view are in place. */
     assert(depth_mode == XGL_HLHSR_Z_BUFFER && illumination == XGL_ILLUM_PER_VERTEX);
     assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP && view_writes && model_writes);
+    /* A call is of one part: the one its first triangle is in. */
+    at = (int)((const xb_logo_corner *)lists[0].pts.color_normal_f3d - shown->corners) / 3;
+    for (part = 0; part < XB_LOGO_PARTS; ++part)
+        if (at >= shown->parts[part].first && at < shown->parts[part].first + shown->parts[part].triangles) break;
+    assert(part < XB_LOGO_PARTS);
     for (i = 0; i < count; ++i) {
         assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
         first = (const xb_logo_corner *)lists[i].pts.color_normal_f3d;
-        /* Each triangle once, in order, from the picture's own corners. */
-        assert(first == shown->corners + (triangles + i) * 3);
+        /* Each of the part's triangles once, in order, from the picture's own corners. */
+        assert(first == shown->corners + (shown->parts[part].first + part_triangles[part] + i) * 3);
     }
-    while (part_now < XB_LOGO_PARTS &&
-           triangles >= (unsigned int)(shown->parts[part_now].first + shown->parts[part_now].triangles))
-        ++part_now;
-    assert(part_now < XB_LOGO_PARTS);
-    /* A call is of one part, placed and polished as that part is. */
-    assert(triangles + count <= (unsigned int)(shown->parts[part_now].first + shown->parts[part_now].triangles));
-    part_triangles[part_now] += count;
-    part_shine[part_now] = specular; part_power[part_now] = power;
-    memcpy(part_place[part_now], model, sizeof(model));
+    assert(part_triangles[part] + count <= (unsigned int)shown->parts[part].triangles);
+    /* Placed, polished and blended as that part is; and when it was drawn. */
+    if (!part_triangles[part]) part_drawn[part] = drawn++;
+    else assert(part_drawn[part] == drawn - 1);
+    part_triangles[part] += count;
+    part_shine[part] = specular; part_power[part] = power;
+    memcpy(part_place[part], model, sizeof(model));
+    part_method[part] = transp_method; part_cull[part] = cull; part_eq[part] = blend_eq;
+    part_freeze[part] = freeze; part_transp[part] = front_transp;
+    assert(front_transp == back_transp && draw_mode == XGL_BLEND_DRAW_ALL);
     triangles += count;
     if (count > largest) largest = count;
     ++calls;
@@ -120,7 +140,8 @@ static void draw(const xb_logo *logo, int fresh)
     size_t said;
     int i;
     shown = logo;
-    calls = triangles = largest = part_now = 0;
+    calls = triangles = largest = 0;
+    drawn = 0;
     memset(part_triangles, 0, sizeof(part_triangles));
     said = xb_backend_logo(logo, fresh);
     assert(said && said == calls && triangles == (unsigned int)logo->triangles);
@@ -130,6 +151,17 @@ static void draw(const xb_logo *logo, int fresh)
         assert(part_shine[i] == (double)logo->parts[i].shine && part_power[i] == (double)logo->parts[i].power);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
+    /* Whatever was blended, XGL is left as it was: nothing blended or culled. */
+    assert(transp_method == XGL_TRANSP_NONE && blend_eq == XGL_BLEND_NONE && cull == XGL_CULL_OFF);
+    assert(front_transp == 0 && back_transp == 0);
+}
+
+/* Every part drawn solid, in its own order. */
+static void solid(void)
+{
+    int i;
+    for (i = 0; i < XB_LOGO_PARTS; ++i)
+        assert(part_drawn[i] == i && part_method[i] == XGL_TRANSP_NONE && part_cull[i] == XGL_CULL_OFF);
 }
 
 int main(void)
@@ -142,11 +174,14 @@ int main(void)
     b.model = (Xgl_trans)&model_token;
     b.view = (Xgl_trans)&view_token;
     b.inquiry.lighting = XGL_INQ_HARDWARE;
+    b.inquiry.transparency = XGL_INQ_HARDWARE;
     assert(sizeof(Xgl_pt_color_normal_f3d) == sizeof(xb_logo_corner));
     logo_seed = 7;
     assert(xb_logo_build(&logo, 640, 480, 2));
 
     draw(&logo, 1);
+    solid();
+    assert(xb_backend_blends());
     assert(view_writes == 1 && !memcmp(view, logo.view, sizeof(view)));
     /* The room, the logo and four solids: each has its own place. */
     assert(model_writes == XB_LOGO_PARTS);
@@ -179,6 +214,36 @@ int main(void)
         for (k = 0; k < 1; ++k)
             assert(light_position[i].x == (double)logo.parts[i].place[3][0]);
     assert(light_position[2].x != (double)logo_start[0][0]);
+
+    /* Solids half transparent: the room and the logo first and solid, then
+     * the four solids, the furthest first, each blended over what is behind
+     * it at half, without writing depth, and only its faces toward the eye. */
+    logo.clear = .5f;
+    for (k = 0; k < 3; ++k) {
+        xb_logo_move(&logo, 1.5 + 20 * k);
+        before = model_writes;
+        draw(&logo, 0);
+        assert(model_writes == before + XB_LOGO_PARTS);
+        assert(part_drawn[0] == 0 && part_drawn[1] == 1);
+        for (i = 0; i < 2; ++i) assert(part_method[i] == XGL_TRANSP_NONE && part_cull[i] == XGL_CULL_OFF);
+        for (i = 2; i < XB_LOGO_PARTS; ++i) {
+            assert(part_drawn[i] >= 2 && part_method[i] == XGL_TRANSP_BLENDED && part_eq[i] == XGL_BLEND_ARBITRARY_BG);
+            assert(part_transp[i] == .5 && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
+            for (before = 2; before < XB_LOGO_PARTS; ++before)
+                if (part_drawn[before] < part_drawn[i])
+                    assert(logo.parts[before].place[3][2] >= logo.parts[i].place[3][2]);
+        }
+    }
+    /* A device that cannot blend shows them solid, as does a picture that
+     * asks for nothing to show through. */
+    b.inquiry.transparency = XGL_INQ_NOT_SUPPORTED;
+    assert(!xb_backend_blends());
+    draw(&logo, 0);
+    solid();
+    b.inquiry.transparency = XGL_INQ_SOFTWARE;
+    logo.clear = 0;
+    draw(&logo, 0);
+    solid();
 
     /* A device that cannot light shows no picture and says why. */
     b.inquiry.lighting = XGL_INQ_NOT_SUPPORTED;

@@ -134,10 +134,14 @@ static int logo_apart(const xb_logo_corner *a, const xb_logo_corner *b)
 
 /* The corners added since the last sheet, (rows+1) x (columns+1) of them row
  * by row, become two triangles a square. A triangle with no area, as at the
- * point of the cone, is left out. */
+ * point of the cone, is left out. Each triangle's corners go round the way
+ * that makes XGL's own normal for it, the cross product of its first edge
+ * and its last, point where its corners' normals do: out of a solid. XGL
+ * tells a face turned toward the eye from one turned away by that. */
 static void logo_sheet(int rows, int columns)
 {
-    const xb_logo_corner *q[4];
+    const xb_logo_corner *q[4], *a, *b, *c;
+    xb_logo_corner swap;
     int i, j, k, t;
     static const int order[6] = {0, 1, 2, 2, 1, 3};
     if (logo_sheet_count != (rows + 1) * (columns + 1)) logo_full = 1;
@@ -151,6 +155,14 @@ static void logo_sheet(int rows, int columns)
                     !logo_apart(q[order[t + 2]], q[order[t]])) continue;
                 if (logo_count + 3 > XB_LOGO_TRIANGLES * 3) { logo_full = 1; break; }
                 for (k = 0; k < 3; ++k) logo_corners[logo_count++] = *q[order[t + k]];
+                a = &logo_corners[logo_count - 3]; b = a + 1; c = a + 2;
+                if (((b->y - a->y) * (c->z - a->z) - (b->z - a->z) * (c->y - a->y)) * (a->nx + b->nx + c->nx) +
+                    ((b->z - a->z) * (c->x - a->x) - (b->x - a->x) * (c->z - a->z)) * (a->ny + b->ny + c->ny) +
+                    ((b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x)) * (a->nz + b->nz + c->nz) < 0) {
+                    swap = logo_corners[logo_count - 2];
+                    logo_corners[logo_count - 2] = logo_corners[logo_count - 1];
+                    logo_corners[logo_count - 1] = swap;
+                }
             }
         }
     logo_sheet_count = 0;
@@ -715,7 +727,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->daylight.r = .54f; logo->daylight.g = .52f; logo->daylight.b = .48f;
     logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;
     logo->daylight_heading.z = .832f;
-    logo->fade[0] = .45f; logo->fade[1] = 2.2f;
+    logo->fade[0] = .38f; logo->fade[1] = 1.86f;
     /* Everything goes on from where it is: a wall that has moved inside a
      * solid brings it in at its next step. */
     xb_logo_move(logo, logo_clock < 0 ? 0 : logo_clock);

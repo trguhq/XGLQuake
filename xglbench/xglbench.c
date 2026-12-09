@@ -64,6 +64,8 @@ static void usage(FILE *f)
         "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
         "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
+        "  -trans             The four solids half transparent, blended by XGL: the\n"
+        "  -notrans           default on a Creator3D or an Elite3D; or not, anywhere\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
@@ -103,6 +105,8 @@ static void usage(FILE *f)
         "  -sound             With -animate, its sound too, which the processor makes:\n"
         "                     the time is then not the picture's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
+        "  -trans, -notrans   Its four solids half transparent, or not (default: only\n"
+        "                     on a Creator3D or an Elite3D)\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
         "                     it quiet and -fps shows pictures a second in XGL text.\n"
@@ -178,6 +182,10 @@ static int options(int argc, char **argv, xb_options *o)
             o->animate = 1;
         } else if (!strcmp(argv[i], "-noanimate")) {
             o->noanimate = 1;
+        } else if (!strcmp(argv[i], "-trans")) {
+            o->trans = 1; o->notrans = 0;
+        } else if (!strcmp(argv[i], "-notrans")) {
+            o->notrans = 1; o->trans = 0;
         } else if (!strcmp(argv[i], "-sound")) {
             o->sound = 1;
         } else if (!strcmp(argv[i], "-nosound")) {
@@ -894,6 +902,24 @@ static int logo_detail(const xb_options *o)
     return 2;
 }
 
+/* How much shows through the picture's solids: half, where it is asked for
+ * or the device is a Creator3D or an Elite3D, which blend in hardware; and
+ * nothing where it is refused or XGL says the device cannot blend. */
+static float logo_clear(const xb_options *o)
+{
+    static int said;
+    const char *device;
+    device = xb_backend_device();
+    if (o->notrans) return 0;
+    if (!o->trans && strncmp(device, "Sun:FFB", 7) && strncmp(device, "Sun:AFB", 7)) return 0;
+    if (xb_backend_blends()) return .5f;
+    if (o->trans && !said) {
+        fprintf(stderr, "-trans: XGL reports no transparency on %s; the solids are not seen through.\n", device);
+        said = 1;
+    }
+    return 0;
+}
+
 /* The opening picture and cgsixdemo are this one loop. With a limit the
  * picture is shown for that many seconds and its drawing is timed into r;
  * with none it is shown until Escape or the window closes. A picture in
@@ -917,6 +943,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     memset(r, 0, sizeof(*r));
     xb_backend_dimensions(&width, &height);
     if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
+    logo.clear = logo_clear(o);
     /* A first picture, not timed: XGL's first use of its lights and
      * transforms is in it, and it says whether the picture can be drawn. */
     xb_backend_clear(1, 1);
@@ -948,6 +975,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
             if (w != width || h != height) {
                 width = w; height = h;
                 if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
+                logo.clear = logo_clear(o);
                 if (sound) xb_sound_room(width, height);
                 fresh = 1;
             }
@@ -1042,8 +1070,9 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
     r->render[0] = r->render_median = sum[2] / timed;
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
-    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights; %s",
-            logo_detail(o), sound ? "in motion, and the processor making its sound" :
+    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s; %s",
+            logo_detail(o), logo.clear > 0 ? ", solids 50% transparent" : "",
+            sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
 }
@@ -1052,6 +1081,7 @@ static double logo_show(const xb_options *o, double limit, int animate, xb_resul
 static int demo(xb_options *o)
 {
     const xb_result *r = &xb_logo_result;
+    const char *clear;
     int failed;
     if (!o->force_size) o->width = o->height = 512;
     if (!xb_backend_open(o, o->width, o->height)) {
@@ -1064,14 +1094,15 @@ static int demo(xb_options *o)
     fflush(stdout);
     logo_show(o, 0, !o->noanimate, &xb_logo_result);
     failed = !r->triangles || *xb_backend_error();
+    clear = strstr(r->reason, "transparent") ? ", solids half transparent" : "";
     if (r->passed && !o->noanimate)
-        printf("%lu lit triangles a picture at detail %d, %dx%d: %.1f pictures a second "
+        printf("%lu lit triangles a picture at detail %d%s, %dx%d: %.1f pictures a second "
                "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
-               (unsigned long)r->triangles, logo_detail(o), r->width, r->height, 1 / r->median,
+               (unsigned long)r->triangles, logo_detail(o), clear, r->width, r->height, 1 / r->median,
                r->render_median * 1000, r->present_median * 1000, r->frames);
     else if (r->passed)
-        printf("%lu lit triangles at detail %d, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
-               (unsigned long)r->triangles, logo_detail(o), r->width, r->height,
+        printf("%lu lit triangles at detail %d%s, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
+               (unsigned long)r->triangles, logo_detail(o), clear, r->width, r->height,
                r->render_median * 1000, r->present_median * 1000);
     xb_backend_close();
     return failed;
