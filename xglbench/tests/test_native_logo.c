@@ -13,7 +13,7 @@ static int context_token, model_token, view_token, light_tokens[MOCK_LIGHTS];
 static int light_num, light_num_sets, switches_on, depth_mode, cull, selector;
 static int illumination, components, state_sets;
 static double ambient, diffuse, specular, power;
-static Xgl_color specular_color, light_color[MOCK_LIGHTS];
+static Xgl_color specular_color, surface_color, light_color[MOCK_LIGHTS];
 static int light_type[MOCK_LIGHTS], position_sets, color_sets, color_sets_before;
 static Xgl_pt_d3d light_position[MOCK_LIGHTS];
 static Xgl_pt_f3d light_heading;
@@ -62,6 +62,7 @@ void xgl_object_set(Xgl_object object, ...)
         case XGL_3D_CTX_BLEND_DRAW_MODE: draw_mode = va_arg(args, int); break;
         case XGL_3D_CTX_Z_BUFFER_WRITE_MASK: assert(va_arg(args, Xgl_usgn32) == 0xffffffffUL); break;
         case XGL_CTX_SURF_FRONT_COLOR_SELECTOR: selector = va_arg(args, int); break;
+        case XGL_CTX_SURF_FRONT_COLOR: surface_color = *va_arg(args, Xgl_color *); break;
         case XGL_3D_CTX_SURF_FRONT_ILLUMINATION: illumination = va_arg(args, int); break;
         case XGL_3D_CTX_SURF_NORMAL_FLIP:
         case XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP: assert(!va_arg(args, int)); break;
@@ -112,7 +113,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     assert(flags == (XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX));
     /* XGL is asked to light: lit state, lights and a view are in place. */
     assert(depth_mode == XGL_HLHSR_Z_BUFFER && illumination == XGL_ILLUM_PER_VERTEX);
-    assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP && view_writes && model_writes);
+    assert(view_writes && model_writes);
     /* A call of shadows is of one group of them: straight after the room,
      * placed and polished as the room is, and lit by every light but the
      * group's own. XGL's lights are the ambient one, the far one, the lamps. */
@@ -133,7 +134,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
         if (light_num == 6) assert(switch_mask == (0x3fu & ~(shown->shades[part].dark << 1)));
         else assert(light_num == 10 && switch_mask == ((0x3fu & ~(shown->shades[part].dark << 1)) |
                                                        (shown->shades[part].dark >> 1 & 0xfu) << 6));
-        assert(color_sets == color_sets_before);
+        assert(color_sets == color_sets_before && selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
         assert(!memcmp(model, shown->parts[0].place, sizeof(model)));
         assert(specular == (double)shown->parts[0].shine && ambient == (double)shown->parts[0].glow);
         assert(transp_method == XGL_TRANSP_NONE && cull == XGL_CULL_OFF);
@@ -153,6 +154,11 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     for (part = 0; part < XB_LOGO_PARTS; ++part)
         if (at >= shown->parts[part].first && at < shown->parts[part].first + shown->parts[part].triangles) break;
     assert(part < XB_LOGO_PARTS);
+    /* Its corners' colors, unless it flashes: then one color from the context. */
+    if (shown->parts[part].flash.r > 0 || shown->parts[part].flash.g > 0 || shown->parts[part].flash.b > 0)
+        assert(selector == XGL_SURF_COLOR_CONTEXT && surface_color.rgb.r == shown->parts[part].flash.r &&
+               surface_color.rgb.g == shown->parts[part].flash.g && surface_color.rgb.b == shown->parts[part].flash.b);
+    else assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
     for (i = 0; i < count; ++i) {
         assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
         first = (const xb_logo_corner *)lists[i].pts.color_normal_f3d;
@@ -197,6 +203,7 @@ static void draw(const xb_logo *logo, int fresh)
     /* Every shadow there is was drawn, and every light is on again. */
     for (i = 0, said = 0; i < logo->shade_count; ++i) said += (size_t)logo->shades[i].triangles;
     assert(shade_triangles == said && switches_on == (light_num == 10 ? 6 : light_num));
+    assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
     /* Whatever was blended, XGL is left as it was: nothing blended or culled. */
     assert(transp_method == XGL_TRANSP_NONE && blend_eq == XGL_BLEND_NONE && cull == XGL_CULL_OFF);
     assert(front_transp == 0 && back_transp == 0);
@@ -274,7 +281,7 @@ int main(void)
         for (i = 0; i < 2; ++i) assert(part_method[i] == XGL_TRANSP_NONE && part_cull[i] == XGL_CULL_OFF);
         for (i = 2; i < XB_LOGO_PARTS; ++i) {
             assert(part_drawn[i] >= 2 && part_method[i] == XGL_TRANSP_BLENDED && part_eq[i] == XGL_BLEND_ARBITRARY_BG);
-            assert(part_transp[i] == .25 && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
+            assert(part_transp[i] == .25 * (1.0 - logo.parts[i].flashing) && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
             for (before = 2; before < XB_LOGO_PARTS; ++before)
                 if (part_drawn[before] < part_drawn[i])
                     assert(logo.parts[before].place[3][2] >= logo.parts[i].place[3][2]);
@@ -324,12 +331,24 @@ int main(void)
     for (i = 2; i < 6; ++i) logo.parts[i].bright = 1;
     draw(&logo, 0);
     logo.parts[2].bright = 1.5f;
+    logo.parts[2].flash.r = .5f; logo.parts[2].flash.g = .8f; logo.parts[2].flash.b = 1;
+    logo.parts[2].flashing = .5f;
+    for (i = 3; i < 6; ++i) {
+        logo.parts[i].flashing = 0;
+        logo.parts[i].flash.r = logo.parts[i].flash.g = logo.parts[i].flash.b = 0;
+    }
     draw(&logo, 0);
+    /* Seen through, the one that flashes is seen through half as much, and
+     * the others as they were. */
+    assert(part_transp[2] == .125 && part_transp[3] == .25 && part_transp[5] == .25);
     assert(fade[2][0] == (double)logo.fade[0] / (double)1.5f && fade[2][1] == (double)logo.fade[1] / (double)1.5f);
     assert(fade[6][0] == fade[2][0] && fade[6][1] == fade[2][1]);
     assert(fade[3][0] == (double)logo.fade[0] && fade[7][1] == (double)logo.fade[1]);
     logo.parts[2].bright = 1;
+    logo.parts[2].flash.r = logo.parts[2].flash.g = logo.parts[2].flash.b = 0;
+    logo.parts[2].flashing = 0;
     draw(&logo, 0);
+    assert(part_transp[2] == .25);
     assert(fade[2][0] == (double)logo.fade[0] && fade[6][1] == (double)logo.fade[1]);
     logo.clear = 0;
     /* Asked for no longer, none is drawn. */

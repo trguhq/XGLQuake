@@ -511,6 +511,12 @@ static void flashes(void)
             if (i < 2 ? p->bright != 1 || p->glow != logo_gloss[i][2] :
                         p->bright < 1 || p->bright > 1.6001f || p->glow < logo_gloss[i][2] || p->glow > 1) ++bad;
             if (i >= 2) { ++checked; lit += p->bright > 1; }
+            /* Flashing, its surface is its own color gone toward white; else no other color at all. */
+            if (p->bright > 1 ? p->flash.r < logo_color[i][0] || p->flash.g < logo_color[i][1] ||
+                                p->flash.b < logo_color[i][2] || p->flash.r > 1 || p->flash.g > 1 || p->flash.b > 1 ||
+                                p->flash.r + p->flash.g + p->flash.b <= logo_color[i][0] + logo_color[i][1] + logo_color[i][2] ||
+                                p->flashing <= 0 || p->flashing > 1 :
+                                p->flash.r != 0 || p->flash.g != 0 || p->flash.b != 0 || p->flashing != 0) ++bad;
             if (p->bright > most[i]) most[i] = p->bright;
             if (p->bright < least[i]) least[i] = p->bright;
         }

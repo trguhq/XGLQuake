@@ -217,6 +217,13 @@ typedef struct {
      * a moment after its solid has bumped into something. XGL is given it
      * as a lamp that fades less with distance, so no color goes over 1. */
     float bright;
+    /* The color all of its surface is drawn in while it flashes: its own
+     * mixed toward white. Black when it is not flashing, and its corners'
+     * colors are used. XGL lights either the same way. */
+    xb_rgb flash;
+    /* How much of a flash it has now, 0 to 1: a solid that is seen through
+     * is seen through that much the less. */
+    float flashing;
 } xb_logo_part;
 typedef struct {
     const xb_logo_corner *corners;    /* three a triangle; the module's own */

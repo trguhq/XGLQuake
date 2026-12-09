@@ -2514,6 +2514,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     static int dim_first;       /* the first of the lamps' dimmer second lights, if they have them */
     static float lamp_bright[XB_LOGO_PARTS + 2];
     float bright;
+    double see;
     int flashed;
     Xgl_light dim;
     Xgl_matrix_f3d matrix;
@@ -2675,6 +2676,21 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                            XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
                            XGL_3D_CTX_SURF_FRONT_SPECULAR_POWER, (double)power, 0);
         }
+        /* A part that flashes is one color all over, and not its corners':
+         * XGL takes its surface color from the context for it, and lights
+         * that as it lights the rest. */
+        flashed = part->flash.r > 0 || part->flash.g > 0 || part->flash.b > 0;
+        if (flashed) {
+            color.rgb.r = part->flash.r; color.rgb.g = part->flash.g; color.rgb.b = part->flash.b;
+            xgl_object_set(b.ctx, XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_CONTEXT,
+                           XGL_CTX_SURF_FRONT_COLOR, &color, 0);
+            /* Seen through, it is seen through the less for as much as it flashes. */
+            if (blended) {
+                see = part->flashing > 0 ? (part->flashing < 1 ? 1.0 - part->flashing : 0) : 1;
+                see *= 1.0 - (1.0 - logo->clear);
+                xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_TRANSP, see, XGL_3D_CTX_SURF_BACK_TRANSP, see, 0);
+            }
+        }
         for (start = part->first; start < part->first + part->triangles && !b.errors; start += count) {
             count = part->first + part->triangles - start;
             if (count > XB_LOGO_BATCH) count = XB_LOGO_BATCH;
@@ -2682,6 +2698,13 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                 XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
                 NULL, NULL, (Xgl_usgn32)count, lists + start);
             ++calls;
+        }
+        if (flashed) {
+            xgl_object_set(b.ctx, XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_VERTEX_ILLUM_DEP, 0);
+            if (blended) {
+                see = 1.0 - (1.0 - logo->clear);
+                xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_TRANSP, see, XGL_3D_CTX_SURF_BACK_TRANSP, see, 0);
+            }
         }
         /* Shadows on the walls go straight after the room, placed and
          * polished as it is. Each group is the wall again where some of

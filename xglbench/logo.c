@@ -559,6 +559,7 @@ void xb_logo_chance(int chance)
  * gentle to hear does not flash, so nothing that rests on another glows. */
 #define LOGO_FLASH_LAMP .6      /* how much brighter the lamp is at the most */
 #define LOGO_FLASH_GLOW .3      /* and how much more of the ambient light the solid takes */
+#define LOGO_FLASH_WHITE .6     /* and how far toward white its surface goes */
 #define LOGO_FLASH_TIME .06     /* seconds in which a flash falls to about a third */
 #define LOGO_FLASH_LEAST .06    /* less of a flash than this is none */
 #define LOGO_FLASH_SPEED .2     /* of the usual pace: a slower touch does not flash */
@@ -970,6 +971,11 @@ void xb_logo_move(xb_logo *logo, double seconds)
     for (i = 0; i < LOGO_SOLIDS; ++i) {
         logo->parts[2 + i].bright = (float)(1 + LOGO_FLASH_LAMP * logo_flash[i]);
         logo->parts[2 + i].glow = (float)(logo_gloss[2 + i][2] * (1 + LOGO_FLASH_GLOW * logo_flash[i]));
+        logo->parts[2 + i].flashing = (float)logo_flash[i];
+        d = logo_flash[i] > 0 ? LOGO_FLASH_WHITE * logo_flash[i] : -1;
+        logo->parts[2 + i].flash.r = d < 0 ? 0 : (float)(logo_color[2 + i][0] + (1 - logo_color[2 + i][0]) * d);
+        logo->parts[2 + i].flash.g = d < 0 ? 0 : (float)(logo_color[2 + i][1] + (1 - logo_color[2 + i][1]) * d);
+        logo->parts[2 + i].flash.b = d < 0 ? 0 : (float)(logo_color[2 + i][2] + (1 - logo_color[2 + i][2]) * d);
     }
     for (i = 0; i <= LOGO_SOLIDS; ++i) {
         a = &logo_bodies[i];
@@ -1395,6 +1401,8 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].power = logo_gloss[i][1];
         logo->parts[i].glow = logo_gloss[i][2];
         logo->parts[i].bright = 1;
+        logo->parts[i].flash.r = logo->parts[i].flash.g = logo->parts[i].flash.b = 0;
+        logo->parts[i].flashing = 0;
         for (k = 0; k < 4; ++k) logo->parts[i].place[k][k] = 1;
         if (i >= 2) {
             logo->parts[i].lamp.r = logo_color[i][0];
