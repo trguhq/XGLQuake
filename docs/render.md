@@ -1153,10 +1153,11 @@ Measure the benefit on the target with the
 
 ### Timing without the retrace
 
-On the Sun ZX and the Elite3D the buffer switch does not return before the
+On the Sun ZX, the Creator3D and the Elite3D the buffer switch does not return before the
 display's next retrace, so a frame lasts a whole number of retrace periods
 and `timedemo` cannot report more than the display's rate: 66.1 frames a
-second on the Elite3D that was measured. Other ports have a setting for
+second on the Elite3D that was measured, 60 on a Creator3D
+([hardware](hardware.md#creator3d)). Other ports have a setting for
 this (`vid_vsync 0`, a swap interval of 0). Here the wait is in the switch
 itself, so the way round it is to make no switch: started with
 `-xglnowait`, XGLQuake asks XGL for one window buffer where it asks for two,
@@ -1176,7 +1177,7 @@ any case. The next frame's clear follows at once.
   `timedemo demo3` at `medium` gave 128.7 FPS at 320x240, 100.8 at 640x480,
   86.3 at 800x600 and 69.0 at 1024x768, where the display allows 66.1 with
   the switch. So the frame clear of a one-buffer window waits for nothing
-  on that board. It has not been run on the Sun ZX.
+  on that board. It has not been run on the Sun ZX or a Creator3D.
 
 ### Sky and water
 
@@ -1270,9 +1271,10 @@ against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
 the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
 `Sun:FFB` (Creator3D). xglbench has since found every clear on the Elite3D
 m6 to take about 0.1 ms at 1024x768, the shortened one included
-([Elite3D m6](hardware.md#elite3d-m6)). The Creator3D is taken to be like
-the Elite3D and has not been measured: if it proves slower there,
-`+xgl_keepbar 0` is as before.
+([Elite3D m6](hardware.md#elite3d-m6)), and the same of a Creator3D: about
+0.1 ms at 640x480, the shortened one no slower, and the bar's rows kept on
+both buffers ([Creator3D](hardware.md#creator3d)). The game itself has not
+been timed both ways on a Creator3D; `+xgl_keepbar 0` is as before.
 
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line
