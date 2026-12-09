@@ -5,10 +5,11 @@ set -eu
 
 bench=${1:-./build/xglbench-test}
 
-# Remove the optional minimum rest; mandatory protective rest still applies.
+# These runs test options and reports, not rests: take none, so the suite
+# stays short. -norest asks first, and the answer is supplied.
 run_bench()
 {
-    "$bench" -rest 0 "$@"
+    echo y | "$bench" -norest "$@"
 }
 test_dir=build/cli-test-$$
 mkdir -p "$test_dir"

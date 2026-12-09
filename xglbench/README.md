@@ -85,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.13`). Its last
+The version is the first line of every report (`xglbench 0.9.14`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -214,8 +214,11 @@ the configured minimum pause and **twice the preceding active elapsed time**.
 Case activity includes configuration, preview, warm-up and measured trials.
 These pauses follow device completion and stay outside all reported rendering
 and CPU intervals. Events are still polled during pauses, so Escape or closing
-the window can stop the run. `-rest 0` removes only the fixed minimum; the
-two-to-one idle-to-active rule remains in effect.
+the window can stop the run. `-rest N` sets only the fixed minimum, and N
+must be 1 second or more; the two-to-one idle-to-active rule remains in
+effect whatever N is. A smaller value is refused with a message that names
+`-norest`, so that running a board almost nonstop always passes that
+option's warning and question.
 
 Setup, readback validation and minimum work counts vary with the machine, so
 profiles may finish early or reach their limits before attempting every
@@ -248,7 +251,7 @@ warm-up work are outside the measured rendering intervals.
 ./xglbench -extralong -list
 ./xglbench -test submit/multi_polygon/batch-128 -winsize 320 240
 ./xglbench -extralong -test pipeline/ -queue 2 -csv pipeline.csv
-./xglbench -quick -test lighting/ -seconds .2 -warmup .02 -rest 0 -csv lighting.csv
+./xglbench -quick -test lighting/ -seconds .2 -warmup .02 -rest 1 -csv lighting.csv
 ```
 
 `-test TEXT` selects matching names from the **full 262-case registry**, even
@@ -275,7 +278,7 @@ Options:
 | `-seconds N` | Override the minimum measured duration per trial. |
 | `-warmup N` | Override unmeasured warm-up duration. |
 | `-repeats N` | Override trials per case, range 1 through 31. |
-| `-rest N` | Override the minimum rest in seconds; zero retains the adaptive two-to-one rest period. Called `-pause` before 0.9.13. |
+| `-rest N` | Override the minimum rest in seconds, 1 or more; the adaptive two-to-one rest period still applies. From 0.9.14 a value below 1 is refused: use `-norest`. Called `-pause` before 0.9.13. |
 | `-triangles N` | Positive even base triangle count, at most 16384; default 512. Normal transparency cases use a fixed eight triangles; explicit transparency stress cases use this setting. |
 | `-queue N` | Maximum outstanding work items in streaming cases, 1 through 8; default 2. Serialized controls use one slot. |
 | `-sim-fps N` | Deterministic simulated frame rate for 10 Hz lightstyles, from 1 to 240; default 15. Use 60 for the previous cadence. This does not pace rendering or change the elapsed-time limits. |
@@ -1037,7 +1040,9 @@ After setup and after every case xglbench rests the device: for the
 profile's minimum pause or twice the time the case took, whichever is
 longer. Most of a run's minutes are these rests. `-norest` leaves them out
 altogether and changes nothing else: the same cases, the same trials of the
-same length, the same time limit. `-rest N` changes only the minimum.
+same length, the same time limit. `-rest N` changes only the minimum and
+takes 1 second or more; from 0.9.14 anything shorter is refused, which
+leaves `-norest` and its question as the only way to rest less.
 
 ```sh
 ./xglbench -medium -norest -summary

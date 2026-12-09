@@ -62,7 +62,8 @@ static void usage(FILE *f)
         "  -seconds S         Minimum elapsed time per trial (profile default)\n"
         "  -warmup S          Warm-up per case, outside measurements\n"
         "  -repeats N         Repeated trials, 1..31 (profile default)\n"
-        "  -rest S            Minimum rest in seconds (always also >= 2x active time)\n"
+        "  -rest S            Minimum rest in seconds, 1 or more (always also >= 2x\n"
+        "                     active time); for less, -norest and its question\n"
         "  -norest            No rest between cases, after a y/N question; the profile\n"
         "                     is otherwise as it is\n");
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
@@ -161,6 +162,12 @@ static int options(int argc, char **argv, xb_options *o)
             o->custom_timing = 1;
         } else if (!strcmp(argv[i], "-rest")) {
             if (++i >= argc || !parse_double(argv[i], 0, 3600, &o->rest)) goto invalid;
+            /* A shorter rest is next to none: that takes -norest, which asks. */
+            if (o->rest < XB_MIN_REST) {
+                fprintf(stderr, "-rest takes %g second or more. To run without rests "
+                        "use -norest, which warns and asks first.\n", XB_MIN_REST);
+                return 0;
+            }
             o->custom_timing = 1;
         } else if (!strcmp(argv[i], "-queue")) {
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_QUEUE, &o->queue)) goto invalid;
