@@ -557,9 +557,11 @@ void xb_logo_chance(int chance)
  * has all of it and the next ones what is left, which is nothing after a
  * sixth of a second: on a slow board it is one picture long. A touch too
  * gentle to hear does not flash, so nothing that rests on another glows. */
-#define LOGO_FLASH_LAMP .6      /* how much brighter the lamp is at the most */
+#define LOGO_FLASH_FULL 2.5     /* of the usual pace: the speed of the fullest flash, as of the loudest sound */
+#define LOGO_FLASH_SOLID 1.75   /* a solid seen through is solid from this share of the fullest flash */
+#define LOGO_FLASH_LAMP 1.0     /* how much brighter the lamp is at the most */
 #define LOGO_FLASH_GLOW .3      /* and how much more of the ambient light the solid takes */
-#define LOGO_FLASH_WHITE .6     /* and how far toward white its surface goes */
+#define LOGO_FLASH_WHITE .9     /* and how far toward white its surface goes */
 #define LOGO_FLASH_TIME .06     /* seconds in which a flash falls to about a third */
 #define LOGO_FLASH_LEAST .06    /* less of a flash than this is none */
 #define LOGO_FLASH_SPEED .2     /* of the usual pace: a slower touch does not flash */
@@ -568,7 +570,9 @@ static double logo_flash[LOGO_SOLIDS];
 static void logo_met(int a, int b, double speed, const double *at)
 {
     xb_logo_hit *hit;
-    double flash = speed / LOGO_PACE * .7;
+    /* As much of a flash as the two surfaces met fast, as the sound is as
+     * loud: twice the speed is twice the flash. */
+    double flash = speed / (LOGO_FLASH_FULL * LOGO_PACE);
     if (flash > 1) flash = 1;
     if (speed < LOGO_FLASH_SPEED * LOGO_PACE) flash = 0;
     if (a >= 0 && a < LOGO_SOLIDS && flash > logo_flash[a]) logo_flash[a] = flash;
@@ -971,7 +975,8 @@ void xb_logo_move(xb_logo *logo, double seconds)
     for (i = 0; i < LOGO_SOLIDS; ++i) {
         logo->parts[2 + i].bright = (float)(1 + LOGO_FLASH_LAMP * logo_flash[i]);
         logo->parts[2 + i].glow = (float)(logo_gloss[2 + i][2] * (1 + LOGO_FLASH_GLOW * logo_flash[i]));
-        logo->parts[2 + i].flashing = (float)logo_flash[i];
+        d = logo_flash[i] * LOGO_FLASH_SOLID;
+        logo->parts[2 + i].flashing = (float)(d < 1 ? d : 1);
         d = logo_flash[i] > 0 ? LOGO_FLASH_WHITE * logo_flash[i] : -1;
         logo->parts[2 + i].flash.r = d < 0 ? 0 : (float)(logo_color[2 + i][0] + (1 - logo_color[2 + i][0]) * d);
         logo->parts[2 + i].flash.g = d < 0 ? 0 : (float)(logo_color[2 + i][1] + (1 - logo_color[2 + i][1]) * d);

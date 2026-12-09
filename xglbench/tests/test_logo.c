@@ -509,7 +509,7 @@ static void flashes(void)
         for (i = 0; i < XB_LOGO_PARTS; ++i) {
             p = &logo.parts[i];
             if (i < 2 ? p->bright != 1 || p->glow != logo_gloss[i][2] :
-                        p->bright < 1 || p->bright > 1.6001f || p->glow < logo_gloss[i][2] || p->glow > 1) ++bad;
+                        p->bright < 1 || p->bright > 2.0001f || p->glow < logo_gloss[i][2] || p->glow > 1) ++bad;
             if (i >= 2) { ++checked; lit += p->bright > 1; }
             /* Flashing, its surface is its own color gone toward white; else no other color at all. */
             if (p->bright > 1 ? p->flash.r < logo_color[i][0] || p->flash.g < logo_color[i][1] ||
@@ -528,6 +528,19 @@ static void flashes(void)
     logo_clock = -1;
     xb_logo_move(&logo, 0);
     for (i = 2; i < XB_LOGO_PARTS; ++i) check(logo.parts[i].bright == 1, "a new start has no flash left in it");
+    /* The flash is as much as the surfaces met fast: the cube come down
+     * flat on a wall at the usual pace, at twice that, and faster than the
+     * fullest flash is for. */
+    for (i = 0; i < 3; ++i) {
+        logo_body *a = rest(0, -logo_room[0] + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8);
+        a->v[0] = -LOGO_PACE * (i == 0 ? 1 : i == 1 ? 2 : 4);
+        logo_flash[0] = 0;
+        logo_wall(0, 1.0 / 30);
+        check(fabs(logo_flash[0] - (i == 0 ? 1 : i == 1 ? 2 : LOGO_FLASH_FULL) / LOGO_FLASH_FULL) < 1e-9,
+              "a flash is in proportion to how fast the two met, up to the fullest");
+    }
+    logo_flash[0] = 0;
+    xb_logo_hits(NULL, 0);
 }
 
 int main(void)

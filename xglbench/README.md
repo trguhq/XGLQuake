@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.39`). Its last
+The version is the first line of every report (`xglbench 0.9.40`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -522,16 +522,19 @@ pictures of the same motion, and as many as XGL can finish.
   drawn straight after the bump has all of the flash, it is a third of
   that 0.06 seconds later and gone within a sixth of a second, so on a
   slow board it is one picture long. A touch too gentle to be heard does
-  not flash. At the most its lamp is 1.6 times as bright and the solid itself takes up to
+  not flash. The flash is in proportion to how fast the two surfaces met,
+  as the sound's loudness is: twice the speed is twice the flash, up to
+  2.5 times the usual pace, where both are at their most. At the most its
+  lamp is twice as bright and the solid itself takes up to
   0.3 more of the ambient light, the more the harder it was hit. XGL does
   both: the lamp is given a lesser fall-off with distance
   (`XGL_LIGHT_ATTENUATION_1` and `_2`), so no color goes over 1, and the
   solid a greater ambient coefficient. The solid's surface flashes too,
   seen through or not: while it flashes XGL draws it in one color from
-  the context, its own gone up to 0.6 of the way to white, in place of
+  the context, its own gone up to 0.9 of the way to white, in place of
   its corners' colors, and lights that as it lights everything; and a
   solid that is seen through is seen through the less by as much as it
-  flashes, fully solid at the height of a hard bump. Each is
+  flashes, fully solid from a little over half the fullest flash. Each is
   set once before the picture, or the solid, is drawn.
 - The still picture has the four-cornered solid leaning out of the open
   side and into the logo's edge, and the logo's corner in a side wall, as
