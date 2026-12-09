@@ -59,10 +59,10 @@ grep 'logo/animated' "$out" >/dev/null && fail "the still picture was reported a
 test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still picture was not drawn twice"
 test "$(places)" = 1 || fail "the still picture moved"
 grep '^open 320 240' "$log" >/dev/null || fail "the picture was not in the test's window"
-grep '^logo-fresh 2536 3200240' "$log" >/dev/null || fail "the picture was not made for the window, at detail 2"
+grep '^logo-fresh 2728 3200240' "$log" >/dev/null || fail "the picture was not made for the window, at detail 2"
 grep '^trial,320,240,"logo/still",ok,1,' "$test_dir/still.csv" >/dev/null || fail "no CSV trial row"
 grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || fail "no CSV summary row"
-grep 'Logo picture, 2,536 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the picture"
+grep 'Logo picture, 2,728 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the picture"
 grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
 # Its line is after the table's heading and before the first case's.
 awk '/^Test  *total_ms/ { head = NR } /^logo\/still/ { logo = NR } /^overhead\/swap / { first = NR }
@@ -76,7 +76,7 @@ grep '^logo/animated  *[0-9.]* ' "$out" >/dev/null || fail "no logo/animated res
 test "$(count 'logo ')" -ge 20 || fail "the moving picture was drawn too few times"
 test "$(places)" -ge 10 || fail "the moving picture did not move"
 grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV row for the moving picture"
-grep 'Logo moving, 2,536 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
+grep 'Logo moving, 2,728 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
 test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
 
 # -nologo: none, though one could be drawn.
@@ -86,7 +86,7 @@ grep 'logo/\|Opening picture' "$out" >/dev/null && fail "-nologo reported a pict
 
 # -summary keeps the picture's line and says nothing of it meanwhile.
 XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
-grep 'Logo picture, 2,536 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
+grep 'Logo picture, 2,728 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
 grep 'Opening picture' "$out" >/dev/null && fail "-summary announced the picture"
 
 # -detail: coarser is fewer triangles.
@@ -94,7 +94,7 @@ XB_TEST_LOGO=0 run -detail 1 || fail "-detail 1 failed"
 coarse=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log")
 XB_TEST_LOGO=0 run -detail 3 || fail "-detail 3 failed"
 fine=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log")
-test "$coarse" -lt 2536 && test "$fine" -gt 2536 || fail "-detail did not change the triangles ($coarse, $fine)"
+test "$coarse" -lt 2728 && test "$fine" -gt 2728 || fail "-detail did not change the triangles ($coarse, $fine)"
 
 # -demo, and cgsixdemo, which is the same: only the picture, moving, in a
 # square window of its own, until the window is closed. No case is run.
@@ -135,7 +135,9 @@ test "$(sed -n '1s/ .*//p' "$out")" = cgsixdemo || fail "cgsixdemo's help is not
 grep -e '-noanimate' "$out" >/dev/null && grep -e '-fps' "$out" >/dev/null || fail "cgsixdemo's help omits its options"
 grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
+grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
 "$bench" -help >"$out" 2>&1
+grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
 for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
@@ -184,7 +186,7 @@ test "$(count logo)" = 80 || fail "the demo did not draw with no sound device"
 for device in Sun:FFB Sun:AFB; do
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -csv "$test_dir/clear.csv" || fail "the picture failed on $device"
     test "$(count 'clear 25 ')" = 2 || fail "$device does not have transparent solids by default"
-    grep '^logo-fresh 4242 ' "$log" >/dev/null || fail "$device is not at detail 3 by default"
+    grep '^logo-fresh 4530 ' "$log" >/dev/null || fail "$device is not at detail 3 by default"
     grep 'logo/still.*solids 75% opaque' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -notrans -csv "$test_dir/clear.csv" || fail "-notrans failed on $device"
     test "$(count 'clear ')" = 0 || fail "-notrans left the solids transparent on $device"
@@ -197,7 +199,7 @@ for device in Sun:LEO Sun:SX Test:double; do
     test "$(count 'clear 25 ')" -ge 20 || fail "-trans did not make the solids transparent on $device"
 done
 XB_TEST_DEVICE=Sun:SX XB_TEST_LOGO=0 run || fail "the picture failed on an SX"
-grep '^logo-fresh 1178 ' "$log" >/dev/null || fail "an SX is not at detail 1 by default"
+grep '^logo-fresh 1274 ' "$log" >/dev/null || fail "an SX is not at detail 1 by default"
 # The later of the two is the one that counts.
 XB_TEST_LOGO=0 run -trans -notrans || fail "-trans -notrans failed"
 test "$(count 'clear ')" = 0 || fail "-notrans did not undo -trans"

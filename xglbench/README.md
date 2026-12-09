@@ -90,7 +90,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.19`). Its last
+The version is the first line of every report (`xglbench 0.9.20`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -294,7 +294,7 @@ Options:
 | `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which is otherwise shown for 3 seconds before the first case and timed as `logo/still`. |
 | `-animate` | The opening picture moves for its 3 seconds, and is timed as `logo/animated`. |
 | `-sound` | With `-animate`, the moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
-| `-detail N` | How finely the opening picture is made: 1 (1,178 triangles), 2 (2,536) or 3 (4,242). The default goes by the XGL device. |
+| `-detail N` | How finely the opening picture is made: 1 (1,274 triangles), 2 (2,728) or 3 (4,530). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
@@ -327,8 +327,10 @@ everything in it is XGL's work.
   sent by `xgl_multi_simple_polygon` in batches of 256, as the game sends
   its lit geometry.
 - XGL lights them at each corner: one ambient light, one directional light
-  and four positional lights with attenuation, one in the middle of each
-  solid, with specular highlights. Nothing is lit by the processor.
+  from over the viewer's right shoulder, and four positional lights with
+  attenuation, one in the middle of each solid, with specular highlights.
+  Nothing is lit by the processor, and nothing is shaded into the colors:
+  the room, the logo and each solid are one color each.
 - XGL's view transform is the perspective, and its model transform puts the
   logo and each solid where it is. A picture in motion costs the processor
   five small matrices and four light positions, and nothing for each point.
@@ -399,15 +401,37 @@ pictures of the same motion, and as many as XGL can finish.
 - Everything starts where the still picture has it. Each solid sets off at a
   slow pace in a direction chosen by chance, turning slowly about each axis.
   Each run starts differently.
-- A wall turns a solid back as it came: a reflection, and no faster.
-- The logo is heavy, eight solids' worth. A solid that meets it goes back
-  nearly as it came, as a small thing does from a large one, and the logo is
-  moved and turned a little. Left alone the logo drifts at a third of a
-  solid's pace and sways a few degrees about the way it first lay, never far
-  enough to turn its back.
-- A solid that meets another solid goes off faster, up to three times its
-  pace, and turning the other way; the extra speed tapers off over a few
-  seconds. This is not physics, and is the only place speed comes from.
+- The logo floats free. It is heavy, eight solids' worth, and nothing holds
+  it to the way it first lay: it drifts at under half a solid's pace and
+  turns over about once a minute, any which way, so its back is seen as
+  often as its face.
+- Things meet as they are shaped: a cube with round edges, a rod, a
+  four-cornered solid, half a ball for the bowl, and for the logo a slab
+  with round corners, each turned as it is drawn. A shape and what is drawn
+  of it differ by no more than about 3 pixels of a 512-pixel window. The one
+  liberty is the bowl, whose hollow is covered flat: what comes at its open
+  side stops level with its rim.
+- A wall turns a thing back with the speed it met. A corner that strikes
+  first sets the thing turning, and its motion is shared between going and
+  turning; none is gained or lost.
+- A solid that meets the logo goes back nearly as it came, as a small thing
+  does from a large one, and the logo is moved and turned a little.
+- Two solids part 1.8 times as fast as they met. This is not physics, and is
+  the only place speed comes from. Nothing goes or turns more than three
+  times as fast as it settles to, and the extra tapers off over a few
+  seconds.
+- The still picture has the four-cornered solid leaning out of the open
+  side and into the logo's edge, and the logo's corner in a side wall, as
+  the original has them. In motion they are eased apart over the first
+  second.
+
+How near two things are is found by Gilbert, Johnson and Keerthi's method
+(1988), which asks of each shape only which of its points lies furthest a
+given way. It is run for the pairs that are near each other, 30 times a
+second or once a picture if that is oftener, and starts from its last
+answer. Counted on the development host, a second of motion is about
+300,000 instructions, twice what it cost when every solid was a ball; on
+the machine itself it is the `prep_ms` of `logo/animated`.
 
 ### The sound
 
@@ -1460,10 +1484,16 @@ measurement. An unexpected size change stops the sequence so that subsequent
 results cannot be labeled with the old dimensions.
 
 `build/test_logo` checks what the opening picture is made of at each
-`-detail` and window shape, and its motion: that the same motion is seen at
-8 pictures a second and at 76, that walls give back the speed they meet,
-that only another solid adds speed, and that over ten minutes nothing leaves
-the room or outruns its limit. `tests/test_logo.sh` checks `-nologo`,
+`-detail` and window shape, and its motion: that each shape reaches as far
+every way as what is drawn of it; that the nearest points of two bodies,
+found 3,000 times with both any way up, each belong to their body and have
+a flat slab between them as thick as the gap; that a wall gives back the
+speed it meets, a corner sets a solid turning with no motion lost, the logo
+is moved a little and turned by what strikes it off its middle, and only
+two solids meeting adds speed; that the same motion is seen at 8 pictures a
+second and at 76; and that over ten minutes nothing leaves the room, nothing
+is inside anything else, nothing outruns its limit, and the logo is seen
+from in front and from behind. `tests/test_logo.sh` checks `-nologo`,
 `-animate`, `-detail`, `-demo`, `-noanimate` and `-fps`, the `logo/*` result
 in the report, the CSV and the summary sheet, and `build/cgsixdemo-test`,
 which is `cgsixdemo` with the test double. The test double draws a picture

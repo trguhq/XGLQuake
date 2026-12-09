@@ -16,9 +16,9 @@ static void check(int ok, const char *what)
     ++failures;
 }
 
-static double length(const float *v)
+static double length(const double *v)
 {
-    return sqrt((double)v[0] * v[0] + (double)v[1] * v[1] + (double)v[2] * v[2]);
+    return sqrt(logo_dot(v, v));
 }
 
 /* A place neither stretches nor shears: XGL lights with the normals it is
@@ -108,15 +108,143 @@ static void run(xb_logo *logo, double seconds, double step, unsigned long seed)
     xb_logo_move(logo, seconds);
 }
 
+/* Body i at rest, square to the room. */
+static logo_body *rest(int i, double x, double y, double z)
+{
+    logo_body *a = &logo_bodies[i];
+    memset(a, 0, sizeof(*a));
+    a->way[0] = a->way[4] = a->way[8] = 1;
+    a->p[0] = x; a->p[1] = y; a->p[2] = z;
+    return a;
+}
+
+/* Some way to look, one long, by chance. */
+static void anyway(double *d)
+{
+    double n;
+    do {
+        d[0] = logo_chance(); d[1] = logo_chance(); d[2] = logo_chance();
+        n = length(d);
+    } while (n < .1 || n > 1);
+    d[0] /= n; d[1] /= n; d[2] /= n;
+}
+
+/* How much motion body i has in it: going and turning. */
+static double energy(int i)
+{
+    return logo_shapes[i].mass * logo_dot(logo_bodies[i].v, logo_bodies[i].v) / 2 +
+           logo_shapes[i].turning * logo_dot(logo_bodies[i].turn, logo_bodies[i].turn) / 2;
+}
+
+/* How far body i is into a wall or through the open side, as it is shaped. */
+static double walled(int i)
+{
+    double d[3], x[3], edge, depth, worst;
+    int k, side;
+    worst = -9;
+    for (k = 0; k < 3; ++k)
+        for (side = 0; side < 2; ++side) {
+            edge = k < 2 ? logo_room[k] : 1;
+            edge = (side ? edge : -edge) + (k < 2 ? 0 : LOGO_EYE + 1);
+            d[0] = d[1] = d[2] = 0; d[k] = side ? 1 : -1;
+            logo_furthest(i, d, x);
+            depth = side ? x[k] + logo_shapes[i].round - edge : edge - x[k] + logo_shapes[i].round;
+            if (depth > worst) worst = depth;
+        }
+    return worst;
+}
+
+/* What each thing meets the others as is what is drawn of it; and the way
+ * the nearest points of two are found can be checked without finding them
+ * another way. */
+static void shaped(void)
+{
+    static xb_logo logo;
+    const xb_logo_part *part;
+    const xb_logo_corner *c;
+    logo_body *a;
+    double d[3], back[3], x[3], n[3], at[2][3], drawn, e, out, in, gap, loose, off;
+    int i, j, k, t, o, wrong, early;
+    logo_seed = 21; logo_clock = -1;
+    check(xb_logo_build(&logo, 512, 512, 3), "the finest picture is made");
+    out = in = 0;
+    for (i = 0; i <= LOGO_SOLIDS; ++i) {
+        part = &logo.parts[i < LOGO_SOLIDS ? 2 + i : 1];
+        rest(i, 0, 0, 0);
+        check(logo_shapes[i].round > 0 && logo_shapes[i].reach > logo_shapes[i].round &&
+              logo_shapes[i].turning > 0, "a shape has a size");
+        check(logo_shapes[i].mass == (i < LOGO_SOLIDS ? 1 : LOGO_MASS), "the logo is the heavy one");
+        for (t = 0; t < 300; ++t) {
+            anyway(d);
+            drawn = -9;
+            for (j = part->first * 3; j < (part->first + part->triangles) * 3; ++j) {
+                c = &logo.corners[j];
+                e = c->x * d[0] + c->y * d[1] + c->z * d[2];
+                if (e > drawn) drawn = e;
+            }
+            logo_furthest(i, d, x);
+            e = logo_dot(x, d) + logo_shapes[i].round;
+            if (drawn - e > out) out = drawn - e;
+            if (e - drawn > in) in = e - drawn;
+            if (e > logo_shapes[i].reach + 1e-9) out = 9;
+        }
+    }
+    /* The sharp rim of the bowl and the sharp feet of the logo's bars are
+     * the most that shows outside a shape: a pixel or two of a big window. */
+    check(out < .015, "nothing drawn reaches far outside its shape");
+    check(in < .015, "no shape reaches far outside what is drawn");
+    /* Two bodies any way up, anywhere near: their nearest points are in
+     * them, and one flat slab, as thick as they are apart, lies between. */
+    loose = off = 0;
+    wrong = early = 0;
+    for (t = 0; t < 3000; ++t) {
+        i = t % (LOGO_SOLIDS + 1); j = (i + 1 + t / 7 % LOGO_SOLIDS) % (LOGO_SOLIDS + 1);
+        for (o = 0; o < 2; ++o) {
+            a = &logo_bodies[o ? j : i];
+            logo_rotation(a->way, 3.2 * logo_chance(), 3.2 * logo_chance(), 3.2 * logo_chance());
+            for (k = 0; k < 3; ++k) a->p[k] = (t & 3 ? .5 : 1.2) * logo_chance();
+        }
+        gap = logo_gap(i, j, 9, at);
+        if (gap < 0) { wrong = 1; continue; }
+        if (gap == 0) {
+            /* They meet: then no way of looking shows them apart. */
+            for (k = 0; k < 40; ++k) {
+                anyway(d);
+                back[0] = -d[0]; back[1] = -d[1]; back[2] = -d[2];
+                logo_furthest(i, back, x); logo_furthest(j, d, n);
+                if ((x[0] - n[0]) * d[0] + (x[1] - n[1]) * d[1] + (x[2] - n[2]) * d[2] > 1e-7) wrong = 1;
+            }
+            continue;
+        }
+        for (k = 0; k < 3; ++k) { n[k] = (at[0][k] - at[1][k]) / gap; back[k] = -n[k]; }
+        logo_furthest(i, back, x);
+        if (logo_dot(n, at[0]) - logo_dot(n, x) > loose) loose = logo_dot(n, at[0]) - logo_dot(n, x);
+        logo_furthest(j, n, x);
+        if (logo_dot(n, x) - logo_dot(n, at[1]) > loose) loose = logo_dot(n, x) - logo_dot(n, at[1]);
+        for (k = 0; k < 10; ++k) {
+            anyway(d);
+            logo_furthest(i, d, x);
+            if (logo_dot(d, at[0]) - logo_dot(d, x) > off) off = logo_dot(d, at[0]) - logo_dot(d, x);
+            logo_furthest(j, d, x);
+            if (logo_dot(d, at[1]) - logo_dot(d, x) > off) off = logo_dot(d, at[1]) - logo_dot(d, x);
+        }
+        /* Asked only whether they are within less, it says no, and early. */
+        if (gap > 1e-6 && logo_gap(i, j, gap * .9, at) != -1) early = 1;
+        if (logo_gap(i, j, gap * 1.1, at) < 0) early = 1;
+    }
+    check(!wrong, "what meets is not told apart, and what is apart has a gap");
+    check(loose < 1e-6, "nothing of either body lies nearer the other than its nearest point");
+    check(off < 1e-9, "a nearest point belongs to its body");
+    check(!early, "two that are further apart than was asked about are told so");
+}
+
 int main(void)
 {
     static xb_logo logo, other;
-    logo_body before[LOGO_SOLIDS + 1], *a;
+    logo_body before[LOGO_SOLIDS + 1], *a, *g;
     xb_logo_hit hits[16];
-    int met[4], bad, told;
-    float n[3], top, speed, sway, at[3];
-    double apart, t, far;
-    int count[4], i, k, moved;
+    double n[3], c[3], at[2][3], top, speed, apart, t, far, was, deep, moved[3];
+    int count[4], met[4], eighth[8], bad, told, i, j, k, steps, seen;
 
     made(512, 512, 1, &count[1]);
     made(512, 512, 2, &count[2]);
@@ -128,6 +256,7 @@ int main(void)
     made(480, 640, 2, &count[0]);
     made(1152, 900, 2, &count[0]);
     check(!xb_logo_build(&logo, 0, 480, 2) && !xb_logo_build(NULL, 640, 480, 2), "nonsense is refused");
+    shaped();
 
     /* How it starts is by chance, and the same chance gives the same start. */
     run(&logo, 0, 1, 11);
@@ -138,10 +267,15 @@ int main(void)
     check(memcmp(before, logo_bodies, sizeof(before)) != 0, "another seed, another start");
     for (i = 0; i <= LOGO_SOLIDS; ++i) {
         a = &logo_bodies[i];
-        speed = (float)length(a->v);
-        check(fabs(speed - (i < LOGO_SOLIDS ? LOGO_PACE : LOGO_FLOAT)) < 1e-4, "each sets off at its slow pace");
-        check(length(a->turn) > 0 && length(a->turn) < 2 * LOGO_SPIN, "each turns, and slowly");
+        check(fabs(length(a->v) - (i < LOGO_SOLIDS ? LOGO_PACE : LOGO_FLOAT)) < 1e-9, "each sets off at its slow pace");
+        check(length(a->turn) > 0 && length(a->turn) < 2 * (i < LOGO_SOLIDS ? LOGO_SPIN : LOGO_TUMBLE),
+              "each turns, and slowly");
     }
+    /* The same chance is the same motion too, to the last place. */
+    run(&logo, 20, .05, 11);
+    memcpy(before, logo_bodies, sizeof(before));
+    run(&other, 20, .05, 11);
+    check(!memcmp(before, logo_bodies, sizeof(before)), "one seed, one motion");
 
     /* The motion goes by the clock: many pictures or few, it is where it is. */
     run(&logo, 2, 1.0 / 76, 5);
@@ -155,38 +289,111 @@ int main(void)
         if (sqrt(apart) > far) far = sqrt(apart);
     }
     check(far < .03, "76 pictures a second and 8 show the same motion");
-    moved = 0;
+    seen = 0;
     for (i = 0; i < LOGO_SOLIDS; ++i)
         if (fabs(logo.parts[2 + i].place[3][0] - logo_start[i][0]) > .02 ||
             fabs(logo.parts[2 + i].place[3][1] - logo_start[i][1]) > .02 ||
-            fabs(logo.parts[2 + i].place[3][2] - LOGO_EYE - logo_start[i][2]) > .02) ++moved;
-    check(moved == LOGO_SOLIDS, "two seconds are enough to see every solid move");
+            fabs(logo.parts[2 + i].place[3][2] - LOGO_EYE - logo_start[i][2]) > .02) ++seen;
+    check(seen == LOGO_SOLIDS, "two seconds are enough to see every solid move");
     check(memcmp(logo.parts[1].place, logo.parts[0].place, sizeof(logo.parts[0].place)) != 0,
           "the logo floats: it has a place of its own");
 
-    /* A wall only turns a solid back; another solid sends it off faster,
-     * and never faster than the most it may have. */
-    memset(before, 0, sizeof(before));
-    before[0].v[0] = -LOGO_PACE; n[0] = 1; n[1] = n[2] = 0;
-    logo_bounce(&before[0], n, 0);
-    check(before[0].v[0] == LOGO_PACE, "a wall gives back the speed it met");
-    before[0].v[0] = -LOGO_PACE;
-    logo_bounce(&before[0], n, 1);
-    check(fabs(before[0].v[0] - LOGO_PACE * LOGO_KICK) < 1e-5, "another solid gives more");
-    before[0].v[0] = -LOGO_FASTEST;
-    logo_bounce(&before[0], n, 1);
-    check(before[0].v[0] <= LOGO_FASTEST * 1.0001f, "and no more than the most");
+    /* What a meeting does. Struck in line with its middle, a solid comes
+     * back from a wall as fast as it went and is not set turning. */
+    a = rest(0, 0, 0, LOGO_EYE + 1);
+    a->v[0] = -LOGO_PACE;
+    n[0] = 1; n[1] = n[2] = 0;
+    c[0] = -.2; c[1] = 0; c[2] = LOGO_EYE + 1;
+    check(logo_strike(0, -1, c, n, 1) == LOGO_PACE && fabs(a->v[0] - LOGO_PACE) < 1e-12 && length(a->turn) == 0,
+          "a wall gives back the speed it met");
+    check(logo_strike(0, -1, c, n, 1) == 0 && fabs(a->v[0] - LOGO_PACE) < 1e-12, "and nothing more to what is leaving");
+    /* Struck off its middle it is set turning, and loses no motion by it. */
+    a->v[0] = -LOGO_PACE; a->v[1] = .03;
+    c[1] = .15; c[2] += .1;
+    was = energy(0);
+    logo_strike(0, -1, c, n, 1);
+    check(length(a->turn) > .05 && a->v[0] > -LOGO_PACE && a->v[0] < LOGO_PACE, "a corner that strikes sets the solid turning");
+    check(fabs(energy(0) - was) < 1e-12, "and a wall takes none of its motion");
+    /* The cube come down flat on a wall goes back flat; on a corner, turning. */
+    a = rest(0, -1 + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8);
+    a->v[0] = -LOGO_PACE;
+    logo_hit_count = 0;
+    logo_wall(0, 1.0 / 30);
+    check(fabs(a->v[0] - LOGO_PACE) < 1e-12 && length(a->turn) < 1e-12, "a flat side come down flat is not sent spinning");
+    check(xb_logo_hits(hits, 16) == 1 && hits[0].a == 0 && hits[0].b == XB_LOGO_WALL &&
+          fabs(hits[0].speed - LOGO_PACE) < 1e-6 && fabs(hits[0].x + 1) < 1e-6 && fabs(hits[0].y - .2) < 1e-6,
+          "and the wall it met, how fast and where, is told");
+    check(walled(0) < .004 && walled(0) > 0, "it is eased out of the wall, not thrown out");
+    a = rest(0, 0, 0, LOGO_EYE + logo_shapes[0].box[2] + logo_shapes[0].round - .004);
+    a->v[2] = -LOGO_PACE;
+    logo_wall(0, 1.0 / 30);
+    check(fabs(a->v[2] - LOGO_PACE) < 1e-12 && xb_logo_hits(hits, 16) == 0, "the open side turns it back without a sound");
+    a = rest(0, 0, 0, LOGO_EYE + 1);
+    logo_rotation(a->way, .6, .5, .3);
+    n[0] = n[2] = 0; n[1] = 1;
+    logo_furthest(0, n, c);
+    a->p[1] = 1 - c[1] - logo_shapes[0].round + .004;
+    a->v[1] = LOGO_PACE;
+    was = energy(0);
+    logo_wall(0, 1.0 / 30);
+    check(length(a->turn) > .05 && a->v[1] < LOGO_PACE && fabs(energy(0) - was) < 1e-12,
+          "on a corner it goes back turning, with all its motion");
+    xb_logo_hits(hits, 16);
+    /* The top of the bowl's dome against the cube's flat side, each coming
+     * at the other: two solids part faster than they met. */
+    a = rest(1, 0, -logo_shapes[1].middle, LOGO_EYE + 1);
+    a->v[1] = LOGO_PACE;
+    g = rest(0, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_shapes[0].box[1] + logo_shapes[0].round - .003, LOGO_EYE + 1);
+    g->v[1] = -LOGO_PACE;
+    logo_meet(0, 1, 1.0 / 30);
+    check(fabs(a->v[1] + LOGO_KICK * LOGO_PACE) < 1e-6 && fabs(g->v[1] - LOGO_KICK * LOGO_PACE) < 1e-6,
+          "two solids part faster than they met");
+    check(length(a->turn) < 1e-6 && length(g->turn) < 1e-6, "and met squarely, neither is set turning");
+    check(xb_logo_hits(hits, 16) == 1 && hits[0].a == 0 && hits[0].b == 1 && fabs(hits[0].speed - 2 * LOGO_PACE) < 1e-6,
+          "and which two met, and how fast, is told");
+    check(logo_gap(0, 1, 9, at) > logo_shapes[0].round + logo_shapes[1].round - .003, "they are eased apart");
+    logo_meet(0, 1, 1.0 / 30);
+    check(xb_logo_hits(hits, 16) == 0 && fabs(a->v[1] + LOGO_KICK * LOGO_PACE) < 1e-6, "two that are parting are left to part");
+    /* The same dome against the logo's face: a small thing meets a large. */
+    a = rest(1, 0, -logo_shapes[1].middle, LOGO_EYE + 1);
+    a->v[1] = LOGO_PACE;
+    g = rest(LOGO_SOLIDS, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_thick - .003, LOGO_EYE + 1);
+    logo_rotation(g->way, LOGO_PI / 2, 0, 0);
+    logo_meet(1, LOGO_SOLIDS, 1.0 / 30);
+    check(fabs(a->v[1] + LOGO_PACE * (LOGO_MASS - 1) / (LOGO_MASS + 1)) < 1e-6 &&
+          fabs(g->v[1] - LOGO_PACE * 2 / (LOGO_MASS + 1)) < 1e-6 && length(g->turn) < 1e-6,
+          "a solid comes back from the logo nearly as it went, and the logo is moved a little");
+    check(xb_logo_hits(hits, 16) == 1 && hits[0].a == 1 && hits[0].b == XB_LOGO_SIGN, "and that it was the logo is told");
+    /* Off the logo's middle, the logo is set turning too. */
+    a = rest(1, .5, -logo_shapes[1].middle, LOGO_EYE + 1);
+    a->v[1] = LOGO_PACE;
+    g = rest(LOGO_SOLIDS, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_thick - .003, LOGO_EYE + 1);
+    logo_rotation(g->way, LOGO_PI / 2, 0, 0);
+    was = energy(1);
+    logo_meet(1, LOGO_SOLIDS, 1.0 / 30);
+    check(length(g->turn) > .01 && fabs(g->turn[2]) > 10 * fabs(g->turn[0]) && fabs(energy(1) + energy(LOGO_SOLIDS) - was) < 1e-12,
+          "struck off its middle the logo turns about its middle, and no motion is lost");
+    xb_logo_hits(hits, 16);
+    /* Far apart, nothing happens. */
+    a = rest(0, -.5, 0, LOGO_EYE + 1); a->v[0] = LOGO_PACE;
+    g = rest(3, .5, 0, LOGO_EYE + 1); g->v[0] = -LOGO_PACE;
+    logo_meet(0, 3, 1.0 / 30);
+    check(a->v[0] == LOGO_PACE && g->v[0] == -LOGO_PACE && xb_logo_hits(hits, 16) == 0, "two that do not touch do not meet");
 
-    /* Ten minutes: everything stays in the room, slow, and the right way up;
-     * a speed gained tapers off; the logo is the slowest thing there. */
+    /* Ten minutes in a wide room. Everything stays in the room and out of
+     * everything else, as it is shaped; nothing goes or turns faster than
+     * the most it may; a speed gained tapers off; and the logo, the slowest
+     * thing there, drifts every way and turns every way up. */
     logo_seed = 3; logo_clock = -1;
     xb_logo_build(&logo, 640, 480, 1);
-    top = sway = 0;
-    moved = 0;
-    for (k = 0; k < 3; ++k) at[k] = logo_bodies[LOGO_SOLIDS].p[k];
-    apart = far = 0;
+    top = apart = deep = 0;
+    far = 0;
+    steps = bad = 0;
     memset(met, 0, sizeof(met));
-    bad = 0;
+    memset(eighth, 0, sizeof(eighth));
+    g = &logo_bodies[LOGO_SOLIDS];
+    xb_logo_move(&logo, 0);
+    for (k = 0; k < 3; ++k) { c[k] = g->p[k]; moved[k] = 0; }
     for (t = .05; t < 600; t += .05) {
         xb_logo_move(&logo, t);
         /* What met while it moved: which two, how fast and where. */
@@ -194,7 +401,7 @@ int main(void)
         for (i = 0; i < told; ++i) {
             if (hits[i].a < 0 || hits[i].a > XB_LOGO_SIGN || hits[i].b <= hits[i].a) bad = 1;
             if (hits[i].b < 0 || hits[i].b > XB_LOGO_WALL || hits[i].a == hits[i].b) bad = 1;
-            if (!(hits[i].speed > 0) || hits[i].speed > 2 * LOGO_FASTEST * 1.01f) bad = 2;
+            if (!(hits[i].speed > 0) || hits[i].speed > 1.2f) bad = 2;
             if (fabs(hits[i].x) > 4.0 / 3 + 1e-3 || fabs(hits[i].y) > 1.001 ||
                 hits[i].z < LOGO_EYE - 1e-3 || hits[i].z > LOGO_EYE + 2.001) bad = 3;
             ++met[hits[i].a == XB_LOGO_SIGN ? 3 : hits[i].b == XB_LOGO_WALL ? 0 : hits[i].b == XB_LOGO_SIGN ? 1 : 2];
@@ -202,31 +409,44 @@ int main(void)
         if (xb_logo_hits(hits, 16)) bad = 4;
         for (i = 0; i <= LOGO_SOLIDS; ++i) {
             a = &logo_bodies[i];
-            speed = (float)length(a->v);
+            speed = length(a->v);
+            if (!(speed == speed) || !(a->p[0] == a->p[0]) || !(a->way[0] == a->way[0])) far = 3;
+            if (speed > LOGO_MOST * (i < LOGO_SOLIDS ? LOGO_PACE : LOGO_FLOAT) * 1.0001 ||
+                length(a->turn) > LOGO_MOST * (i < LOGO_SOLIDS ? LOGO_SPIN : LOGO_TUMBLE) * 1.0001) far = 2;
             if (i < LOGO_SOLIDS) {
                 if (speed > top) top = speed;
-                apart += speed; ++moved;
-                if (fabs(a->p[0]) > 4.0 / 3 || fabs(a->p[1]) > 1 ||
-                    a->p[2] < LOGO_EYE || a->p[2] > LOGO_EYE + 2) far = 1;
-            } else {
-                if (speed > LOGO_PACE * 1.5f) far = 2;
-                for (k = 0; k < 3; ++k) {
-                    if (fabs(a->angle[k] - logo_lie[k]) > sway) sway = (float)fabs(a->angle[k] - logo_lie[k]);
-                    if (fabs(a->p[k] - at[k]) > .05) at[k] = 99;
-                }
+                apart += speed; ++steps;
+            }
+            /* It starts as the picture has it, a solid leaning out of the
+             * open side and into the logo: that is eased away at first. */
+            if (t < 3) continue;
+            if (walled(i) > .02) far = 1;
+            for (j = i + 1; j <= LOGO_SOLIDS; ++j) {
+                was = logo_gap(i, j, logo_shapes[i].round + logo_shapes[j].round, at);
+                if (was >= 0 && logo_shapes[i].round + logo_shapes[j].round - was > deep)
+                    deep = logo_shapes[i].round + logo_shapes[j].round - was;
             }
         }
+        for (k = 0; k < 3; ++k) if (fabs(g->p[k] - c[k]) > moved[k]) moved[k] = fabs(g->p[k] - c[k]);
+        /* Which way the logo's face looks. */
+        ++eighth[(g->way[2] < 0) | (g->way[5] < 0) << 1 | (g->way[8] < 0) << 2];
     }
-    check(far == 0, far == 1 ? "a solid left the room" : "the logo was sent flying");
+    check(far == 0, far == 1 ? "something left the room" : far == 2 ? "something went or turned too fast" :
+                    "the motion came to no number");
+    check(deep < .02, "nothing is far inside anything else");
     check(bad == 0, bad == 1 ? "a meeting names what cannot meet" : bad == 2 ? "a meeting has no speed, or too much" :
                     bad == 3 ? "a meeting is outside the room" : "meetings told once were told again");
     check(met[0] > 50 && met[1] > 10 && met[2] > 10 && met[3] > 0,
           "solids meet walls, the logo and one another, and the logo meets a wall");
     check(met[0] + met[1] + met[2] + met[3] < 6000, "and not at every step");
-    check(top <= LOGO_FASTEST * 1.0001f, "no solid goes faster than the most");
-    check(apart / moved > LOGO_PACE * .8 && apart / moved < LOGO_PACE * 1.5, "the solids keep near their slow pace");
-    check(sway > .03 && sway < .35, "the logo sways, and never turns its back");
-    check(at[0] == 99 && at[1] == 99 && at[2] == 99, "the logo drifts every way in a wide room");
+    check(top > LOGO_PACE * 1.2, "a solid that has met another has gone faster for it");
+    check(apart / steps > LOGO_PACE * .8 && apart / steps < LOGO_PACE * 1.5, "the solids keep near their slow pace");
+    check(moved[0] > .05 && moved[1] > .05 && moved[2] > .05, "the logo drifts every way in a wide room");
+    seen = 0;
+    for (k = 0; k < 8; ++k) if (eighth[k]) ++seen;
+    check(seen >= 6 && eighth[0] + eighth[1] + eighth[2] + eighth[3] > 200 &&
+          eighth[4] + eighth[5] + eighth[6] + eighth[7] > 200,
+          "the logo turns any which way: its face and its back are both seen");
     for (i = 0; i < XB_LOGO_PARTS; ++i) check(rigid(logo.parts[i].place), "a part is still placed without stretching");
 
     /* A window that changes shape goes on from where the motion was. */
@@ -237,12 +457,22 @@ int main(void)
         for (k = 0; k < 3; ++k)
             if (fabs(before[i].p[k] - logo_bodies[i].p[k]) > apart) apart = fabs(before[i].p[k] - logo_bodies[i].p[k]);
     check(apart < 1e-6 && logo_clock > 599, "a new shape of window does not start the motion again");
+    /* What the narrower room leaves outside its walls comes in, and gently. */
+    was = 0;
+    for (i = 0; i <= LOGO_SOLIDS; ++i) if (walled(i) > was) was = walled(i);
+    xb_logo_move(&logo, logo_clock + .05);
+    deep = 0;
+    for (i = 0; i <= LOGO_SOLIDS; ++i) if (walled(i) > deep) deep = walled(i);
+    check(was < .02 || (deep < was && deep > was - .05), "what a narrower room leaves outside comes in gently");
+    for (t = logo_clock; t < 640; t += .05) xb_logo_move(&logo, t);
+    for (i = 0; i <= LOGO_SOLIDS; ++i) check(walled(i) < .02, "and all the way in");
+    xb_logo_hits(hits, 16);
     /* Time that goes back starts it again; a long pause is not caught up. */
     xb_logo_move(&logo, 0);
     check(logo_clock == 0 && fabs(logo_bodies[0].p[0] - logo_start[0][0]) < 1e-6, "an earlier time starts again");
     check(xb_logo_hits(hits, 16) == 0 && xb_logo_hits(NULL, 0) == 0, "and nothing has met yet");
     xb_logo_move(&logo, 500);
-    check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_FASTEST * 1.01, "a long pause is one second of motion");
+    check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_MOST * LOGO_PACE * 1.01, "a long pause is one second of motion");
 
     if (failures) return 1;
     printf("logo tests passed\n");
