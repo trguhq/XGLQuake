@@ -463,9 +463,9 @@ At each size 25 cases completed, and every check of the picture passed. The
 other nine, every case that needs illumination, were not run: XGL reports
 lighting in software on this board, and xglbench 0.9.8 timed illumination
 only where XGL reported it in hardware. 0.9.9 runs them, and a second run
-on the same machine a day later, 11 cases in a 320x240 window, all
-completed and checked, gave the figures for lights and for state changes
-below:
+with it (the same XGL device, visual and XGL build in its log), 11 cases
+in a 320x240 window, all completed and checked, gave the figures for
+lights and for state changes below:
 
 ```sh
 ./xglbench -medium -test probe/lighting/,probe/state/ -csv ffb-light.csv >ffb-light.txt 2>&1
