@@ -565,7 +565,7 @@ for an ear to say.
 
 ### cgsixdemo
 
-`cgsixdemo` is the picture alone, as a program of its own:
+`cgsixdemo` is the animation alone as a program of its own:
 
 ```sh
 gmake demo
@@ -1262,7 +1262,8 @@ not as free throughput with no latency tradeoff.
 ## The summary sheet
 
 From 0.9.11 every report ends with a summary sheet for each window size:
-what the board does in plain units, beside a Sun ZX taken as 1.0x. `-summary`
+what the board does in plain units, beside a Sun ZX taken as 1x (the last
+column, `ZX=1x`), in lines that fit an 80-column terminal. `-summary`
 prints the sheet and nothing else:
 
 ```sh
@@ -1278,22 +1279,28 @@ two runs in [hardware](../docs/hardware.md#creator3d):
 
 ```
 Summary for 320x240 on Sun:FFB (synthetic tests, not Quake FPS)
-  Beside a Sun ZX in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.
-  ZX = 1.0x: how many times as fast as the ZX this board is; above 1 is faster.
-  Measure                              This board                         Sun ZX                      ZX = 1.0x
-  Small smooth triangles, unlit        566,000 a second (1.77 us each)    236,000 a second (4.24 us)  2.4x
-  The same in strips of 32             1,470,000 a second (0.68 us each)  not measured
-  One drawing call                     4.9 us                             33 us                       6.7x
-  Illumination, no light on            1.18 us more a triangle            2.3 us more                 1.9x
-  Each point light                     1.45 us more a triangle            1.84 us more                1.3x
-  Change between lit and unlit         16 us                              540 us                      34x
-  Filling, triangles of 1,086 pixels   68.5 Mpixel a second               not measured
-  Clear, color and depth               0.06 ms                            0.42 ms                     6.6x
-  Clear, depth only                    0.06 ms (1,200 Mpixel a second)    2.80 ms (27 Mpixel)         44x
-  Blending, four large layers          1.01x the opaque time              not measured
-  Frame: 2,048 triangles and HUD       6.3 ms to draw                     not measured
-  Buffer switches                      60.1 a second (16.63 ms)           76.2 a second (13.12 ms)    the display's rate
+Sun ZX: in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.
+ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.
+/s: in one second. us: microseconds. Mpixel: a million pixels.
+Measure                           This board           Sun ZX             ZX=1x
+Small smooth triangles, unlit     566,000/s, 1.77 us   236,000/s, 4.24 us  2.4x
+The same in strips of 32          1,470,000/s, 0.68 us not measured
+One drawing call                  4.9 us               33 us               6.7x
+Illumination, no light on         +1.18 us a triangle  +2.3 us             1.9x
+Each point light                  +1.45 us a triangle  +1.84 us            1.3x
+Change between lit and unlit      16 us                540 us               34x
+Filling, 1,086-pixel triangles    68.5 Mpixel/s        not measured
+Clear, color and depth            0.06 ms              0.42 ms             6.6x
+Clear, depth only                 0.06 ms              2.80 ms              44x
+Blending, four large layers       1.01x opaque time    not measured
+Frame: 2,048 triangles and HUD    6.3 ms to draw       not measured
+Buffer switches (display's rate)  60.1/s, 16.63 ms     76.2/s, 13.12 ms
 ```
+
+From 0.9.29 the sheet is laid out for an 80-column terminal: no line is
+longer than 79 characters. To fit, a rate is written `566,000/s`, a cost
+added to each triangle `+1.18 us`, and the depth-only clear gives its time
+alone, without the pixels a second it works out to.
 
 | Row | From the cases | What it says |
 | --- | --- | --- |
@@ -1304,7 +1311,7 @@ Summary for 320x240 on Sun:FFB (synthetic tests, not Quake FPS)
 | Each point light | `lit-point-1` to the most lights run | What each further point light adds to a lit triangle. |
 | Change between lit and unlit | `probe/state/lit-unlit-grouped`, `-alternating` | The cost of one change of state. |
 | Filling | `fill/large/z-on` | Million pixels a second, from triangles large enough that pixels set the time. |
-| Clear, color and depth; depth only | `overhead/color-depth-clear`, `overhead/depth-clear` | The time of a clear, and for depth alone the pixels a second. |
+| Clear, color and depth; depth only | `overhead/color-depth-clear`, `overhead/depth-clear` | The time of one clear. The ZX's depth-only time is worked out for this window from its 27 million pixels a second. |
 | Blending, four large layers | the two `transparency/*/far-to-near` cases | Blended time over opaque time. |
 | Frame | `frame/cached/depth-1` | Drawing time of a whole frame, clear and HUD included, without the buffer switch. |
 | Buffer switches | `overhead/swap` | How many a second: the display's rate, which no frame rate can pass. |

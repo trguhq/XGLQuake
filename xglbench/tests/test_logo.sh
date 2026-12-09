@@ -63,6 +63,8 @@ grep '^logo-fresh 4072 3200240' "$log" >/dev/null || fail "the picture was not m
 grep '^trial,320,240,"logo/animated",ok,1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV trial row"
 grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV summary row"
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
+awk '/^Logo moving, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
+    fail "the moving picture's summary row does not fit 80 columns"
 grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
 test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
 # Its line is after the table's heading and before the first case's.
@@ -86,6 +88,8 @@ test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still
 test "$(places)" = 1 || fail "the still picture moved"
 grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || fail "no CSV row for the still picture"
 grep 'Logo picture, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
+awk '/^Logo picture, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
+    fail "the still picture's summary row does not fit 80 columns"
 # Three seconds of it, nearly all waiting: 0.1 second at a time.
 test "$(grep -c '^clock-sleep 0.100000000' "$log")" -ge 25 || fail "the still picture was not left up"
 # The later of the two is the one that counts.

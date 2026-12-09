@@ -494,10 +494,19 @@ fi
 # report, and the only thing with -summary, where the CSV is still whole.
 sheet_row()
 {
-    awk -v a="  $1 " -v b=" $2" -v c=" $3  " -v d="$4" '
+    awk -v a="$1 " -v b=" $2" -v c=" $3" -v d="$4" '
+        BEGIN { last = d == "" ? c : d }
         index($0, a) == 1 && index($0, b) && index($0, c) &&
-        (d == "" ? $0 ~ / $/ : substr($0, length($0) - length(d) + 1) == d) { found = 1 }
+        substr($0, length($0) - length(last) + 1) == last { found = 1 }
         END { exit !found }' "$test_dir/output" || fail "summary row missing or wrong: $1"
+}
+# The sheet is for an 80-column terminal: no line of it reaches the last
+# column, and none ends in spaces.
+sheet_fits()
+{
+    sed -n '/^Summary for /,$p' "$test_dir/output" |
+        awk 'length($0) > 79 || / $/ { bad = 1 } END { exit bad }' ||
+        fail "a summary line is wider than 79 characters or ends in spaces: $1"
 }
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
     "$bench" -medium -winsize 320 240 -csv "$test_dir/full.csv" \
@@ -510,18 +519,23 @@ awk '/^Elapsed run time/ { e = NR } /^Summary for / { s = NR } END { exit !(e &&
     "$test_dir/output" || fail "summary is not after the test data"
 test "$(tail -1 "$test_dir/output")" = '34 of 34 planned cases completed.' || fail "summary does not end the report"
 if grep 'times the pixels' "$test_dir/output" >/dev/null; then fail "320x240 was called unlike the ZX's window"; fi
-sheet_row 'Small smooth triangles, unlit' '250,000 a second (4.00 us each)' '236,000 a second (4.24 us)' ' 1.1x'
-sheet_row 'The same in strips of 32' '833,000 a second (1.20 us each)' 'not measured' ''
+grep -x 'Measure                           This board           Sun ZX             ZX=1x' \
+    "$test_dir/output" >/dev/null || fail "summary column headings missing or moved"
+sheet_row 'Small smooth triangles, unlit' '250,000/s, 4.00 us' '236,000/s, 4.24 us' ' 1.1x'
+sheet_row 'The same in strips of 32' '833,000/s, 1.20 us' 'not measured' ''
 sheet_row 'One drawing call' '4.4 us' '33 us' ' 7.5x'
-sheet_row 'Illumination, no light on' '2.00 us more a triangle' '2.3 us more' ' 1.1x'
-sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
-sheet_row 'Blending, four large layers' '1.00x the opaque time' 'not measured' ''
+sheet_row 'Illumination, no light on' '+2.00 us a triangle' '+2.3 us' ' 1.1x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+sheet_row 'Blending, four large layers' '1.00x opaque time' 'not measured' ''
 sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' 'not measured' ''
 sheet_row 'Clear, color and depth' 'ms' '0.42 ms' 'x'
-sheet_row 'Clear, depth only' 'Mpixel a second)' '2.80 ms (27 Mpixel)' 'x'
-sheet_row 'Buffer switches' 'a second (' '76.2 a second (13.12 ms)' "the display's rate"
-grep '^  Filling, triangles of 1,086 pixels  *[0-9,.]* Mpixel a second  *not measured' "$test_dir/output" \
+sheet_row 'Clear, depth only' 'ms' '2.80 ms' 'x'
+sheet_row "Buffer switches (display's rate)" 'ms' '76.2/s, 13.12 ms' ''
+grep "^Buffer switches (display's rate)  *[0-9.]*/s, [0-9.]* ms  *76.2/s, 13.12 ms\$" "$test_dir/output" \
+    >/dev/null || fail "buffer switch row lacks its rate"
+grep '^Filling, 1,086-pixel triangles  *[0-9,.]* Mpixel/s  *not measured$' "$test_dir/output" \
     >/dev/null || fail "filling row missing or wrong"
+sheet_fits "medium at 320x240"
 sed -n '/^Summary for /,$p' "$test_dir/output" >"$test_dir/sheet"
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
     "$bench" -medium -winsize 320 240 -summary -csv "$test_dir/only.csv" \
@@ -540,9 +554,10 @@ test "$(wc -l <"$test_dir/only.csv")" -gt 34 || fail "-summary CSV is not comple
 # beside what the ZX would take for that many pixels.
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 640 480 -summary \
     -test probe/lighting,overhead/ >"$test_dir/output" 2>&1 || fail "-summary at 640x480 failed"
-grep '^  This window has 4.0 times the pixels' "$test_dir/output" >/dev/null || fail "larger window not noted"
-sheet_row 'Clear, depth only' 'Mpixel a second)' '11.21 ms (27 Mpixel)' 'x'
-sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
+grep '^This window has 4.0 times the pixels' "$test_dir/output" >/dev/null || fail "larger window not noted"
+sheet_row 'Clear, depth only' 'ms' '11.21 ms' 'x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+sheet_fits "640x480"
 if grep 'strips of\|One drawing call\|Filling' "$test_dir/output" >/dev/null; then
     fail "a summary row was made from cases that did not run"
 fi
@@ -551,10 +566,16 @@ fi
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 320 240 -summary \
     -test probe/lighting/unlit-color,probe/lighting/lit-lights-off-1,probe/lighting/lit-point-1 \
     >"$test_dir/output" 2>&1 || fail "-summary with one light failed"
-sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+# The widest window, the most triangles and a slow board still fit.
+XB_TEST_CLOCK_STEP=.001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -winsize 4096 4096 \
+    -triangles 16384 -summary -seconds .001 -warmup 0 -repeats 1 >"$test_dir/output" 2>&1 || true
+grep '^Summary for 4096x4096 ' "$test_dir/output" >/dev/null || fail "no summary at the largest window"
+grep '^Measure ' "$test_dir/output" >/dev/null || fail "the largest window gave no summary rows"
+sheet_fits "4096x4096 with 16,384 triangles"
 "$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest 1 -summary \
     -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>&1 || fail "-summary of a plain case failed"
-grep -x '  None of the cases this sheet draws on completed at this size.' "$test_dir/output" >/dev/null \
+grep -x 'None of the cases this sheet draws on completed at this size.' "$test_dir/output" >/dev/null \
     || fail "an empty summary was not said to be empty"
 test "$(tail -1 "$test_dir/output")" = '1 of 1 planned cases completed.' || fail "-summary lost the count of cases"
 XB_TEST_CLOCK_STEP=.000001 "$bench" -long -summary -seconds .001 -warmup 0 -repeats 1 -rest 1 \
