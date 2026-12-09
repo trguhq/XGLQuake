@@ -1390,7 +1390,6 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;
     logo->daylight_heading.z = .832f;
     logo->fade[0] = .36f; logo->fade[1] = 1.77f;
-    logo->lamp_shade = .5f;
     /* Everything goes on from where it is: a wall that has moved inside a
      * solid brings it in at its next step. */
     xb_logo_move(logo, logo_clock < 0 ? 0 : logo_clock);

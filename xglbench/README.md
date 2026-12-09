@@ -100,7 +100,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.32`). Its last
+The version is the first line of every report (`xglbench 0.9.33`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -438,16 +438,10 @@ XGL does the rest:
   place is counted twice however many things shade it from one light.
 - The patches are gathered by which lights they are out of, as many as 32
   sets, and each set is drawn as triangles of the wall's own color, just
-  off the wall. XGL lights them with the far light switched off
-  (`XGL_3D_CTX_LIGHT_SWITCHES`) if it is one of the set, and with each
-  lamp of the set turned down to half (`XGL_LIGHT_COLOR`), then puts the
-  lamps back. So a shadow is dark only of its own lights and keeps the
-  others' colors. Nothing is painted darker by hand.
-- A lamp's shadow takes half of that lamp's light and not all of it. A
-  solid glows from all of itself, and XGL's light for it is a point at
-  its middle: a point's shadows, at full strength, were too heavy for
-  how bright the lamps are. The far light's shadow takes all of the far
-  light.
+  off the wall, with exactly those lights switched off
+  (`XGL_3D_CTX_LIGHT_SWITCHES`). XGL lights them with the lights that are
+  left, so a shadow is dark only of its own lights and keeps the others'
+  colors. Nothing is painted darker by hand.
 - All of such a square is drawn again, its lit patches too, so that XGL
   lights both sides of a shadow's edge at the same places and the two
   differ only by the lights that are off.
@@ -1628,8 +1622,7 @@ three lights or more, that a shadow is behind what throws it, that a lamp
 throws none of its own solid, and that where two lights' shadows cross
 the wall is out of both and of nothing else. `build/test_native_logo`
 checks that mock XGL is asked to draw each set straight after the room
-with the far light off and the lamps turned down exactly as the set says,
-and that every light is on and as bright as it was made again after.
+with exactly its own lights off, and every light on again after.
 `tests/test_logo.sh` checks the option, the note and the demo's closing
 line.
 

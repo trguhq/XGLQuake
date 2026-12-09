@@ -220,10 +220,6 @@ typedef struct {
     float view[4][4];         /* XGL's view transform: the eye looks along z */
     int triangles;
     float ambient, fade[2];   /* fade: a lamp's two attenuation terms */
-    /* How much of a lamp's light its shadow takes away: a lamp shines from
-     * all of its solid and not from a point, so less than all. The far
-     * light's shadow takes all of the far light. */
-    float lamp_shade;
     xb_rgb daylight;          /* one light from far off, and the way it shines */
     xb_point daylight_heading;
     /* How much of what is behind a solid shows through it: 0, or .25 for
