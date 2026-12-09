@@ -461,8 +461,8 @@ specifications. The subsections are those of the [ZX](#sun-zx) above.
 
 At each size 25 cases completed, and every check of the picture passed. The
 other nine, every case that needs illumination, were not run: XGL reports
-lighting in software on this board, and xglbench times illumination only
-where XGL reports it in hardware (see
+lighting in software on this board, and xglbench 0.9.8 timed illumination
+only where XGL reported it in hardware. From 0.9.9 it runs them (see
 [below](#triangles-illumination-and-lights-2)).
 
 Times are drawing times without the clear, which adds 0.06 ms at 320x240
@@ -512,24 +512,28 @@ been run on this board.
   4.2. Four times the pixels took the same time, so at these sizes it is
   the points sent that set the time, not the pixels.
 - XGL reports lighting in software here: the board draws, and the
-  processor works out each light. The renderer asks XGL to illuminate the
-  walls a dynamic light reaches, as on every board, so on this one that
-  work falls to the processor. What it costs has not been measured, nor
-  whether more than four lights are taken.
-- xglbench runs these cases when told that software is acceptable, in
-  about three minutes. The same option also stops it insisting on direct
-  access to the board, so the figures count for the game only if the log's
-  `Drawable:` line still says `DGA: yes`. This has not been tried.
+  processor works out each light.
+- XGLQuake uses XGL's lights on this board as on every other. It prints
+  what XGL reports of lighting at startup and does not act on it: the walls
+  a dynamic light reaches are illuminated by XGL point lights, four at
+  `high`, whichever does the work. In play on a Creator3D that has been
+  fast enough, and the `high` figures in the
+  [README](../README.md#high-quality-on-a-creator3d-series-3-800x600)
+  include it.
+- What a light costs a triangle here has not been measured, nor whether
+  more than four are taken. xglbench 0.9.9 and later run the illuminated
+  cases on a board that reports software lighting, each marked
+  `XGL reports lighting in software`, in under two minutes:
 
 ```sh
-./xglbench -medium -allow-fallback -test probe/lighting/,probe/state/ -csv ffb-light.csv >ffb-light.txt 2>&1
+./xglbench -medium -test probe/lighting/,probe/state/ -csv ffb-light.csv >ffb-light.txt 2>&1
 ```
 
 ### State changes
 
 Not run: the cases change between illuminated and unlit drawing, and so
-were declined with the illumination cases. The command above includes
-them.
+were declined by xglbench 0.9.8 with the illumination cases. The command
+above includes them.
 
 Replacing the model transform was not timed.
 
@@ -675,8 +679,8 @@ minute for the key numbers, or three for all of them, from `xglbench`:
 Add `-winsize 800 600` to measure at the size the game is played at. The
 Elite3D m6's answers are [above](#elite3d-m6), from a 1024x768 run, and a
 Creator3D's [above](#creator3d), at 320x240 and 640x480, all but the lights:
-XGL lights in software on that board, and what a light costs there is still
-open. The ZX and the SX have not been run with 0.9.7 or later, so what more
+XGL lights in software on that board, which xglbench timed only from 0.9.9,
+so what a light costs there is still open. The ZX and the SX have not been run with 0.9.7 or later, so what more
 than four lights cost on them is still open, and what translucent water
 costs. A Creator3D Series 3 has drawn translucent water in the game, for
 11% of the frame rate of `demo2` at `high` at 800x600.

@@ -85,7 +85,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-Version 0.9.8 defaults to the **quick** profile at **320x240**, with a one-minute
+Version 0.9.9 defaults to the **quick** profile at **320x240**, with a one-minute
 elapsed-time limit:
 
 ```sh
@@ -121,6 +121,15 @@ path (CPU against XGL lighting, baked light, sampled-texture controls, menu
 and console text) are settled; they stay in the registry for `-test` and
 `-extralong`. The cases run in the order below, which is their priority: a
 run that meets its time limit loses the last ones first.
+
+From 0.9.9 the illuminated cases run on any board whose XGL can light at
+all, whether it reports lighting in hardware or in software. A Creator3D
+reports software: the board draws and the processor works out the lights,
+which is also what happens in the game there. Such a result carries the
+note `XGL reports lighting in software`, and the report's heading says the
+same. Only a device that reports no lighting is passed over. Before 0.9.9
+these cases needed `-allow-fallback`, which also gives up the requirement
+of direct access to the board.
 
 **Quick**, 16 cases, a board's key numbers:
 
@@ -897,9 +906,9 @@ not proof that every selected light configuration runs entirely in Leo
 hardware. Unsupported or incorrect paths remain skipped results, and real
 Solaris/ZX measurements are required to establish a useful rendering choice.
 Successful cases can also carry a note, printed in the console and saved in
-the CSV `reason` field, such as a reported software-lighting fallback when
-fallback is allowed. Read that note before treating a result as an
-accelerated lighting measurement.
+the CSV `reason` field, such as `XGL reports lighting in software` where
+the processor and not the board works out the lights. Read that note before
+treating a result as an accelerated lighting measurement.
 
 ## Bounded single-thread streaming
 

@@ -1168,6 +1168,9 @@ void xb_backend_info(FILE *out)
                  "supplied unit normals, both normal-flip options off, specular disabled.\n");
     fprintf(out, "Reported lighting support is coarse; it does not prove every light "
                  "type/count remains accelerated. XGL point positions use double precision.\n");
+    if (b.inquiry.lighting == XGL_INQ_SOFTWARE)
+        fprintf(out, "XGL reports lighting in software here: lit cases run all the same, "
+                     "and their times are the processor's work.\n");
     fprintf(out, "Native texture cases: 64x64 RGB mipmap, explicit XYZUV, pixel-level "
                  "perspective correction, REPLACE final RGB; point/bilinear/trilinear filters.\n");
     fprintf(out, "Texture execution unclassified; may use software. RGB/shading inquiry "
@@ -1691,6 +1694,21 @@ int xb_backend_lighting(const xb_light_state *state)
     return 1;
 }
 
+/* Illumination is timed wherever XGL can do it, in hardware or by the
+ * processor: a Creator3D reports software, and the game lights with XGL
+ * there all the same. Only a device with no lighting at all is declined. */
+static int lighting_unavailable(const xb_case *test)
+{
+    return test->xgl_lighting && b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED;
+}
+
+/* What a lit case's result says of where the lights were worked out. */
+static const char *lighting_note(const xb_case *test)
+{
+    if (!test->xgl_lighting || b.inquiry.lighting == XGL_INQ_HARDWARE) return NULL;
+    return "XGL reports lighting in software: the processor works out the lights; readback passed";
+}
+
 static int configure_lighting(const xb_case *test)
 {
     xb_light_state state;
@@ -1718,9 +1736,8 @@ static int configure_lighting(const xb_case *test)
         fail_kind(XB_FAILURE_UNSUPPORTED, "native lighting requires the Lambert model and 1..16 diffuse lights");
         return 0;
     }
-    if (b.hardware_lighting && b.inquiry.lighting != XGL_INQ_HARDWARE &&
-        (!b.allow_fallback || b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED)) {
-        fail_kind(XB_FAILURE_UNSUPPORTED, "XGL does not report hardware lighting; use -allow-fallback for supported software lighting");
+    if (lighting_unavailable(test)) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "XGL reports no lighting on this device");
         return 0;
     }
     illumination = b.hardware_lighting ?
@@ -1914,9 +1931,7 @@ int xb_backend_configure(const xb_case *test, const xb_mesh *mesh,
         copy_text(reason, size, b.inquiry.transparency == XGL_INQ_HARDWARE ?
             "blended opacity/order/Z readback passed; transparency reported in hardware" :
             "blended opacity/order/Z readback passed; diagnostic transparency fallback");
-    if (test->xgl_lighting && b.inquiry.lighting != XGL_INQ_HARDWARE)
-        copy_text(reason, size,
-            "diagnostic fallback: lighting not reported in hardware; readback passed");
+    if (lighting_note(test)) copy_text(reason, size, lighting_note(test));
     if (b.texture_filter != XB_TEXTURE_OFF) {
         char note[160];
         sprintf(note, "texture RGB/UV/wrap/filter/off gates passed (%s rows, %s words); "
