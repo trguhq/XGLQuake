@@ -33,7 +33,11 @@ gmake
 `gmake demo` builds `cgsixdemo` beside it from the same sources: the
 [opening picture](#the-opening-picture-and-cgsixdemo) as a program of its
 own. It takes the same `XGLHOME`, `OPENWINHOME` and `XGL_FIXED_HEADERS`
-settings as `gmake`.
+settings as `gmake`. The picture's showing and timing, and all of `-demo`,
+are in `xglbench_demo.c`, which xglbench links and which is `cgsixdemo`'s
+whole main program: `cgsixdemo` is linked without the benchmark's driver,
+`xglbench.c`, and is about a third less code for it. It takes its own
+options and no others.
 
 XGL's headers are taken from `/usr/openwin/include/xgl`, where Solaris 2.6
 and 7 install them, and its libraries from
@@ -100,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.33`). Its last
+The version is the first line of every report (`xglbench 0.9.34`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is

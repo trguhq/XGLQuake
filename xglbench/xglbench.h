@@ -286,6 +286,17 @@ void xb_watchdog_stop(void);
 int xb_watchdog_expired(void);
 /* Cheap cancellation query for native submission boundaries; no clock read. */
 int xb_cancel_requested(void);
+/* What a run shares with its opening picture, in xglbench_demo.c: whether it
+ * has been told to stop, its time limit and whether that has been reached,
+ * and -summary's quiet. */
+extern int xb_quit, xb_budget_reached, xb_summary_only;
+extern double xb_deadline;
+int xb_budget_expired(void);
+void xb_options_default(xb_options *o);
+/* The opening picture, shown for `limit` seconds and timed into r, or until
+ * Escape with no limit; and all of cgsixdemo and xglbench -demo. */
+double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r);
+int xb_demo(xb_options *o);
 
 /* Backend owns all native arrays; these functions never retain mesh pointers. */
 enum xb_failure xb_backend_failure(void);

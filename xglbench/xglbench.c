@@ -17,11 +17,6 @@
 #if XB_MAX_RESULTS < 2 * XB_MAX_CASES
 #error Result capacity must cover both default resolutions
 #endif
-static int xb_quit;
-static int xb_budget_reached;
-static double xb_deadline;
-/* -summary: the report goes nowhere and the progress lines are not shown. */
-static int xb_summary_only;
 /* How fast the opening picture was drawn: a result beside the cases', not
  * one of them. */
 static xb_result xb_logo_result;
@@ -38,44 +33,8 @@ static double profile_budget(const xb_options *o)
     return budgets[o->profile];
 }
 
-int xb_cancel_requested(void)
-{
-    return xb_budget_reached || xb_watchdog_expired();
-}
-
-/* Stop new work at completed phase boundaries. The independent watchdog
- * forces process exit after the grace period if an XGL call never returns. */
-static int budget_expired(void)
-{
-    if (xb_watchdog_expired() || (xb_deadline > 0 && xb_now() >= xb_deadline))
-        xb_budget_reached = 1;
-    return xb_budget_reached;
-}
-
 static void usage(FILE *f)
 {
-#ifdef XB_DEMO
-    fprintf(f,
-        "cgsixdemo (xglbench %s) - the picture a Sun GX board was known by, drawn,\n"
-        "lit and moved by XGL; the same as xglbench -demo\n"
-        "Usage: cgsixdemo [options]\n"
-        "  -noanimate         A still picture\n"
-        "  -nosound           No sound: glass, metal and wood as they meet, made by FM\n"
-        "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
-        "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
-        "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
-        "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
-        "  -notrans           the default on a Creator3D or an Elite3D; or not, anywhere\n"
-        "  -shadows           Shadows on the walls from every light: the processor finds\n"
-        "                     their edges, XGL lights them\n"
-        "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
-        "                     the display has no room); the window can be resized\n"
-        "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
-        "  -allow-fallback    Permit non-DGA/software/single-buffer devices\n"
-        "  -help              Show this help\n"
-        "Escape or closing the window stops it.\n", xb_version);
-    return;
-#endif
     fprintf(f,
         "xglbench %s - native Sun XGL geometry and lighting benchmark\n"
         "Usage: xglbench [options]\n"
@@ -158,15 +117,7 @@ static int options(int argc, char **argv, xb_options *o)
     static const double warmup[] = {.02, .03, .05, .1};
     static const double rest[] = {1.5, 2.5, 3, 2};
     static const int repeats[] = {1, 2, 2, 3};
-    memset(o, 0, sizeof(*o));
-    o->width = 320; o->height = 240;
-    o->seconds = o->warmup = o->rest = -1;
-    o->profile = XB_QUICK;
-    o->base_triangles = 512;
-    o->queue = 2; o->sim_fps = 15;
-#ifdef XB_DEMO
-    o->demo = 1;
-#endif
+    xb_options_default(o);
     profile_seen = 0;
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) {
@@ -789,7 +740,7 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     int width, height, changes;
     xb_light_state state;
     memset(f, 0, sizeof(*f));
-    if (budget_expired()) return 0;
+    if (xb_budget_expired()) return 0;
     start = xb_now();
     if (c->update == XB_REBUILD) {
         xb_backend_dimensions(&width, &height);
@@ -808,13 +759,13 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
         if ((changes & XB_UPDATE_LIGHTS) && !xb_backend_lighting(&state)) return 0;
     }
     prepared = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     if (c->work == XB_DRAW || c->work == XB_UI) {
         /* Identical depth history for every frame. Exclude this reset from render_ms. */
         xb_backend_clear(1, c->zbuffer);
         xb_backend_sync();
     }
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     render_start = xb_now();
     switch (c->work) {
     case XB_DRAW:
@@ -822,9 +773,9 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     case XB_FRAME:
     case XB_SCENE_FRAME:
         xb_backend_clear(1, c->zbuffer);
-        if (budget_expired()) goto cancelled;
+        if (xb_budget_expired()) goto cancelled;
         f->calls = xb_backend_draw(c->method, c->batch);
-        if (budget_expired()) goto cancelled;
+        if (xb_budget_expired()) goto cancelled;
         if (c->work == XB_FRAME && !xb_backend_ui(c->ui, sequence)) return 0;
         break;
     case XB_COLOR_CLEAR: xb_backend_clear(1, 0); break;
@@ -838,13 +789,13 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     }
     if (c->work != XB_SWAP) xb_backend_sync();
     rendered = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     if (c->work == XB_SWAP || presentation_case(c)) {
         xb_backend_swap();
         xb_backend_sync();
     }
     end = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     f->prepare = prepared - start;
     f->render = c->work == XB_SWAP ? 0 : rendered - render_start;
     f->present = (c->work == XB_SWAP || presentation_case(c)) ? end - rendered : 0;
@@ -889,242 +840,12 @@ static int events(xb_result *r)
         } else strcpy(r->reason, "window exposed/obscured during trial; measurement discarded");
         return 0;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached");
         return 0;
     }
     return 1;
-}
-
-/* How finely the opening picture is made: as asked, or by what the device is
- * known to manage. An SX draws a triangle in about four times a ZX's time;
- * a Creator3D or an Elite3D has time for more of them. */
-static int logo_detail(const xb_options *o)
-{
-    const char *device;
-    device = xb_backend_device();
-    if (o->detail) return o->detail;
-    if (!strncmp(device, "Sun:SX", 6)) return 1;
-    if (!strncmp(device, "Sun:FFB", 7) || !strncmp(device, "Sun:AFB", 7)) return 3;
-    return 2;
-}
-
-/* How much shows through the picture's solids: a quarter, which leaves them
- * 75% opaque, where it is asked for or the device is a Creator3D or an
- * Elite3D, which blend in hardware; and nothing where it is refused or XGL
- * says the device cannot blend. */
-static float logo_clear(const xb_options *o)
-{
-    static int said;
-    const char *device;
-    device = xb_backend_device();
-    if (o->notrans) return 0;
-    if (!o->trans && strncmp(device, "Sun:FFB", 7) && strncmp(device, "Sun:AFB", 7)) return 0;
-    if (xb_backend_blends()) return .25f;
-    if (o->trans && !said) {
-        fprintf(stderr, "-trans: XGL reports no transparency on %s; the solids are not seen through.\n", device);
-        said = 1;
-    }
-    return 0;
-}
-
-/* The opening picture and cgsixdemo are this one loop. With a limit the
- * picture is shown for that many seconds and its drawing is timed into r;
- * with none it is shown until Escape or the window closes. A picture in
- * motion is drawn again as soon as XGL has finished the last, and what is in
- * it is moved by the clock, so a slow device shows fewer pictures and the
- * same motion. A still one is drawn again only when the window needs it.
- * The caller says beforehand, with xb_logo_chance, whether the motion sets
- * off by chance or as written: the benchmark's does not go by chance.
- * What meets in a moving picture is heard, in cgsixdemo unless it is told
- * not, and in the benchmark's picture only when asked, for the processor
- * makes the sound and the time would not be the picture's alone.
- * Returns the seconds spent waiting, not drawing; r->triangles says whether
- * any picture was shown. */
-static double logo_show(const xb_options *o, double limit, int animate, xb_result *r)
-{
-    static xb_logo logo;
-    double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5];
-    unsigned long timed, counted;
-    size_t calls;
-    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit;
-    xb_logo_hit hits[16];
-    char label[32];
-    memset(r, 0, sizeof(*r));
-    xb_backend_dimensions(&width, &height);
-    if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
-    logo.clear = logo_clear(o);
-    if (o->shadows) xb_logo_shadows(&logo);
-    /* A first picture, not timed: XGL's first use of its lights and
-     * transforms is in it, and it says whether the picture can be drawn. */
-    xb_backend_clear(1, 1);
-    calls = xb_backend_logo(&logo, 1);
-    if (!calls) {
-        if (*xb_backend_error()) fprintf(stderr, "Opening picture not shown: %s\n", xb_backend_error());
-        return 0;
-    }
-    xb_backend_swap();
-    xb_backend_sync();
-    if (limit > 0 && !xb_summary_only)
-        fprintf(stderr, "Opening picture: %g seconds (-nologo for none)\n", limit);
-    start = since = last = xb_now();
-    memset(sum, 0, sizeof(sum));
-    timed = counted = 0;
-    idle = rate = 0;
-    fresh = spoiled = 0;
-    draw = 1;
-    text = o->fps && !(limit > 0);
-    sound = animate && (limit > 0 ? o->sound : !o->nosound) && xb_sound_open(width, height);
-    r->triangles = (size_t)logo.triangles;
-    for (;;) {
-        state = xb_backend_events();
-        if (!state) { xb_quit = 1; break; }
-        begun = xb_now();
-        if (limit > 0 && (begun - start >= limit || budget_expired())) break;
-        if (state < 0) {
-            xb_backend_dimensions(&w, &h);
-            if (w != width || h != height) {
-                width = w; height = h;
-                if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
-                logo.clear = logo_clear(o);
-                if (o->shadows) xb_logo_shadows(&logo);
-                if (sound) xb_sound_room(width, height);
-                fresh = 1;
-            }
-            /* What an exposed, covered or resized window does to a time is
-             * not this device's doing. The benchmark's picture is then not
-             * timed; cgsixdemo's is timed again from here. */
-            if (limit > 0) { if (animate || !timed) spoiled = 1; }
-            else { memset(sum, 0, sizeof(sum)); timed = 0; last = begun; }
-            draw = 1;
-        }
-        if (animate || draw) {
-            cpu = xb_cpu_now();
-            if (animate) {
-                xb_logo_move(&logo, begun - start);
-                /* The shadows move with what throws them: found again for
-                 * every picture, and that is in the time it is given. */
-                if (o->shadows) xb_logo_shadows(&logo);
-            }
-            if (sound) {
-                /* What met is struck, and heard from the side it met on. */
-                for (hit = xb_logo_hits(hits, 16); hit-- > 0;)
-                    xb_sound_hit(hits[hit].a, hits[hit].b, hits[hit].speed,
-                                 width > height ? hits[hit].x * height / width : hits[hit].x);
-                xb_sound_run(xb_now());
-            }
-            moved = xb_now();
-            xb_backend_clear(1, 1);
-            calls = xb_backend_logo(&logo, fresh);
-            if (text && rate > 0) {
-                sprintf(label, "%.1f FPS", rate);
-                if (!xb_backend_text(label)) text = 0;
-            }
-            xb_backend_sync();
-            drawn = xb_now();
-            xb_backend_swap();
-            xb_backend_sync();
-            shown = xb_now();
-            if (sound) xb_sound_run(shown);
-            if (!calls) {
-                fprintf(stderr, "Opening picture stopped: %s\n",
-                        *xb_backend_error() ? xb_backend_error() : "it could not be drawn");
-                xb_quit = 1;
-                break;
-            }
-            fresh = draw = 0;
-            if (animate || !timed) {
-                /* In motion a picture's time is from the last one shown to
-                 * this one shown; a still one's is its own drawing. */
-                ++timed;
-                sum[0] += shown - (animate ? last : begun); sum[1] += moved - begun;
-                sum[2] += drawn - moved; sum[3] += shown - drawn;
-                sum[4] += xb_cpu_now() - cpu;
-                r->calls = calls;
-            }
-            last = shown;
-            ++counted;
-            if (!animate) {
-                /* A still picture's rate is what its one drawing took; it
-                 * is drawn once more to say so. */
-                if (text && !(rate > 0)) draw = 1;
-                rate = 1 / (shown - begun);
-            } else if (shown - since >= .5) {
-                rate = counted / (shown - since);
-                since = shown; counted = 0;
-            }
-        }
-        if (!animate) {
-            left = limit > 0 ? limit - (xb_now() - start) : .1;
-            if (left > .1) left = .1;
-            if (left > 0) {
-                if (!xb_sleep(left) && errno != EINTR) { perror("opening picture"); break; }
-                idle += left;
-            }
-        }
-    }
-    xb_backend_sync();
-    if (sound) xb_sound_close();
-    r->width = width; r->height = height;
-    strcpy(r->test.name, animate ? "logo/animated" : "logo/still");
-    r->test.work = XB_SCENE_FRAME; r->test.method = XB_MULTI; r->test.batch = 256;
-    r->test.zbuffer = r->test.perspective = r->test.xgl_lighting = 1;
-    r->test.shade = XB_SMOOTH; r->test.lighting = XB_LIGHT_LAMBERT;
-    r->test.lights = 5; r->test.moving = animate;
-    r->test.base_triangles = logo.triangles;
-    r->triangles = (size_t)logo.triangles;
-    r->bytes = r->input_bytes = r->triangles * 3 * sizeof(xb_logo_corner);
-    if (!timed || spoiled) {
-        r->failure = XB_FAILURE_ERROR;
-        strcpy(r->reason, timed ? "window exposed, covered or resized during the opening picture; not timed" :
-                                  "the opening picture was stopped before it was timed");
-        return idle;
-    }
-    r->passed = r->samples = 1;
-    r->frames = timed;
-    r->total[0] = r->median = r->low = r->high = sum[0] / timed;
-    r->prepare[0] = r->prep_median = sum[1] / timed;
-    r->render[0] = r->render_median = sum[2] / timed;
-    r->present[0] = r->present_median = sum[3] / timed;
-    r->cpu[0] = sum[4] / timed;
-    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s; %s",
-            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", o->shadows ? ", shadows" : "",
-            sound ? "in motion, and the processor making its sound" :
-            animate ? "in motion" : "the second drawing of two");
-    return idle;
-}
-
-/* cgsixdemo, and xglbench -demo: the picture and nothing else. */
-static int demo(xb_options *o)
-{
-    const xb_result *r = &xb_logo_result;
-    const char *clear, *shade;
-    int failed;
-    if (!o->force_size) o->width = o->height = 512;
-    if (!xb_backend_open(o, o->width, o->height)) {
-        fprintf(stderr, "XGL setup failed: %s\n", xb_backend_error());
-        xb_backend_close();
-        return 1;
-    }
-    printf("cgsixdemo (xglbench %s) on %s: Escape or closing the window stops it.\n",
-           xb_version, xb_backend_device());
-    fflush(stdout);
-    logo_show(o, 0, !o->noanimate, &xb_logo_result);
-    failed = !r->triangles || *xb_backend_error();
-    clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
-    shade = strstr(r->reason, ", shadows") ? ", wall shadows" : "";
-    if (r->passed && !o->noanimate)
-        printf("%lu lit triangles a picture at detail %d%s%s, %dx%d: %.1f pictures a second "
-               "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height, 1 / r->median,
-               r->render_median * 1000, r->present_median * 1000, r->frames);
-    else if (r->passed)
-        printf("%lu lit triangles at detail %d%s%s, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height,
-               r->render_median * 1000, r->present_median * 1000);
-    xb_backend_close();
-    return failed;
 }
 
 /* Sleep after completed work, never inside a measured trial. Expose events
@@ -1136,11 +857,11 @@ static void rest_device(double seconds, int width, int height)
 {
     double until, left;
     int result, actual_width, actual_height;
-    if (seconds <= 0 || xb_quit || budget_expired()) return;
+    if (seconds <= 0 || xb_quit || xb_budget_expired()) return;
     xb_backend_sync();
     if (!xb_summary_only) fprintf(stderr, "Rest: %.2f seconds\n", seconds);
     until = xb_now() + seconds;
-    while (!xb_quit && !budget_expired()) {
+    while (!xb_quit && !xb_budget_expired()) {
         result = xb_backend_events();
         if (!result) {
             fprintf(stderr, "Run stopped during a rest: %s\n",
@@ -1183,7 +904,7 @@ typedef struct {
 static void backend_reason(xb_result *r, const char *fallback)
 {
     const char *message;
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached");
         return;
@@ -1228,7 +949,7 @@ static int pipeline_window(xb_result *r, xb_mesh *mesh,
         prepared = xb_now() - start;
         window->prepare += prepared;
         if (tracks_updates(&r->test)) record_preparation(&window->updates, changes, prepared);
-        if (budget_expired()) {
+        if (xb_budget_expired()) {
             backend_reason(r, "profile time budget reached"); okay = 0; break;
         }
         start = xb_now();
@@ -1236,7 +957,7 @@ static int pipeline_window(xb_result *r, xb_mesh *mesh,
         if (!calls) {
             backend_reason(r, "stream submission failed"); okay = 0; break;
         }
-        if (budget_expired()) {
+        if (xb_budget_expired()) {
             backend_reason(r, "profile time budget reached"); okay = 0; break;
         }
         xb_backend_post();
@@ -1355,7 +1076,7 @@ static void measure(const xb_options *o, xb_result *r, const int *valid,
         strcpy(r->reason, c->area > 0 ? "calibrated triangle does not fit, or allocation/input limit failure" :
                                       "geometry allocation or input limit failure"); return;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached"); goto done;
     }
@@ -1363,7 +1084,7 @@ static void measure(const xb_options *o, xb_result *r, const int *valid,
         r->failure = backend_failure();
         goto done;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached"); goto done;
     }
@@ -2371,7 +2092,7 @@ int main(int argc, char **argv)
     parsed = options(argc, argv, &o);
     if (parsed == 2) return 0;
     if (!parsed) { usage(stderr); return 2; }
-    if (o.demo) return demo(&o);
+    if (o.demo) return xb_demo(&o);
     count = make_cases(cases);
     for (i = 0; i < count; ++i) {
         cases[i].sim_fps = o.sim_fps;
@@ -2459,7 +2180,7 @@ int main(int argc, char **argv)
     logo_idle = 0;
     if (!o.nologo) {
         xb_logo_chance(0);
-        logo_idle = logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
+        logo_idle = xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
                               &xb_logo_result);
     }
     printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
@@ -2523,7 +2244,7 @@ int main(int argc, char **argv)
     if (!xb_backend_has_hardware())
         printf("FALLBACK/TEST RUN: results do not establish the accelerated ZX performance path.\n");
     nresult = 0; successes = 0;
-    for (s = 0; s < sizes && !xb_quit && !budget_expired(); ++s) {
+    for (s = 0; s < sizes && !xb_quit && !xb_budget_expired(); ++s) {
         active_start = s ? xb_now() : run_start + logo_idle;
         w = o.force_size ? o.width : (s ? 640 : 320);
         h = o.force_size ? o.height : (s ? 480 : 240);
@@ -2532,7 +2253,7 @@ int main(int argc, char **argv)
         }
         xb_backend_dimensions(&w, &h);
         printf("\nDrawable: %dx%d\n", w, h);
-        for (m = 0; m < XB_METHODS && !budget_expired(); ++m) {
+        for (m = 0; m < XB_METHODS && !xb_budget_expired(); ++m) {
             validation[m][0] = '\0';
             valid[m] = xb_backend_validate((enum xb_method)m, validation[m], sizeof(validation[m]));
             validation_failure[m] = valid[m] ? XB_FAILURE_NONE : xb_backend_failure();
@@ -2545,7 +2266,7 @@ int main(int argc, char **argv)
         printf("%-38s %9s %9s %9s %9s %10s %6s\n", "Test", "total_ms", "prep_ms",
             "render_ms", "swap_ms", "done/sec", "calls");
         if (!s && xb_logo_result.triangles) print_logo(csv, &xb_logo_result);
-        for (i = 0; i < selected && !xb_quit && !budget_expired(); ++i) {
+        for (i = 0; i < selected && !xb_quit && !xb_budget_expired(); ++i) {
             r = &results[nresult++]; r->test = cases[order[i]]; r->width = w; r->height = h;
             if (!xb_summary_only) fprintf(stderr, "[%dx%d] %s\n", w, h, r->test.name);
             active_start = xb_now();

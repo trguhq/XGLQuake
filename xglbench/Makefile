@@ -50,9 +50,9 @@ endif
 # file and links. The version is in xglbench_version.c for the same reason.
 # "make clean" is needed only when a setting given to make is changed
 # (XGL_FIXED_HEADERS, XB_FBIO, XB_THREADS, CFLAGS and the like).
-COMMON = xglbench.c xglbench_scene.c xglbench_lighting.c xglbench_timer.c xglbench_watchdog.c \
+COMMON = xglbench.c xglbench_demo.c xglbench_scene.c xglbench_lighting.c xglbench_timer.c xglbench_watchdog.c \
          xglbench_logo.c xglbench_sound.c xglbench_version.c
-NATIVE_OBJS = build/xglbench.o build/xglbench_scene.o \
+NATIVE_OBJS = build/xglbench.o build/xglbench_demo.o build/xglbench_scene.o \
               build/xglbench_lighting.o build/xglbench_timer.o build/xglbench_watchdog.o \
               build/xglbench_logo.o build/xglbench_sound.o build/xglbench_version.o build/xglbench_xgl.o
 
@@ -94,14 +94,17 @@ build/%.o: %.c xglbench.h
 xglbench: $(NATIVE_OBJS)
 	$(CC) $(LDFLAGS) $(XGL_LDFLAGS) $(XGL_RPATH) -o $@ $(NATIVE_OBJS) $(XGL_LIBS) $(THREAD_LIBS)
 
-# The same sources: XB_DEMO makes -demo what the program does.
-build/cgsixdemo.o: xglbench.c xglbench.h
+# xglbench_demo.c is the opening picture and -demo; with XB_DEMO it has a
+# main of its own, and cgsixdemo is linked without the benchmark's driver,
+# xglbench.c, which is about a third of xglbench's code.
+DEMO_OBJS = $(filter-out build/xglbench.o build/xglbench_demo.o,$(NATIVE_OBJS))
+build/cgsixdemo.o: xglbench_demo.c xglbench.h
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) -c xglbench.c -o $@
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) -c xglbench_demo.c -o $@
 
-cgsixdemo: build/cgsixdemo.o $(filter-out build/xglbench.o,$(NATIVE_OBJS))
+cgsixdemo: build/cgsixdemo.o $(DEMO_OBJS)
 	$(CC) $(LDFLAGS) $(XGL_LDFLAGS) $(XGL_RPATH) -o $@ build/cgsixdemo.o \
-	    $(filter-out build/xglbench.o,$(NATIVE_OBJS)) $(XGL_LIBS) $(THREAD_LIBS)
+	    $(DEMO_OBJS) $(XGL_LIBS) $(THREAD_LIBS)
 
 # The test includes the picture's source, to set how its motion starts.
 build/test_logo: tests/test_logo.c xglbench_logo.c xglbench.h
@@ -151,14 +154,14 @@ build/xglbench-profile-test: $(COMMON) tests/test_backend.c tests/test_profile_c
 build/cgsixdemo-test: $(COMMON) tests/test_backend.c tests/test_profile_clock.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO -DXB_PROFILE_TEST_CLOCK -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ $(filter-out xglbench_timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
+	    -o $@ $(filter-out xglbench.c xglbench_timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
 
 # Solaris compilers define sun and sparc as 1 before the first line, so a
 # variable or a member of either name compiles on a development host and
 # fails there. Compile every source once with both defined.
 solaris-names-check:
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -I. -fsyntax-only $(COMMON) tests/test_backend.c
-	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -DXB_DEMO -I. -fsyntax-only xglbench.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -DXB_DEMO -I. -fsyntax-only xglbench_demo.c
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
 
 check: solaris-names-check \
