@@ -4,7 +4,7 @@
  * all but one, so notices of windows destroyed are in the queue before the
  * chosen window is ever shown. Only its own may end the run. */
 #include <assert.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 static int display_token;
 static XEvent queue[8];

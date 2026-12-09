@@ -5,8 +5,8 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
-#include "../xglbench_logo.c"
+#include "../xgl.c"
+#include "../logo.c"
 
 static int context_token, model_token, view_token, light_tokens[XB_LOGO_PARTS];
 static int light_num, light_num_sets, switches_on, depth_mode, cull, selector;

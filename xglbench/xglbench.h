@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-/* The version is in xglbench_version.c, alone: a new version compiles that
+/* The version is in version.c, alone: a new version compiles that
  * file and no other. Every other source includes this header, so a change
  * here compiles them all. */
 extern const char xb_version[];
@@ -195,7 +195,7 @@ void xb_lighting_state(const xb_case *test, unsigned long sequence,
 xb_rgb xb_lighting_evaluate(const xb_light_state *state, const xb_point *position,
                             const xb_point *normal, const xb_rgb *material);
 
-/* The picture a Sun GX board was known by. xglbench_logo.c makes triangles
+/* The picture a Sun GX board was known by. logo.c makes triangles
  * and says where they, the eye and the lights are; XGL lights, places and
  * projects every one of them. A corner is XGL's point with a color and a
  * normal, field for field. */
@@ -256,7 +256,7 @@ void xb_logo_chance(int chance);
 typedef struct { int a, b; float speed, x, y, z; } xb_logo_hit;
 int xb_logo_hits(xb_logo_hit *hits, int most);
 
-/* xglbench_sound.c: what those meetings sound like. Glass for the solids,
+/* sound.c: what those meetings sound like. Glass for the solids,
  * metal for the logo, wood for the walls, and the room's own echo: two
  * operator FM, worked out by the processor with adds, shifts and two small
  * tables, and played through Solaris's /dev/audio as the game plays its
@@ -286,7 +286,7 @@ void xb_watchdog_stop(void);
 int xb_watchdog_expired(void);
 /* Cheap cancellation query for native submission boundaries; no clock read. */
 int xb_cancel_requested(void);
-/* What a run shares with its opening picture, in xglbench_demo.c: whether it
+/* What a run shares with its opening picture, in demo.c: whether it
  * has been told to stop, its time limit and whether that has been reached,
  * and -summary's quiet. */
 extern int xb_quit, xb_budget_reached, xb_summary_only;

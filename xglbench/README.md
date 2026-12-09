@@ -34,7 +34,7 @@ gmake
 [opening picture](#the-opening-picture-and-cgsixdemo) as a program of its
 own. It takes the same `XGLHOME`, `OPENWINHOME` and `XGL_FIXED_HEADERS`
 settings as `gmake`. The picture's showing and timing, and all of `-demo`,
-are in `xglbench_demo.c`, which xglbench links and which is `cgsixdemo`'s
+are in `demo.c`, which xglbench links and which is `cgsixdemo`'s
 whole main program: `cgsixdemo` is linked without the benchmark's driver,
 `xglbench.c`, and is about a third less code for it. It takes its own
 options and no others.
@@ -84,7 +84,7 @@ After the first build, `gmake` compiles only what has changed. Each source
 file is an object of its own under `build/`: after a `git pull` that changes
 one or two files, those are compiled and the program is linked, and
 `gmake demo` reuses the same objects. The version is alone in
-`xglbench_version.c`, so a new version compiles those few lines. Every
+`version.c`, so a new version compiles those few lines. Every
 source includes `xglbench.h`, so a change to it compiles them all.
 `gmake clean` is needed only when a setting given to `gmake` changes, such
 as `XGL_FIXED_HEADERS`, `XB_FBIO`, `XB_THREADS` or `CFLAGS`: give the same
@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.34`). Its last
+The version is the first line of every report (`xglbench 0.9.35`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -483,7 +483,7 @@ pictures of the same motion, and as many as XGL can finish.
   slow pace, turning slowly about each axis. In `cgsixdemo` and `-demo` the
   direction and the turning are chosen by chance, and each run starts
   differently. The benchmark's picture sets off the same way every run, from
-  the table `logo_set` in `xglbench_logo.c`, and things meet in its 5
+  the table `logo_set` in `logo.c`, and things meet in its 5
   seconds, so the work of their meeting is in its time.
 - Chance is a small generator of the program's own, started from the time of
   day. It asks nothing of the system's library, which differs from one
@@ -540,7 +540,7 @@ with a short echo. `cgsixdemo` and `-demo` have sound unless given
   bell ratio, 1 to 1.4, at E4, ringing 2.4 seconds with overtones at no whole
   multiples. Wood is his drum ratio, a knock of a seventh of a second near
   A3, never quite the same note twice. All of it is one table in
-  `xglbench_sound.c`, `sound_patch`, which is the place to change a sound.
+  `sound.c`, `sound_patch`, which is the place to change a sound.
 - **No multiplying.** GCC's default SPARC code calls a subroutine to
   multiply, so the loops that make samples only add, shift and look up: a
   wave and its loudness are kept as logarithms, in two tables of 512 and 256
@@ -839,7 +839,7 @@ make clean
 make XB_FBIO=1
 ```
 
-If that fails to compile in `xglbench_xgl.c`, rebuild with plain `make`.
+If that fails to compile in `xgl.c`, rebuild with plain `make`.
 
 The two switch probes clear both buffers first, so the window stays black
 instead of flickering between leftover images.

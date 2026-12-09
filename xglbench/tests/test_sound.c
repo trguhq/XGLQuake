@@ -2,7 +2,7 @@
  * made of, and dies away; the room answers and falls silent; nothing clips.
  * It cannot say what any of it sounds like to an ear.
  * GPL-2.0-or-later; see COPYING. */
-#include "../xglbench_sound.c"
+#include "../sound.c"
 #include <assert.h>
 
 #define SECOND XB_SOUND_RATE

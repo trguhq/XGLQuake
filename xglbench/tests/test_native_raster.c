@@ -5,7 +5,7 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 typedef struct {
     Xgl_usgn32 depth, width, height;

@@ -47,14 +47,14 @@ endif
 
 # Each source is compiled to an object of its own, and only when it or
 # xglbench.h has changed: after a change to one file, "make" compiles that
-# file and links. The version is in xglbench_version.c for the same reason.
+# file and links. The version is in version.c for the same reason.
 # "make clean" is needed only when a setting given to make is changed
 # (XGL_FIXED_HEADERS, XB_FBIO, XB_THREADS, CFLAGS and the like).
-COMMON = xglbench.c xglbench_demo.c xglbench_scene.c xglbench_lighting.c xglbench_timer.c xglbench_watchdog.c \
-         xglbench_logo.c xglbench_sound.c xglbench_version.c
-NATIVE_OBJS = build/xglbench.o build/xglbench_demo.o build/xglbench_scene.o \
-              build/xglbench_lighting.o build/xglbench_timer.o build/xglbench_watchdog.o \
-              build/xglbench_logo.o build/xglbench_sound.o build/xglbench_version.o build/xglbench_xgl.o
+COMMON = xglbench.c demo.c scene.c lighting.c timer.c watchdog.c \
+         logo.c sound.c version.c
+NATIVE_OBJS = build/xglbench.o build/demo.o build/scene.o \
+              build/lighting.o build/timer.o build/watchdog.o \
+              build/logo.o build/sound.o build/version.o build/xgl.o
 
 .PHONY: all native demo sdk-check check solaris-names-check syntax-check native-contract-check clean
 all: native
@@ -94,49 +94,49 @@ build/%.o: %.c xglbench.h
 xglbench: $(NATIVE_OBJS)
 	$(CC) $(LDFLAGS) $(XGL_LDFLAGS) $(XGL_RPATH) -o $@ $(NATIVE_OBJS) $(XGL_LIBS) $(THREAD_LIBS)
 
-# xglbench_demo.c is the opening picture and -demo; with XB_DEMO it has a
+# demo.c is the opening picture and -demo; with XB_DEMO it has a
 # main of its own, and cgsixdemo is linked without the benchmark's driver,
 # xglbench.c, which is about a third of xglbench's code.
-DEMO_OBJS = $(filter-out build/xglbench.o build/xglbench_demo.o,$(NATIVE_OBJS))
-build/cgsixdemo.o: xglbench_demo.c xglbench.h
+DEMO_OBJS = $(filter-out build/xglbench.o build/demo.o,$(NATIVE_OBJS))
+build/cgsixdemo.o: demo.c xglbench.h
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) -c xglbench_demo.c -o $@
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) -c demo.c -o $@
 
 cgsixdemo: build/cgsixdemo.o $(DEMO_OBJS)
 	$(CC) $(LDFLAGS) $(XGL_LDFLAGS) $(XGL_RPATH) -o $@ build/cgsixdemo.o \
 	    $(DEMO_OBJS) $(XGL_LIBS) $(THREAD_LIBS)
 
 # The test includes the picture's source, to set how its motion starts.
-build/test_logo: tests/test_logo.c xglbench_logo.c xglbench.h
+build/test_logo: tests/test_logo.c logo.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
 	    -o $@ tests/test_logo.c -lm
 
 # As test_logo: the sound's source is included, to strike one thing alone.
-build/test_sound: tests/test_sound.c xglbench_sound.c xglbench.h
+build/test_sound: tests/test_sound.c sound.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -D_DEFAULT_SOURCE -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
 	    -o $@ tests/test_sound.c -lm
 
-build/test_scene: tests/test_scene.c xglbench_scene.c xglbench.h
+build/test_scene: tests/test_scene.c scene.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ tests/test_scene.c xglbench_scene.c -lm
+	    -o $@ tests/test_scene.c scene.c -lm
 
-build/test_timer: tests/test_timer.c xglbench_timer.c xglbench.h
+build/test_timer: tests/test_timer.c timer.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ tests/test_timer.c xglbench_timer.c -lm
+	    -o $@ tests/test_timer.c timer.c -lm
 
-build/test_lighting: tests/test_lighting.c xglbench_lighting.c xglbench_scene.c xglbench.h
+build/test_lighting: tests/test_lighting.c lighting.c scene.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ tests/test_lighting.c xglbench_lighting.c xglbench_scene.c -lm
+	    -o $@ tests/test_lighting.c lighting.c scene.c -lm
 
-build/test_watchdog: tests/test_watchdog.c xglbench_watchdog.c xglbench.h
+build/test_watchdog: tests/test_watchdog.c watchdog.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ tests/test_watchdog.c xglbench_watchdog.c
+	    -o $@ tests/test_watchdog.c watchdog.c
 
 # This executable tests scheduling and reports, not graphics performance.
 build/xglbench-test: $(COMMON) tests/test_backend.c xglbench.h
@@ -148,21 +148,21 @@ build/xglbench-test: $(COMMON) tests/test_backend.c xglbench.h
 build/xglbench-profile-test: $(COMMON) tests/test_backend.c tests/test_profile_clock.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_PROFILE_TEST_CLOCK -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ $(filter-out xglbench_timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
+	    -o $@ $(filter-out timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
 
 # cgsixdemo with the test double and the simulated clock.
 build/cgsixdemo-test: $(COMMON) tests/test_backend.c tests/test_profile_clock.c xglbench.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_DEMO -DXB_PROFILE_TEST_CLOCK -I. $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) \
-	    -o $@ $(filter-out xglbench.c xglbench_timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
+	    -o $@ $(filter-out xglbench.c timer.c,$(COMMON)) tests/test_backend.c tests/test_profile_clock.c -lm
 
 # Solaris compilers define sun and sparc as 1 before the first line, so a
 # variable or a member of either name compiles on a development host and
 # fails there. Compile every source once with both defined.
 solaris-names-check:
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -I. -fsyntax-only $(COMMON) tests/test_backend.c
-	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -DXB_DEMO -I. -fsyntax-only xglbench_demo.c
-	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -DXB_DEMO -I. -fsyntax-only demo.c
+	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Dsun=1 -Dsparc=1 -Itests/api_contract -I. -fsyntax-only xgl.c
 
 check: solaris-names-check \
        build/test_scene build/test_timer build/test_lighting build/test_watchdog build/test_logo \
@@ -180,15 +180,15 @@ check: solaris-names-check \
 # Modern development host only. The contract headers are NOT the Sun SDK.
 syntax-check:
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) $(LANGFLAGS) -pedantic -Wall -W -Werror \
-	    -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+	    -Itests/api_contract -I. -fsyntax-only xgl.c
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_THREADS -D_REENTRANT $(LANGFLAGS) -pedantic -Wall -W -Werror \
-	    -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+	    -Itests/api_contract -I. -fsyntax-only xgl.c
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_TEST_AUDIOIO $(LANGFLAGS) -pedantic -Wall -W -Werror \
-	    -Itests/api_contract -I. -fsyntax-only xglbench_sound.c
+	    -Itests/api_contract -I. -fsyntax-only sound.c
 
 # Modern host with a GNU-compatible linker only; links mock XGL functions.
 # Keep this separate from portable checks and the native Solaris build.
-build/test_native_%: tests/test_native_%.c xglbench_xgl.c xglbench.h \
+build/test_native_%: tests/test_native_%.c xgl.c xglbench.h \
                      $(wildcard tests/api_contract/X11/*.h) tests/api_contract/xgl/xgl.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -Itests/api_contract -I. \
@@ -196,16 +196,16 @@ build/test_native_%: tests/test_native_%.c xglbench_xgl.c xglbench.h \
 	    $(LDFLAGS) -o $@ $< -Wl,--gc-sections -lm
 
 # The threaded switch probe, run against mock XGL calls with host threads.
-build/test_native_thread: tests/test_native_thread.c xglbench_xgl.c xglbench.h \
+build/test_native_thread: tests/test_native_thread.c xgl.c xglbench.h \
                           $(wildcard tests/api_contract/X11/*.h) tests/api_contract/xgl/xgl.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(API_CPPFLAGS) -DXB_THREADS -D_REENTRANT -Itests/api_contract -I. \
 	    $(CFLAGS) $(LANGFLAGS) $(WARNFLAGS) -ffunction-sections -fdata-sections \
 	    $(LDFLAGS) -o $@ $< -Wl,--gc-sections -lm -lpthread
 
-build/test_native_logo: xglbench_logo.c
+build/test_native_logo: logo.c
 # The Solaris side of the sound, against a mock /dev/audio.
-build/test_native_sound: xglbench_sound.c tests/api_contract/sys/audioio.h
+build/test_native_sound: sound.c tests/api_contract/sys/audioio.h
 
 native-contract-check: build/test_native_raster build/test_native_render build/test_native_ui build/test_native_mesh \
                        build/test_native_window build/test_native_thread build/test_native_logo \

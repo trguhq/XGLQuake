@@ -89,7 +89,7 @@ static long mock_write(int fd, const void *bytes, size_t count)
 #define close mock_close
 #define ioctl mock_ioctl
 #define write mock_write
-#include "../xglbench_sound.c"
+#include "../sound.c"
 
 /* The logo struck, and a second of pictures, twenty a second. Returns the
  * frames the device was given. */

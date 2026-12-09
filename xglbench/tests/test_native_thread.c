@@ -7,7 +7,7 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <time.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 static int context_token;
 static pthread_t first_thread;

@@ -3,7 +3,7 @@
  * The picture's source is included, not linked, so that a test can say how
  * the motion starts and look at what moves.
  */
-#include "../xglbench_logo.c"
+#include "../logo.c"
 #include <stdio.h>
 #include <stdlib.h>
 

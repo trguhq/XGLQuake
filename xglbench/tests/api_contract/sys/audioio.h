@@ -1,5 +1,5 @@
 /* NOT Solaris's <sys/audioio.h>. The few names of audio(7I) that
- * xglbench_sound.c uses, as WinQuake/xgl_snd_sun.c uses them, so that a
+ * sound.c uses, as WinQuake/xgl_snd_sun.c uses them, so that a
  * development host can compile and exercise the Solaris side of the sound.
  * GPL-2.0-or-later; see COPYING. */
 #ifndef XB_CONTRACT_AUDIOIO_H

@@ -5,7 +5,7 @@
 #define xb_now xb_real_now
 #define xb_cpu_now xb_real_cpu_now
 #define xb_sleep xb_real_sleep
-#include "../xglbench_timer.c"
+#include "../timer.c"
 #undef xb_now
 #undef xb_cpu_now
 #undef xb_sleep

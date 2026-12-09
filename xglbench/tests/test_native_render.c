@@ -4,7 +4,7 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 enum mock_fault {
     MOCK_CORRECT, MOCK_NO_COLOR_CLEAR, MOCK_NO_DEPTH_CLEAR,
