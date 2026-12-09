@@ -698,10 +698,10 @@ From 0.9.11 each report ends with a
 [summary sheet](../xglbench/README.md#the-summary-sheet) that sets the
 board beside the ZX row by row (triangles a second, pixels a second, what a
 call, a light and a clear cost); `-summary` prints that sheet alone, and
-`-nowait` leaves out the rests between cases:
+`-norest` leaves out the rests between cases, after asking you to confirm:
 
 ```sh
-./xglbench -medium -nowait -summary
+./xglbench -medium -norest -summary
 ```
 
 Add `-winsize 800 600` to measure at the size the game is played at. The

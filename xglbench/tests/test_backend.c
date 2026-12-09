@@ -6,7 +6,7 @@
 #include <string.h>
 
 #ifdef XB_PROFILE_TEST_CLOCK
-int xb_test_paused(void);
+int xb_test_rested(void);
 void xb_test_advance(double seconds);
 static double test_draw_advance;
 static double test_ui_advance;
@@ -637,8 +637,8 @@ int xb_backend_ui(enum xb_ui ui, unsigned long sequence)
 int xb_backend_events(void)
 {
 #ifdef XB_PROFILE_TEST_CLOCK
-    if (getenv("XB_TEST_CANCEL_ON_PAUSE") && xb_test_paused()) {
-        test_log("pause-cancel", test_width, test_height);
+    if (getenv("XB_TEST_CANCEL_ON_REST") && xb_test_rested()) {
+        test_log("rest-cancel", test_width, test_height);
         test_error = "";
     test_failure = XB_FAILURE_NONE;
         return 0;

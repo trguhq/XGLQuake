@@ -8,7 +8,7 @@
 /* The last part goes up by one before every push that changes xglbench;
  * after 99 it returns to 0 and the middle part goes up, as XGLQuake's does
  * (0.1.99, then 0.2.0): 0.9.9, 0.9.10, ... 0.9.99, then 0.10.0. */
-#define XB_VERSION "0.9.12"
+#define XB_VERSION "0.9.13"
 #define XB_MAX_QUEUE 8
 #define XB_MAX_LIGHTS 16
 #define XB_STYLE_LAYERS 4
@@ -102,11 +102,11 @@ typedef struct {
     int no_error_detection;
     /* No rest after setup or between cases. The cases and their trials are
      * the profile's. */
-    int nowait;
+    int norest;
     /* Print the summary sheet and nothing else; the CSV is as ever. */
     int summary_only;
     enum xb_profile profile;
-    double seconds, warmup, pause;
+    double seconds, warmup, rest;
     const char *csv_path, *filter, *display;
 } xb_options;
 

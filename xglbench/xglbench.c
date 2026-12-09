@@ -62,8 +62,9 @@ static void usage(FILE *f)
         "  -seconds S         Minimum elapsed time per trial (profile default)\n"
         "  -warmup S          Warm-up per case, outside measurements\n"
         "  -repeats N         Repeated trials, 1..31 (profile default)\n"
-        "  -pause S           Minimum idle seconds (always also >= 2x active time)\n"
-        "  -nowait            No rest between cases; the profile is otherwise as it is\n");
+        "  -rest S            Minimum rest in seconds (always also >= 2x active time)\n"
+        "  -norest            No rest between cases, after a y/N question; the profile\n"
+        "                     is otherwise as it is\n");
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
     fprintf(f, "  -queue N           Streaming window, 1..8 work items (default 2)\n");
     fprintf(f,
@@ -77,9 +78,9 @@ static void usage(FILE *f)
     fprintf(f,
         "  -list              List selected cases without opening XGL\n"
         "  -help              Show this help\n"
-        "Choose one profile. Explicit timing/repeat/pause options override its\n"
+        "Choose one profile. Explicit timing/repeat/rest options override its\n"
         "defaults regardless of argument order; the profile time limit still applies.\n"
-        "Pauses are outside measurements. A watchdog forces exit after 10 seconds\n"
+        "Rests are outside measurements. A watchdog forces exit after 10 seconds\n"
         "of shutdown grace if a rendering call or cleanup does not return.\n"
         "Escape or closing the window stops the run. Keep the window unobscured.\n");
 }
@@ -114,11 +115,11 @@ static int options(int argc, char **argv, xb_options *o)
     enum xb_profile profile;
     static const double seconds[] = {.2, .25, .4, .5};
     static const double warmup[] = {.02, .03, .05, .1};
-    static const double pause[] = {1.5, 2.5, 3, 2};
+    static const double rest[] = {1.5, 2.5, 3, 2};
     static const int repeats[] = {1, 2, 2, 3};
     memset(o, 0, sizeof(*o));
     o->width = 320; o->height = 240;
-    o->seconds = o->warmup = o->pause = -1;
+    o->seconds = o->warmup = o->rest = -1;
     o->profile = XB_QUICK;
     o->base_triangles = 512;
     o->queue = 2; o->sim_fps = 15;
@@ -135,8 +136,8 @@ static int options(int argc, char **argv, xb_options *o)
                 fprintf(stderr, "Choose only one run profile.\n"); return 0;
             }
             o->profile = profile; profile_seen = 1;
-        } else if (!strcmp(argv[i], "-nowait")) {
-            o->nowait = 1;
+        } else if (!strcmp(argv[i], "-norest")) {
+            o->norest = 1;
         } else if (!strcmp(argv[i], "-summary")) {
             o->summary_only = 1;
         } else if (!strcmp(argv[i], "-list")) {
@@ -158,8 +159,8 @@ static int options(int argc, char **argv, xb_options *o)
         } else if (!strcmp(argv[i], "-repeats")) {
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_REPEATS, &o->repeats)) goto invalid;
             o->custom_timing = 1;
-        } else if (!strcmp(argv[i], "-pause")) {
-            if (++i >= argc || !parse_double(argv[i], 0, 3600, &o->pause)) goto invalid;
+        } else if (!strcmp(argv[i], "-rest")) {
+            if (++i >= argc || !parse_double(argv[i], 0, 3600, &o->rest)) goto invalid;
             o->custom_timing = 1;
         } else if (!strcmp(argv[i], "-queue")) {
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_QUEUE, &o->queue)) goto invalid;
@@ -183,11 +184,11 @@ static int options(int argc, char **argv, xb_options *o)
     }
     if (o->seconds < 0) o->seconds = seconds[o->profile];
     if (o->warmup < 0) o->warmup = warmup[o->profile];
-    if (o->nowait && o->pause >= 0) {
-        fprintf(stderr, "Choose -nowait or -pause, not both.\n"); return 0;
+    if (o->norest && o->rest >= 0) {
+        fprintf(stderr, "Choose -norest or -rest, not both.\n"); return 0;
     }
-    if (o->nowait) o->pause = 0;
-    if (o->pause < 0) o->pause = pause[o->profile];
+    if (o->norest) o->rest = 0;
+    if (o->rest < 0) o->rest = rest[o->profile];
     if (!o->repeats) o->repeats = repeats[o->profile];
     return 1;
 invalid:
@@ -827,27 +828,27 @@ static int events(xb_result *r)
 /* Sleep after completed work, never inside a measured trial. Expose events
  * here do not invalidate an earlier sample. Resizing would invalidate the
  * next case's labels, so it stops the run; recoverable case errors are reset
- * by the next configure(), just as they are without pauses.
+ * by the next configure(), just as they are without rests.
  */
-static void idle_pause(double seconds, int width, int height)
+static void rest_device(double seconds, int width, int height)
 {
     double until, left;
     int result, actual_width, actual_height;
     if (seconds <= 0 || xb_quit || budget_expired()) return;
     xb_backend_sync();
-    if (!xb_summary_only) fprintf(stderr, "Idle pause: %.2f seconds\n", seconds);
+    if (!xb_summary_only) fprintf(stderr, "Rest: %.2f seconds\n", seconds);
     until = xb_now() + seconds;
     while (!xb_quit && !budget_expired()) {
         result = xb_backend_events();
         if (!result) {
-            fprintf(stderr, "Run stopped during idle pause: %s\n",
+            fprintf(stderr, "Run stopped during a rest: %s\n",
                 *xb_backend_error() ? xb_backend_error() : "interrupted by user");
             xb_quit = 1;
             return;
         }
         xb_backend_dimensions(&actual_width, &actual_height);
         if (actual_width != width || actual_height != height) {
-            fprintf(stderr, "Drawable changed size during idle pause; run stopped.\n");
+            fprintf(stderr, "Drawable changed size during a rest; run stopped.\n");
             xb_quit = 1;
             return;
         }
@@ -857,7 +858,7 @@ static void idle_pause(double seconds, int width, int height)
         if (left <= 0) break;
         if (left > .1) left = .1;
         if (!xb_sleep(left) && errno != EINTR) {
-            perror("idle pause"); xb_quit = 1; return;
+            perror("rest"); xb_quit = 1; return;
         }
     }
 }
@@ -866,8 +867,8 @@ static void rest_after_work(const xb_options *o, double active, int width, int h
 {
     double rest;
     rest = active * 2;
-    if (rest < o->pause || o->nowait) rest = o->pause;
-    idle_pause(rest, width, height);
+    if (rest < o->rest || o->norest) rest = o->rest;
+    rest_device(rest, width, height);
 }
 
 typedef struct {
@@ -1815,6 +1816,32 @@ static void compare_sizes(const xb_result *r, int count)
            "  Native UI covers different areas at each size; its text/layout work need not scale by four.\n");
 }
 
+/* -norest keeps the device drawing for the whole run, so the person is told
+ * and asked first. The question goes to the terminal: to stderr, and to the
+ * controlling terminal as well when stderr has been sent to a file and the
+ * answer is typed. Anything but y, or no answer, is no. */
+static int norest_agreed(double drawing)
+{
+    static const char question[] =
+        "-norest: the board will draw nonstop for the whole run, about %.0f seconds of\n"
+        "drawing besides setup, with none of the rests xglbench takes between cases.\n"
+        "Continue? [y/N] ";
+    FILE *terminal;
+    int c, answer;
+    fprintf(stderr, question, drawing);
+    fflush(stderr);
+    if (isatty(0) && !isatty(2) && (terminal = fopen("/dev/tty", "w")) != NULL) {
+        fprintf(terminal, question, drawing);
+        fclose(terminal);
+    }
+    do c = getchar(); while (c == ' ' || c == '\t');
+    answer = c;
+    while (c != '\n' && c != EOF) c = getchar();
+    /* A typed answer ends the line on the screen; a piped one does not. */
+    if (!isatty(0)) fputc('\n', stderr);
+    return answer == 'y' || answer == 'Y';
+}
+
 /* The summary sheet: what the board does in the units a reader thinks in,
  * beside a Sun ZX taken as 1.0x. The ZX's figures are measurements, not
  * specifications: xglbench runs of November 2026 on a SPARCstation 10 with
@@ -2023,23 +2050,27 @@ int main(int argc, char **argv)
     planned = selected * sizes;
     active = o.warmup + o.seconds * o.repeats;
     nominal = active * 2;
-    if (nominal < o.pause || o.nowait) nominal = o.pause;
+    if (nominal < o.rest || o.norest) nominal = o.rest;
     nominal = planned * active + (planned - 1) * nominal;
     budget = profile_budget(&o);
+    if (o.norest && !norest_agreed(nominal)) {
+        fprintf(stderr, "Not run.\n");
+        return 1;
+    }
     printf("Profile: %s; %d selected cases x %d resolution(s) = %d planned\n",
         profile_name(o.profile), selected, sizes, planned);
-    printf("Nominal active + minimum idle: %.1f seconds before setup, validation and slow-frame overhead.\n",
+    printf("Nominal active + minimum rest: %.1f seconds before setup, validation and slow-frame overhead.\n",
         nominal);
     if (budget > 0)
-        printf("Time limit: %.0f seconds including setup and idle; incomplete tests are discarded.\n", budget);
-    if (o.custom_timing) printf("Custom trial/idle settings; profile time limit is unchanged.\n");
-    if (o.nowait)
-        printf("No idle after setup or between cases, with -nowait: the device is not rested for\n"
+        printf("Time limit: %.0f seconds including setup and rests; incomplete tests are discarded.\n", budget);
+    if (o.custom_timing) printf("Custom trial/rest settings; profile time limit is unchanged.\n");
+    if (o.norest)
+        printf("No rest after setup or between cases, with -norest: the device is not rested for\n"
                "twice the time it worked, as it is without. The cases and trials are the profile's.\n");
     else
-        printf("Idle after setup and between cases: at least %.2f seconds or twice preceding active time.\n",
-               o.pause);
-    printf("Idle time is outside measurements; no temperature monitoring or thermal guarantee.\n"
+        printf("Rest after setup and between cases: at least %.2f seconds or twice preceding active time.\n",
+               o.rest);
+    printf("Rest time is outside measurements; no temperature monitoring or thermal guarantee.\n"
            "Watchdog: force process exit after 10 seconds of shutdown grace.\n");
     fflush(stdout);
     csv = NULL;
@@ -2197,7 +2228,7 @@ int main(int argc, char **argv)
            planned, successes, failures[XB_FAILURE_API], failures[XB_FAILURE_VALIDATION],
            failures[XB_FAILURE_UNSUPPORTED], failures[XB_FAILURE_ERROR],
            failures[XB_FAILURE_TIME_LIMIT], failures[XB_FAILURE_NOT_RUN]);
-    printf("Elapsed run time: %.1f seconds (including setup and idle).\n", xb_now() - run_start);
+    printf("Elapsed run time: %.1f seconds (including setup and rests).\n", xb_now() - run_start);
     if (o.summary_only) {
         fflush(stdout);
         if (dup2(report, 1) < 0) perror("-summary");

@@ -5,10 +5,10 @@ set -eu
 
 bench=${1:-./build/xglbench-test}
 
-# Remove the optional minimum pause; mandatory protective rest still applies.
+# Remove the optional minimum rest; mandatory protective rest still applies.
 run_bench()
 {
-    "$bench" -pause 0 "$@"
+    "$bench" -rest 0 "$@"
 }
 test_dir=build/cli-test-$$
 mkdir -p "$test_dir"

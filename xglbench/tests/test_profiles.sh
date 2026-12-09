@@ -25,11 +25,11 @@ expect_fail()
 
 expect_fail -quick -medium -list
 expect_fail -long -extralong -list
-expect_fail -pause
-expect_fail -pause -1
-expect_fail -pause nan
-expect_fail -pause inf
-expect_fail -pause 1garbage
+expect_fail -rest
+expect_fail -rest -1
+expect_fail -rest nan
+expect_fail -rest inf
+expect_fail -rest 1garbage
 
 # Listing is read-only and selection is deterministic. Medium adds work to
 # quick; long runs medium coverage at two sizes; extralong retains all cases.
@@ -127,13 +127,13 @@ grep 'No test names match' "$test_dir/output" >/dev/null ||
     fail "a profile-looking filter value was parsed as a profile flag"
 
 # Fine virtual-clock increments and short explicit samples finish the selected
-# workloads quickly. Even -pause 0 retains mandatory protective idle periods.
+# workloads quickly. Even -rest 0 retains mandatory protective rests.
 for profile in quick medium long extralong; do
     XB_TEST_CLOCK_STEP=.001 XB_TEST_LOG="$test_dir/$profile.log" \
-        "$bench" "-$profile" -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+        "$bench" "-$profile" -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest 0 \
         >"$test_dir/output" 2>&1 || fail "$profile failed to complete short samples"
     grep "Profile: $profile" "$test_dir/output" >/dev/null || fail "missing $profile label"
-    grep 'Nominal active + minimum idle:' "$test_dir/output" >/dev/null || fail "missing nominal estimate"
+    grep 'Nominal active + minimum rest:' "$test_dir/output" >/dev/null || fail "missing nominal estimate"
     grep '^open 320 240$' "$test_dir/$profile.log" >/dev/null || fail "$profile first resolution"
     case "$profile" in
         quick|medium)
@@ -163,12 +163,12 @@ for profile in quick medium long extralong; do
     grep "$settings" "$test_dir/output" >/dev/null || fail "$profile sample defaults changed"
 done
 
-# Explicit timing, resolution and pause overrides work on either side of the
+# Explicit timing, resolution and rest overrides work on either side of the
 # profile flag. Profiles change defaults, never override an explicit value.
 for order in before after; do
     case "$order" in
-        before) set -- -sim-fps 60 -seconds .001 -warmup 0 -repeats 2 -pause 0 -winsize 192 128 -long ;;
-        after) set -- -long -sim-fps 60 -seconds .001 -warmup 0 -repeats 2 -pause 0 -winsize 192 128 ;;
+        before) set -- -sim-fps 60 -seconds .001 -warmup 0 -repeats 2 -rest 0 -winsize 192 128 -long ;;
+        after) set -- -long -sim-fps 60 -seconds .001 -warmup 0 -repeats 2 -rest 0 -winsize 192 128 ;;
     esac
     XB_TEST_LOG="$test_dir/override-$order.log" \
         "$bench" "$@" -triangles 8 -test submit/multi_polygon/batch-128 \
@@ -182,14 +182,14 @@ for order in before after; do
     fi
 done
 
-# Cooling occurs between completed cases, never in a trial or after the last
+# Rest occurs between completed cases, never in a trial or after the last
 # case. The same virtual draw workload must produce the same measured times.
-for pause in 0 .5; do
-    XB_TEST_LOG="$test_dir/pause-$pause.log" "$bench" -quick -test texture/ \
-        -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause "$pause" \
-        -csv "$test_dir/pause-$pause.csv" >"$test_dir/output" 2>&1 || fail "pause $pause run"
+for rest in 0 .5; do
+    XB_TEST_LOG="$test_dir/rest-$rest.log" "$bench" -quick -test texture/ \
+        -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest "$rest" \
+        -csv "$test_dir/rest-$rest.csv" >"$test_dir/output" 2>&1 || fail "rest $rest run"
 done
-grep '^clock-sleep ' "$test_dir/pause-0.log" >/dev/null || fail "zero minimum pause disabled mandatory rest"
+grep '^clock-sleep ' "$test_dir/rest-0.log" >/dev/null || fail "zero minimum rest disabled mandatory rest"
 awk '
     /^lighting-configure / { cases++ }
     /^clock-sleep / {
@@ -200,7 +200,7 @@ awk '
         for (i=1; i<10; ++i) if (!rested[i]) bad++
         if (cases != 10 || !sleeps || bad) exit 1
     }
-' "$test_dir/pause-.5.log" || fail "cooling placement or event polling interval is incorrect"
+' "$test_dir/rest-.5.log" || fail "rest placement or event polling interval is incorrect"
 awk -F, '
     FNR == 1 {
         file++
@@ -218,7 +218,7 @@ awk -F, '
         }
     }
     END { if (!record || !name || !status || !total || compared != 10 || bad) exit 1 }
-' "$test_dir/pause-0.csv" "$test_dir/pause-.5.csv" || fail "idle time leaked into reported throughput"
+' "$test_dir/rest-0.csv" "$test_dir/rest-.5.csv" || fail "rest time leaked into reported throughput"
 
 # Native UI formatting/layout/draw work belongs inside measured render and
 # total time. Advancing only its mock draw clock must not affect scene-only
@@ -232,7 +232,7 @@ for workload in ui frame scene; do
     for delay in 0 .05; do
         XB_TEST_CLOCK_STEP=.001 XB_TEST_UI_ADVANCE="$delay" \
             "$bench" -quick -winsize 320 240 -test "$selected" -triangles 8 \
-            -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+            -seconds .001 -warmup 0 -repeats 1 -rest 0 \
             -csv "$test_dir/ui-time-$workload-$delay.csv" >"$test_dir/output" 2>&1 ||
             fail "$workload native UI timing sample failed"
     done
@@ -266,10 +266,10 @@ for workload in ui frame scene; do
         fail "$workload native UI cost escaped rendering time or affected another phase"
 done
 
-# Opening consumes the fixed profile budget even with explicit sample/pause
+# Opening consumes the fixed profile budget even with explicit sample/rest
 # overrides. Once opening exhausts it, no workload should be configured.
 if XB_TEST_OPEN_ADVANCE=70 XB_TEST_LOG="$test_dir/open-expiry.log" \
-    "$bench" -quick -seconds .001 -warmup 0 -repeats 1 -pause 0 -triangles 8 \
+    "$bench" -quick -seconds .001 -warmup 0 -repeats 1 -rest 0 -triangles 8 \
     -csv "$test_dir/open-expiry.csv" >"$test_dir/output" 2>&1; then
     fail "explicit timing overrides removed the protective deadline"
 fi
@@ -309,7 +309,7 @@ awk -F, '
 for draw in 4 5; do
     if XB_TEST_CLOCK_STEP=.001 XB_TEST_DRAW_ADVANCE=70 XB_TEST_DRAW_ADVANCE_AT="$draw" \
         XB_TEST_LOG="$test_dir/expiry-$draw.log" "$bench" -quick \
-        -test submit/multi_polygon/batch-128 -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+        -test submit/multi_polygon/batch-128 -seconds .001 -warmup 0 -repeats 1 -rest 0 \
         -triangles 8 -csv "$test_dir/expiry-$draw.csv" >"$test_dir/output" 2>&1; then
         fail "expired partial/final trial reported success"
     fi
@@ -334,7 +334,7 @@ done
 if XB_TEST_CLOCK_STEP=.001 XB_TEST_DRAW_ADVANCE=70 XB_TEST_DRAW_ADVANCE_AT=4 \
     XB_TEST_LOG="$test_dir/frame-expiry.log" "$bench" -quick \
     -test frame/lighting/cpu-flat/point-1/depth-0 -seconds .001 -warmup 0 \
-    -repeats 1 -pause 0 -triangles 8 >"$test_dir/output" 2>&1; then
+    -repeats 1 -rest 0 -triangles 8 >"$test_dir/output" 2>&1; then
     fail "expired scene draw reported a completed frame"
 fi
 awk '
@@ -351,7 +351,7 @@ for draw in 1 4; do
     XB_TEST_CLOCK_STEP=.001 XB_TEST_DRAW_ADVANCE=2 XB_TEST_DRAW_ADVANCE_AT="$draw" \
         XB_TEST_LOG="$test_dir/slow-$draw.log" "$bench" -quick \
         -test submit/multi_polygon/batch-128,submit/triangle_list/batch-128 \
-        -seconds .001 -warmup 0 -repeats 1 -pause 0 -triangles 8 >"$test_dir/output" 2>&1 ||
+        -seconds .001 -warmup 0 -repeats 1 -rest 0 -triangles 8 >"$test_dir/output" 2>&1 ||
         fail "one slow case made the whole run fail"
     grep "^draw-advance $draw 2$" "$test_dir/slow-$draw.log" >/dev/null || fail "slow frame was not injected"
     grep 'one frame took 2\.[0-9]* s (limit 1 s); case abandoned' "$test_dir/output" >/dev/null ||
@@ -453,7 +453,7 @@ XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -wi
     >"$test_dir/output" 2>&1 || fail "three lighting probes failed"
 mesh_line 'Lights probe, render microseconds a triangle (medians of the trials): unlit 4.00, 1 point light 7.50, 4 point lights 12.00, 16 point lights 30.00.'
 mesh_line 'Each further point light adds, in microseconds a triangle: about 1.50 from 1 to 4, about 1.50 from 4 to 16.'
-"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest 0 \
     -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>&1 || fail "plain case failed"
 if grep 'Lights probe\|Water probe\|Four large layers\|Buffer switches alone' "$test_dir/output" >/dev/null; then
     fail "a probe that did not run was reported"
@@ -525,64 +525,99 @@ XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -wi
     -test probe/lighting/unlit-color,probe/lighting/lit-lights-off-1,probe/lighting/lit-point-1 \
     >"$test_dir/output" 2>&1 || fail "-summary with one light failed"
 sheet_row 'Each point light' '1.50 us more a triangle' '1.84 us more' ' 1.2x'
-"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -pause 0 -summary \
+"$bench" -quick -winsize 320 240 -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest 0 -summary \
     -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>&1 || fail "-summary of a plain case failed"
 grep -x '  None of the cases this sheet draws on completed at this size.' "$test_dir/output" >/dev/null \
     || fail "an empty summary was not said to be empty"
 test "$(tail -1 "$test_dir/output")" = '1 of 1 planned cases completed.' || fail "-summary lost the count of cases"
-XB_TEST_CLOCK_STEP=.000001 "$bench" -long -summary -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+XB_TEST_CLOCK_STEP=.000001 "$bench" -long -summary -seconds .001 -warmup 0 -repeats 1 -rest 0 \
     -test overhead/color-depth-clear >"$test_dir/output" 2>&1 || fail "-summary at two sizes failed"
 test "$(grep -c '^Summary for ' "$test_dir/output")" = 2 || fail "two sizes did not give two summaries"
 grep -x 'Summary for 640x480 on Test:double (synthetic tests, not Quake FPS)' "$test_dir/output" \
     >/dev/null || fail "second size has no summary"
 
-# -nowait does not rest at all, after setup or after a case, whatever the
+# -norest does not rest at all, after setup or after a case, whatever the
 # profile's rest and however long a case took; cases and trials are the
 # profile's own. Without it the same run rests after each.
 for profile in quick medium long; do
     "$bench" "-$profile" -list >"$test_dir/with.list" || fail "$profile list"
-    "$bench" "-$profile" -nowait -list >"$test_dir/nowait.list" || fail "$profile -nowait list"
-    cmp -s "$test_dir/with.list" "$test_dir/nowait.list" || fail "-nowait changed the $profile cases"
+    "$bench" "-$profile" -norest -list >"$test_dir/norest.list" || fail "$profile -norest list"
+    cmp -s "$test_dir/with.list" "$test_dir/norest.list" || fail "-norest changed the $profile cases"
 done
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' "$bench" -medium -winsize 320 240 \
     -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "medium lighting run failed"
 grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
     "$test_dir/output" >/dev/null || fail "medium settings are not the profile's"
-test "$(grep -c '^Idle pause: ' "$test_dir/progress")" = 9 || fail "medium lighting run did not rest nine times"
+test "$(grep -c '^Rest: ' "$test_dir/progress")" = 9 || fail "medium lighting run did not rest nine times"
 grep '^Coverage: 9 planned; 9 passed' "$test_dir/output" >/dev/null || fail "medium lighting cases did not all pass"
-grep -x 'Idle pause: 2.50 seconds' "$test_dir/progress" >/dev/null || fail "medium rest is not the profile's"
-awk '/^Idle pause: / && $3 + 0 > 2.6 { long = 1 } END { exit !long }' "$test_dir/progress" \
+grep -x 'Rest: 2.50 seconds' "$test_dir/progress" >/dev/null || fail "medium rest is not the profile's"
+awk '/^Rest: / && $2 + 0 > 2.6 { long = 1 } END { exit !long }' "$test_dir/progress" \
     || fail "a long case was not followed by twice its time"
-XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' XB_TEST_LOG="$test_dir/nowait.log" \
-    "$bench" -medium -nowait -winsize 320 240 \
-    -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "-nowait run failed"
+echo y | XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' XB_TEST_LOG="$test_dir/norest.log" \
+    "$bench" -medium -norest -winsize 320 240 \
+    -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "-norest run failed"
+# It says first that the board will not be rested, and asks.
+grep '^-norest: the board will draw nonstop for the whole run, about 5 seconds of$' "$test_dir/progress" \
+    >/dev/null || fail "-norest did not warn, or not with the drawing time"
+grep '^Continue? \[y/N\] ' "$test_dir/progress" >/dev/null || fail "-norest did not ask"
+if grep 'Continue?' "$test_dir/output" >/dev/null; then fail "the question went into the report"; fi
 grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \
-    "$test_dir/output" >/dev/null || fail "-nowait changed the trials"
-if grep '^Idle pause: ' "$test_dir/progress" >/dev/null; then fail "-nowait rested"; fi
-if grep '^clock-sleep ' "$test_dir/nowait.log" >/dev/null; then fail "-nowait slept between cases"; fi
-test "$(grep -c '^\[320x240\] probe/lighting/' "$test_dir/progress")" = 9 || fail "-nowait did not run the nine cases"
-grep '^Coverage: 9 planned; 9 passed' "$test_dir/output" >/dev/null || fail "-nowait cases did not all pass"
-grep '^No idle after setup or between cases, with -nowait' "$test_dir/output" >/dev/null \
-    || fail "-nowait is not stated in the report"
-grep '^Nominal active + minimum idle: 4\.8 seconds' "$test_dir/output" >/dev/null \
-    || fail "-nowait estimate still counts rests"
-grep '^Time limit: 180 seconds' "$test_dir/output" >/dev/null || fail "-nowait changed the time limit"
-if grep 'Custom trial/idle settings' "$test_dir/output" >/dev/null; then fail "-nowait reported as custom timing"; fi
-expect_fail -nowait -pause 2 -list
-expect_fail -pause 2 -nowait -list
+    "$test_dir/output" >/dev/null || fail "-norest changed the trials"
+if grep '^Rest: ' "$test_dir/progress" >/dev/null; then fail "-norest rested"; fi
+if grep '^clock-sleep ' "$test_dir/norest.log" >/dev/null; then fail "-norest slept between cases"; fi
+test "$(grep -c '^\[320x240\] probe/lighting/' "$test_dir/progress")" = 9 || fail "-norest did not run the nine cases"
+grep '^Coverage: 9 planned; 9 passed' "$test_dir/output" >/dev/null || fail "-norest cases did not all pass"
+grep '^No rest after setup or between cases, with -norest' "$test_dir/output" >/dev/null \
+    || fail "-norest is not stated in the report"
+grep '^Nominal active + minimum rest: 4\.8 seconds' "$test_dir/output" >/dev/null \
+    || fail "-norest estimate still counts rests"
+grep '^Time limit: 180 seconds' "$test_dir/output" >/dev/null || fail "-norest changed the time limit"
+if grep 'Custom trial/rest settings' "$test_dir/output" >/dev/null; then fail "-norest reported as custom timing"; fi
+expect_fail -norest -rest 2 -list
+expect_fail -rest 2 -norest -list
+# Only y goes on: n, an empty line, anything else and no answer at all do
+# not run, open nothing and write no CSV. Without -norest nothing is asked.
+for answer in n '' x no; do
+    if echo "$answer" | XB_TEST_LOG="$test_dir/refused.log" "$bench" -quick -norest \
+        -csv "$test_dir/refused.csv" >"$test_dir/output" 2>"$test_dir/progress"; then
+        fail "-norest ran after the answer '$answer'"
+    fi
+    grep -x 'Not run.' "$test_dir/progress" >/dev/null || fail "refusal '$answer' not reported"
+    test ! -s "$test_dir/output" || fail "refused -norest printed a report"
+    test ! -f "$test_dir/refused.csv" || fail "refused -norest wrote a CSV"
+    test ! -f "$test_dir/refused.log" || fail "refused -norest opened the device"
+done
+if "$bench" -quick -norest </dev/null >"$test_dir/output" 2>"$test_dir/progress"; then
+    fail "-norest ran with nobody to answer"
+fi
+grep -x 'Not run.' "$test_dir/progress" >/dev/null || fail "no answer was not taken as no"
+for answer in y Y yes ' y'; do
+    echo "$answer" | "$bench" -quick -norest -triangles 8 -seconds .001 -warmup 0 -repeats 1 \
+        -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>"$test_dir/progress" \
+        || fail "-norest did not run after the answer '$answer'"
+    grep '^Coverage: 1 planned; 1 passed' "$test_dir/output" >/dev/null || fail "answer '$answer' did not run the case"
+done
+echo y | "$bench" -quick -norest -summary -triangles 8 -seconds .001 -warmup 0 -repeats 1 \
+    -test submit/multi_polygon/batch-128 >"$test_dir/output" 2>"$test_dir/progress" || fail "-norest -summary failed"
+grep '^Continue? \[y/N\] ' "$test_dir/progress" >/dev/null || fail "-norest -summary did not ask"
+test "$(sed -n 1p "$test_dir/output" | cut -c1-9)" = 'xglbench ' || fail "-norest -summary printed more than the sheet"
+"$bench" -quick -triangles 8 -seconds .001 -warmup 0 -repeats 1 -rest 0 \
+    -test submit/multi_polygon/batch-128 </dev/null >"$test_dir/output" 2>"$test_dir/progress" \
+    || fail "a run with rests failed without an answer"
+if grep 'Continue?\|-norest' "$test_dir/progress" >/dev/null; then fail "a run with rests asked the question"; fi
 
 # Extralong has a larger finite deadline and keeps protective rest. Setup plus
 # its rest interval can exceed shorter profiles while still fitting extralong.
 XB_TEST_OPEN_ADVANCE=200 "$bench" -extralong -winsize 320 240 -triangles 8 \
-    -test submit/multi_polygon/batch-128 -seconds .001 -warmup 0 -repeats 1 -pause 0 \
+    -test submit/multi_polygon/batch-128 -seconds .001 -warmup 0 -repeats 1 -rest 0 \
     >"$test_dir/output" 2>&1 || fail "extralong inherited a shorter profile deadline"
 grep 'Completed 1 cases; 0 skipped/failed' "$test_dir/output" >/dev/null || fail "extralong was truncated"
 grep 'Time limit: 2700 seconds' "$test_dir/output" >/dev/null || fail "extralong omitted its finite limit"
 
-# Explicit tiny samples and zero optional pause cannot disable the 45-minute
+# Explicit tiny samples and zero optional rest cannot disable the 45-minute
 # ceiling. Even the full profile stops before configuring work after expiry.
 if XB_TEST_OPEN_ADVANCE=2701 XB_TEST_LOG="$test_dir/extra-expiry.log" \
-    "$bench" -extralong -seconds .001 -warmup 0 -repeats 1 -pause 0 -triangles 8 \
+    "$bench" -extralong -seconds .001 -warmup 0 -repeats 1 -rest 0 -triangles 8 \
     >"$test_dir/output" 2>&1; then
     fail "extralong expired opening was allowed to continue"
 fi
@@ -593,15 +628,15 @@ if grep '^lighting-configure ' "$test_dir/extra-expiry.log" >/dev/null; then
     fail "expired extralong profile configured a workload"
 fi
 
-# The first setup-cooling sleep simulates Escape. Cancellation is polled before
+# The first rest, after setup, simulates Escape. Cancellation is polled before
 # any workload starts, rather than waiting through the full rest interval.
-if XB_TEST_CANCEL_ON_PAUSE=1 XB_TEST_LOG="$test_dir/cancel.log" \
+if XB_TEST_CANCEL_ON_REST=1 XB_TEST_LOG="$test_dir/cancel.log" \
     "$bench" -quick -triangles 8 >"$test_dir/output" 2>&1; then
-    fail "cancellation during cooling reported normal completion"
+    fail "cancellation during a rest reported normal completion"
 fi
-grep '^pause-cancel ' "$test_dir/cancel.log" >/dev/null || fail "pause did not poll cancellation"
+grep '^rest-cancel ' "$test_dir/cancel.log" >/dev/null || fail "rest did not poll cancellation"
 if grep '^lighting-configure ' "$test_dir/cancel.log" >/dev/null; then fail "cancellation started a workload"; fi
-test "$(grep -c '^clock-sleep ' "$test_dir/cancel.log")" = 1 || fail "cancellation waited through the entire pause"
-grep 'interrupted' "$test_dir/output" >/dev/null || fail "cooldown cancellation was not reported"
+test "$(grep -c '^clock-sleep ' "$test_dir/cancel.log")" = 1 || fail "cancellation waited through the entire rest"
+grep 'interrupted' "$test_dir/output" >/dev/null || fail "cancellation in a rest was not reported"
 
-echo 'Profile tests: selection, defaults, overrides, nominal durations, real idle scheduling, mandatory rest, mesh, lighting and water probe findings, the summary sheet alone and at the end, -nowait, slow-frame and deadline rejection and cancellation passed'
+echo 'Profile tests: selection, defaults, overrides, nominal durations, real rest scheduling, mandatory rest, mesh, lighting and water probe findings, the summary sheet alone and at the end, -norest and its question, slow-frame and deadline rejection and cancellation passed'
