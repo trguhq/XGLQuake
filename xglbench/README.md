@@ -522,7 +522,7 @@ for an ear to say.
 
 ### cgsixdemo
 
-`cgsixdemo` is the picture alone, as a program of its own:
+`cgsixdemo` is the animation alone as a program of its own:
 
 ```sh
 gmake demo
