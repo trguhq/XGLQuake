@@ -1,4 +1,4 @@
-# The opening picture and cgsixdemo
+# Opening picture and cgsixdemo
 
 Part of [xglbench](README.md) is an XGL demo: an animation of the picture a
 Sun GX (cgsix) board showed at boot. xglbench opens every run with it and
@@ -6,11 +6,11 @@ times it as a test; `./xglbench -demo`, or the separate program `cgsixdemo`,
 shows it for as long as you like. It has been run on a Sun ZX and an
 Elite3D.
 
-Contents: [The picture](#the-picture), [Transparent solids](#transparent-solids),
-[Wall shadows](#wall-shadows), [The motion](#the-motion), [The sound](#the-sound),
+Contents: [Picture](#picture), [Transparent solids](#transparent-solids),
+[Wall shadows](#wall-shadows), [Pseudo-physical simulation](#pseudo-physical-simulation), [Sound](#sound),
 [cgsixdemo](#cgsixdemo)
 
-## The picture
+## Picture
 
 For its first 5 seconds xglbench shows the picture a Sun GX (cg6) board was
 known by: a room, the Sun logo floating in it and four solids, a cube, a
@@ -49,7 +49,7 @@ window's shape: in a 640x480 window it is wider than it is high, and the
 logo and the solids are the size they are in a square one, with more room
 round them. Nothing is stretched.
 
-The picture [moves](#the-motion) for those 5 seconds, without sound, and
+The picture [moves](#pseudo-physical-simulation) for those 5 seconds, without sound, and
 every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
 be set against another's. With `-noanimate` it is still, for 3 seconds.
@@ -253,7 +253,7 @@ answer. Counted on the development host, a second of motion is about
 300,000 instructions, twice what it cost when every solid was a ball; on
 the machine itself it is the `prep_ms` of `logo/animated`.
 
-## The sound
+## Sound
 
 What meets in a moving picture is heard. The solids are glass, the logo is
 metal and the walls are wood, and both things that meet are struck: a solid
@@ -329,7 +329,7 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | Option | Purpose |
 |---|---|
 | `-noanimate` | A still picture, and so a silent one. |
-| `-nosound` | No [sound](#the-sound). |
+| `-nosound` | No [sound](#sound). |
 | `-fps` | Pictures a second in the top left corner, in XGL stroke text, renewed twice a second. For a still picture, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
 | `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |

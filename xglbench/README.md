@@ -296,7 +296,7 @@ Options:
 | `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#the-rests-between-cases). |
 | `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which otherwise moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
 | `-noanimate` | The opening picture is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
-| `-sound` | The moving picture's [sound](cgsix.md#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
+| `-sound` | The moving picture's [sound](cgsix.md#sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](cgsix.md#transparent-solids), 75% opaque, or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
 | `-flash N`, `-noflash` | When a solid in the opening picture flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`. `-noflash` is `-flash 0`. The later one given is the one that counts. |
@@ -395,8 +395,8 @@ by `gmake demo`, shows it for as long as you like, with sound if asked.
 
 All of it is described in [cgsix.md](cgsix.md): the picture, its
 [transparent solids](cgsix.md#transparent-solids),
-[wall shadows](cgsix.md#wall-shadows), [motion](cgsix.md#the-motion) and
-[sound](cgsix.md#the-sound), and [cgsixdemo](cgsix.md#cgsixdemo) and its
+[wall shadows](cgsix.md#wall-shadows), [pseudo-physical simulation](cgsix.md#pseudo-physical-simulation) and
+[sound](cgsix.md#sound), and [cgsixdemo](cgsix.md#cgsixdemo) and its
 options.
 
 ## Questions the suite addresses
