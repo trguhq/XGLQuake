@@ -395,7 +395,7 @@ by `gmake demo`, shows it for as long as you like, with sound if asked.
 
 All of it is described in [cgsix.md](cgsix.md): the picture, its
 [transparent solids](cgsix.md#transparent-solids),
-[wall shadows](cgsix.md#wall-shadows), [pseudo-physical simulation](cgsix.md#pseudo-physical-simulation) and
+[wall shadows](cgsix.md#wall-shadows), [motion](cgsix.md#motion) and
 [sound](cgsix.md#sound), and [cgsixdemo](cgsix.md#cgsixdemo) and its
 options.
 

@@ -7,7 +7,7 @@ shows it for as long as you like. It has been run on a Sun ZX and an
 Elite3D.
 
 Contents: [Picture](#picture), [Transparent solids](#transparent-solids),
-[Wall shadows](#wall-shadows), [Pseudo-physical simulation](#pseudo-physical-simulation), [Sound](#sound),
+[Wall shadows](#wall-shadows), [Motion](#motion), [Sound](#sound),
 [cgsixdemo](#cgsixdemo)
 
 ## Picture
@@ -49,7 +49,7 @@ window's shape: in a 640x480 window it is wider than it is high, and the
 logo and the solids are the size they are in a square one, with more room
 round them. Nothing is stretched.
 
-The picture [moves](#pseudo-physical-simulation) for those 5 seconds, without sound, and
+The picture [moves](#motion) for those 5 seconds, without sound, and
 every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
 be set against another's. With `-noanimate` it is still, for 3 seconds.
@@ -186,7 +186,7 @@ triangles, xglbench 0.9.51) gave:
 So shadows halve the rate there. The slowdown on the Elite3D has not been
 measured.
 
-## Pseudo-physical simulation
+## Motion
 
 The motion is controlled by the pseudo-physics simulation's clock, decoupled from the speed at which
 images are generated.
