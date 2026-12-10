@@ -54,6 +54,7 @@ test "$(count logo)" = 0 || fail "the log has a picture"
 # the same way every run, and silent.
 XB_TEST_LOGO=0 run -csv "$test_dir/moving.csv" || fail "the moving picture failed the run"
 grep '^Opening picture: 5 seconds' "$out" >/dev/null || fail "the picture was not announced"
+grep '^\[[0-9]*x[0-9]*\] logo/animated$' "$out" >/dev/null || fail "the first picture was not named as a case is"
 grep '^logo/animated  *[0-9.]* ' "$out" >/dev/null || fail "no logo/animated result"
 grep 'logo/still' "$out" >/dev/null && fail "the moving picture was reported as still"
 test "$(count 'logo ')" -ge 40 || fail "the moving picture was drawn too few times"
@@ -65,7 +66,7 @@ grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
 awk '/^Logo moving, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the moving picture's summary row does not fit 80 columns"
-grep '^Logo moving, 4,072 lit triangles .* 43,700/s, 93.1 ms  *[0-9.>]*x*$' "$out" >/dev/null ||
+grep '^Logo moving, 4,072 lit triangles .* 43,900/s, 92.8 ms  *[0-9.>]*x*$' "$out" >/dev/null ||
     fail "the moving picture is not set beside the ZX's"
 grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
 test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
@@ -84,6 +85,7 @@ cmp -s "$test_dir/first" "$test_dir/second" || fail "two runs' pictures did not 
 # for three seconds.
 XB_TEST_LOGO=0 run -noanimate -csv "$test_dir/still.csv" || fail "the still picture failed the run"
 grep '^Opening picture: 3 seconds' "$out" >/dev/null || fail "the still picture was not announced"
+grep '^\[[0-9]*x[0-9]*\] logo/still$' "$out" >/dev/null || fail "the still picture was not named as a case is"
 grep '^logo/still  *[0-9.]* ' "$out" >/dev/null || fail "no logo/still result"
 grep 'logo/animated' "$out" >/dev/null && fail "the still picture was reported as moving"
 test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still picture was not drawn twice"
@@ -163,6 +165,7 @@ XB_TEST_LOGO=0 XB_TEST_LOG="$log" "$bench" -long -test overhead/swap -seconds .0
     -rest 1 -csv "$test_dir/two.csv" >"$out" 2>&1 || fail "the run at two sizes failed"
 test "$(grep -c '^logo/animated  *[0-9.]* ' "$out")" = 2 || fail "the picture was not timed at both sizes"
 test "$(grep -c '^Opening picture: 5 seconds' "$out")" = 1 || fail "the picture was announced twice"
+grep '^\[320x240\] logo/animated$' "$out" >/dev/null || fail "the first picture was not named as it began"
 grep '^\[640x480\] logo/animated$' "$out" >/dev/null || fail "the second picture was not named as it began"
 awk '/^Drawable: 640x480/ { second = 1 } second && /^logo\/animated / { found = 1 } END { exit !found }' "$out" ||
     fail "the second picture is not in the second size's table"

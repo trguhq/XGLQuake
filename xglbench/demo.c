@@ -120,9 +120,11 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     }
     xb_backend_swap();
     xb_backend_sync();
-    /* Said once: at a further window size the caller names it as a case. */
-    if (limit > 0 && !xb_summary_only && !told++)
-        fprintf(stderr, "Opening picture: %g seconds (-nologo for none)\n", limit);
+    /* Named as a case is, once it is known it can be drawn; the rest said once. */
+    if (limit > 0 && !xb_summary_only) {
+        fprintf(stderr, "[%dx%d] %s\n", width, height, animate ? "logo/animated" : "logo/still");
+        if (!told++) fprintf(stderr, "Opening picture: %g seconds (-nologo for none)\n", limit);
+    }
     start = since = last = xb_now();
     memset(sum, 0, sizeof(sum));
     timed = counted = 0;

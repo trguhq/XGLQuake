@@ -530,14 +530,14 @@ grep -x 'Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240
 if sed -n '/^Summary for /,$p' "$test_dir/output" | grep 'not measured' >/dev/null; then
     fail "a row of the medium sheet has no ZX figure"
 fi
-sheet_row 'Small smooth triangles, unlit' '250,000/s, 4.00 us' '233,000/s, 4.30 us' ' 1.1x'
-sheet_row 'The same in strips of 32' '833,000/s, 1.20 us' '316,000/s, 3.17 us' ' 2.6x'
-sheet_row 'One drawing call' '4.4 us' '0.1 us' ''
-sheet_row 'Illumination, no light on' '+2.00 us a triangle' '+1.77 us' ' 0.88x'
-sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+sheet_row 'Small smooth triangles, unlit' '250,000/s, 4.00 us' '231,000/s, 4.33 us' ' 1.1x'
+sheet_row 'The same in strips of 32' '833,000/s, 1.20 us' '312,000/s, 3.21 us' ' 2.7x'
+sheet_row 'One drawing call' '4.4 us' '0.4 us' ''
+sheet_row 'Illumination, no light on' '+2.00 us a triangle' '+1.92 us' ' 0.96x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.85 us' ' 1.2x'
 sheet_row 'Change between lit and unlit' 'too small to measure' '509 us' ''
 sheet_row 'Blending, four large layers' '1.00x opaque time' '1.24x opaque time' ''
-sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' '13.3 ms to draw' 'x'
+sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' '13.2 ms to draw' 'x'
 sheet_row 'Clear, color and depth' 'ms' '0.51 ms' 'x'
 sheet_row 'Clear, depth only' 'ms' '2.82 ms' 'x'
 sheet_row "Buffer switches (display's rate)" 'ms' '66.4/s, 15.06 ms' ''
@@ -550,7 +550,20 @@ sed -n '/^Summary for /,$p' "$test_dir/output" >"$test_dir/sheet"
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' XB_TEST_LIGHT_COST='4 2 1.5 1.5' \
     "$bench" -medium -winsize 320 240 -summary -csv "$test_dir/only.csv" \
     >"$test_dir/output" 2>"$test_dir/progress" || fail "-summary run failed"
-test ! -s "$test_dir/progress" || fail "-summary printed progress"
+# The sheet is also written beside the progress lines when the report goes
+# elsewhere, and once only when both go to the same place.
+cmp -s "$test_dir/output" "$test_dir/progress" || fail "-summary printed progress, or no sheet beside it"
+grep '^Summary for 320x240' "$test_dir/progress" >/dev/null || fail "no sheet on the console with -summary"
+XB_TEST_CLOCK_STEP=.000001 "$bench" -quick -winsize 320 240 >"$test_dir/both" 2>&1 || fail "run to one file failed"
+test "$(grep -c '^Summary for 320x240' "$test_dir/both")" = 1 || fail "the sheet is written twice to one file"
+XB_TEST_CLOCK_STEP=.000001 "$bench" -quick -winsize 320 240 >"$test_dir/report" 2>"$test_dir/console" ||
+    fail "run to two files failed"
+sed -n '/^Summary for /,$p' "$test_dir/report" >"$test_dir/sheet1"
+sed -n '/^Summary for /,$p' "$test_dir/console" >"$test_dir/sheet2"
+test -s "$test_dir/sheet1" && cmp -s "$test_dir/sheet1" "$test_dir/sheet2" ||
+    fail "the console's sheet is not the report's"
+grep '^\[320x240\] ' "$test_dir/console" >/dev/null || fail "no progress lines on the console"
+grep '^\[320x240\] \|^Rest: ' "$test_dir/report" >/dev/null && fail "progress lines in the report"
 test "$(head -1 "$test_dir/output")" = "xglbench $("$bench" -help | sed -n '1s/^xglbench \([^ ]*\) .*/\1/p'); profile medium" \
     || fail "-summary does not begin with the version and profile"
 if grep '^Profile:\|^Test \|^Findings\|^Coverage\|^Validation\|render_ms' "$test_dir/output" >/dev/null; then
@@ -566,7 +579,7 @@ XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -wi
     -test probe/lighting,overhead/ >"$test_dir/output" 2>&1 || fail "-summary at 640x480 failed"
 grep '^This window has 4.0 times the pixels' "$test_dir/output" >/dev/null || fail "larger window not noted"
 sheet_row 'Clear, depth only' 'ms' '11.29 ms' 'x'
-sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.85 us' ' 1.2x'
 sheet_fits "640x480"
 if grep 'strips of\|One drawing call\|Filling' "$test_dir/output" >/dev/null; then
     fail "a summary row was made from cases that did not run"
@@ -576,18 +589,18 @@ fi
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 320 240 -summary \
     -test probe/lighting/unlit-color,probe/lighting/lit-lights-off-1,probe/lighting/lit-point-1 \
     >"$test_dir/output" 2>&1 || fail "-summary with one light failed"
-sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
+sheet_row 'Each point light' '+1.50 us a triangle' '+1.85 us' ' 1.2x'
 # The ZX's frame had 2,048 triangles and its strips were of 32 and of 8: a
 # frame of another count has nothing beside it, and strips of 8 have their own.
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' "$bench" -medium -winsize 320 240 -triangles 256 -summary \
     -test frame/cached/depth-1,probe/mesh/strips-8 >"$test_dir/output" 2>&1 || fail "-summary of a smaller frame failed"
 sheet_row 'Frame: 1,024 triangles and HUD' 'ms to draw' 'not measured' ''
-sheet_row 'The same in strips of 8' 'us' '318,000/s, 3.14 us' 'x'
+sheet_row 'The same in strips of 8' 'us' '314,000/s, 3.18 us' 'x'
 sheet_fits "a smaller frame"
 # A board that draws strips in no time at all has no rate, and the row fits.
 XB_TEST_CLOCK_STEP=.000001 "$bench" -medium -winsize 320 240 -summary \
     -test probe/mesh/strips-32 >"$test_dir/output" 2>&1 || fail "-summary of instant strips failed"
-sheet_row 'The same in strips of 32' 'too small to measure' '316,000/s, 3.17 us' ''
+sheet_row 'The same in strips of 32' 'too small to measure' '312,000/s, 3.21 us' ''
 sheet_fits "instant strips"
 # The widest window, the most triangles and a slow board still fit.
 XB_TEST_CLOCK_STEP=.001 XB_TEST_LIGHT_COST='400 200 150 150' "$bench" -medium -winsize 4096 4096 \

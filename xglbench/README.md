@@ -95,7 +95,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.51`). Its last
+The version is the first line of every report (`xglbench 0.9.52`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -431,8 +431,9 @@ be set against another's. With `-noanimate` it is still, for 3 seconds.
 Either way its drawing is timed, and reported at the head of the first
 size's table. A run at two window sizes, such as `-long`, shows
 it again when the window has grown: the same 5 seconds from the start of
-the motion (or 3 seconds still), named on the console as the cases are
-(`[640x480] logo/animated`) and reported at the head of that size's table,
+the motion (or 3 seconds still). Each showing is named on the console as
+the cases are (`[320x240] logo/animated`, then `[640x480] logo/animated`)
+and reported at the head of that size's table,
 in the CSV, in that size's summary sheet and in the comparison of the two
 sizes. It is timed as a case is but is not one of the planned cases, so the
 counts of cases completed do not include it:
@@ -1383,6 +1384,12 @@ prints the sheet and nothing else:
 With `-summary` the run is the same and so is the CSV; only the report and
 the progress lines are left out. Errors are still shown.
 
+When the report is kept in a file or sent down a pipe, the sheet is written
+to the console as well, where the progress lines go (standard error), so
+`>board.txt` leaves it on the screen and in the file. With `>board.txt 2>&1`
+both go to the file and the sheet is in it once. Piped into `tee`, it shows
+twice.
+
 This is the sheet a Creator3D gives, put together from the figures of the
 two runs in [hardware](../docs/hardware.md#creator3d):
 
@@ -1392,17 +1399,17 @@ Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.
 ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.
 /s: in one second. us: microseconds. Mpixel: a million pixels.
 Measure                           This board           Sun ZX             ZX=1x
-Small smooth triangles, unlit     566,000/s, 1.77 us   233,000/s, 4.30 us  2.4x
-The same in strips of 32          1,470,000/s, 0.68 us 316,000/s, 3.17 us  4.7x
-One drawing call                  4.9 us               0.1 us
-Illumination, no light on         +1.18 us a triangle  +1.77 us            1.5x
-Each point light                  +1.45 us a triangle  +1.84 us            1.3x
+Small smooth triangles, unlit     566,000/s, 1.77 us   231,000/s, 4.33 us  2.4x
+The same in strips of 32          1,470,000/s, 0.68 us 312,000/s, 3.21 us  4.7x
+One drawing call                  4.9 us               0.4 us
+Illumination, no light on         +1.18 us a triangle  +1.92 us            1.6x
+Each point light                  +1.45 us a triangle  +1.85 us            1.3x
 Change between lit and unlit      16 us                509 us               32x
 Filling, 1,086-pixel triangles    68.5 Mpixel/s        26.4 Mpixel/s       2.6x
 Clear, color and depth            0.06 ms              0.51 ms             8.5x
 Clear, depth only                 0.06 ms              2.82 ms              47x
 Blending, four large layers       1.01x opaque time    1.24x opaque time
-Frame: 2,048 triangles and HUD    6.3 ms to draw       13.3 ms to draw     2.1x
+Frame: 2,048 triangles and HUD    6.3 ms to draw       13.2 ms to draw     2.1x
 Buffer switches (display's rate)  60.1/s, 16.63 ms     66.4/s, 15.06 ms
 ```
 
@@ -1428,15 +1435,16 @@ A row appears when its cases ran and passed, so the quick profile gives a
 shorter sheet than medium: it has no state change, no depth-only clear and
 no strips of 32.
 
-The ZX column is the long profile of xglbench 0.9.48 at 320x240 in
+The ZX column is the long profile of xglbench 0.9.50 at 320x240 in
 December 2026 on a SPARCstation 10 with two 60 MHz SM61s (xglbench draws
 from one of them) and a Sun ZX in a 320x240 window, as
 [hardware](../docs/hardware.md#the-december-2026-run) records it. They are
 measurements of one machine, not specifications, and each is worked out the
 way the sheet works out the board's own figure, so that the same run on that
-machine gives about 1.0x in every row. Two figures whose trials differed in
-that run, illumination with no light on and blending, are taken from the
-medium run of 0.9.42 on the same machine, where they were steady. The last column is the ZX's time over this
+machine gives about 1.0x in every row. That run stopped after 24 of its
+cases, so three figures it did not reach or whose trials differed (the
+change between lit and unlit, the depth-only clear and the buffer switch
+period) are those of the long run of 0.9.48 on the same machine. The last column is the ZX's time over this
 board's, so 2.4x is 2.4 times as fast as the ZX and 0.50x half as fast. Read
 it row by row: there is no single figure for a board, because a board may be
 2 times the ZX at triangles and 30 times at changes of state.
@@ -1444,8 +1452,8 @@ it row by row: there is no single figure for a board, because a board may be
 - In a window other than 320x240 the triangles are larger than the ZX's
   were, and the sheet says so. The depth-only clear is set beside what the
   ZX would take for that many pixels.
-- A drawing call cost the ZX 0.1 us in that run, which is less than the
-  trials differ by. A cost under half a microsecond, the ZX's or the
+- A drawing call cost the ZX 0.2, 0.1 and 0.8 us in three runs, which is
+  less than the trials differ by; the sheet shows 0.4. A cost under half a microsecond, the ZX's or the
   board's, is shown with nothing in the last column.
 - Blending is each board's blended time over its own opaque time, so it too
   has nothing in the last column: compare the two figures as they stand.

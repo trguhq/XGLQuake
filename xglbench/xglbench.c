@@ -3,8 +3,10 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/utsname.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1933,29 +1935,27 @@ static int norest_agreed(double drawing)
 
 /* The summary sheet: what the board does in the units a reader thinks in,
  * beside a Sun ZX taken as 1.0x. The ZX's figures are measurements, not
- * specifications: the long profile of xglbench 0.9.48, December 2026, on a
+ * specifications: the long profile of xglbench 0.9.50, December 2026, on a
  * SPARCstation 10 with two 60 MHz SM61s (xglbench draws from one) in a
  * 320x240 window, as docs/hardware.md records it. Each is worked out as the
  * sheet works out the board's own, so that run on that machine gives 1.0x. */
-#define XB_ZX_TRIANGLE_US 4.300    /* 2,048 unlit smooth triangles of 22 pixels in 8.81 ms */
-#define XB_ZX_STRIP32_US 3.166     /* the same as 64 strips of 32, 6.48 ms */
-#define XB_ZX_STRIP8_US 3.140      /* as 256 strips of 8, 6.43 ms */
-#define XB_ZX_CALL_US .1           /* 256 polygon calls 9.04 ms, 8 calls 9.02: within the scatter */
-#define XB_ZX_LIT_US 1.7651        /* ambient light only, less the unlit time: the medium run of
-                                    * 0.9.42, 12.47 ms against 8.85; the long run's trials differed */
-#define XB_ZX_LIGHT_US 1.84        /* one point light 15.5 ms, sixteen 72.2 ms */
-#define XB_ZX_STATE_US 509.0       /* 16 changes a frame 20.21 ms, 2 changes 13.08 ms */
+#define XB_ZX_TRIANGLE_US 4.331    /* 2,048 unlit smooth triangles of 22 pixels in 8.87 ms */
+#define XB_ZX_STRIP32_US 3.209     /* the same as 64 strips of 32, 6.57 ms */
+#define XB_ZX_STRIP8_US 3.182      /* as 256 strips of 8, 6.52 ms */
+#define XB_ZX_CALL_US .4           /* 0.2, 0.1 and 0.8 in three runs: within the scatter */
+#define XB_ZX_LIT_US 1.9233        /* ambient light only, 12.81 ms, less the unlit time */
+#define XB_ZX_LIGHT_US 1.849       /* one point light 15.7 ms, sixteen 72.5 ms */
+#define XB_ZX_STATE_US 509.0       /* 16 changes a frame 20.21 ms, 2 changes 13.08 ms: the run of
+                                    * 0.9.48, as this one stopped before the case */
 #define XB_ZX_FILL_MPIXEL 26.4     /* 512 triangles of 1,086 pixels in 21.0 ms */
-#define XB_ZX_CLEAR_MS .508        /* the board's fast clear: the same at 640x480 */
-#define XB_ZX_DEPTH_CLEAR_MPIXEL 27.2 /* 320x240 in 2.82 ms: grows with the window */
-#define XB_ZX_BLEND_TIMES 1.24     /* four large layers at 640x480, 30.7 ms blended against 24.7
-                                    * opaque, and the medium run at 320x240; the long run's
-                                    * trials at 320x240 differed */
-#define XB_ZX_FRAME_MS 13.29       /* frame/cached/depth-1 with 2,048 triangles */
+#define XB_ZX_CLEAR_MS .513        /* the board's fast clear: the same at 640x480 */
+#define XB_ZX_DEPTH_CLEAR_MPIXEL 27.2 /* 320x240 in 2.82 ms: grows with the window; of 0.9.48 */
+#define XB_ZX_BLEND_TIMES 1.24     /* four large layers, 7.93 ms blended against 6.42 opaque */
+#define XB_ZX_FRAME_MS 13.16       /* frame/cached/depth-1 with 2,048 triangles */
 #define XB_ZX_FRAME_TRIANGLES 2048
-#define XB_ZX_LOGO_MS 93.13        /* the moving opening picture, 4,072 triangles */
+#define XB_ZX_LOGO_MS 92.85        /* the moving opening picture, 4,072 triangles */
 #define XB_ZX_LOGO_TRIANGLES 4072
-#define XB_ZX_SWITCH_MS 15.06
+#define XB_ZX_SWITCH_MS 15.06      /* of 0.9.48: this run's two trials gave 15.05 and 20.33 */
 /* A cost under this many microseconds is within the scatter of the trials
  * it comes from: it is shown, and nothing is set beside it. */
 #define XB_SUMMARY_LEAST_US .5
@@ -2003,6 +2003,31 @@ static const char *summary_rate(double us, char *text)
  * texts put in them are worded to fit. */
 #define XB_SUMMARY_ROW "%-33s %-20s %-18s %5s"
 
+/* Where the report is kept in a file or sent down a pipe, the sheet is also
+ * written beside the progress lines, unless they go to the same place. */
+static FILE *sheet_console;
+
+static void sheet_begin(void)
+{
+    struct stat report, progress;
+    sheet_console = NULL;
+    if (isatty(1) || fstat(1, &report) != 0 || fstat(2, &progress) != 0) return;
+    if (report.st_dev == progress.st_dev && report.st_ino == progress.st_ino) return;
+    sheet_console = stderr;
+}
+
+static void sheet(const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    vprintf(format, arguments);
+    va_end(arguments);
+    if (!sheet_console) return;
+    va_start(arguments, format);
+    vfprintf(sheet_console, format, arguments);
+    va_end(arguments);
+}
+
 static void summary_row(int *rows, const char *measure, const char *here,
                         const char *zx, const char *beside)
 {
@@ -2010,11 +2035,11 @@ static void summary_row(int *rows, const char *measure, const char *here,
     size_t n;
     if (!(*rows)++) {
         sprintf(line, XB_SUMMARY_ROW, "Measure", "This board", "Sun ZX", "ZX=1x");
-        puts(line);
+        sheet("%s\n", line);
     }
     sprintf(line, XB_SUMMARY_ROW, measure, here, zx ? zx : "not measured", beside);
     for (n = strlen(line); n && line[n - 1] == ' '; --n) line[n - 1] = '\0';
-    puts(line);
+    sheet("%s\n", line);
 }
 
 static void summary(const xb_result *r, int count, int width, int height, const char *device)
@@ -2032,13 +2057,13 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     int rows, i;
     rows = 0;
     area = (double)width * height;
-    printf("\nSummary for %dx%d on %s%s(synthetic tests, not Quake FPS)\n", width, height, device,
+    sheet("\nSummary for %dx%d on %s%s(synthetic tests, not Quake FPS)\n", width, height, device,
            strlen(device) > 28 ? "\n" : " ");
-    printf("Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.\n"
+    sheet("Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.\n"
            "ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.\n"
            "/s: in one second. us: microseconds. Mpixel: a million pixels.\n");
     if (width != 320 || height != 240)
-        printf("This window has %.1f times the pixels of the ZX's, so its triangles are that\n"
+        sheet("This window has %.1f times the pixels of the ZX's, so its triangles are that\n"
                "much larger: the triangle rows are not like for like.\n", area / 76800.0);
     unlit = mesh_microseconds(r, count, width, height, "probe/lighting/unlit-color-points", &low, &high);
     if (unlit > 0) {
@@ -2168,7 +2193,7 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         sprintf(zx, "%.1f/s, %.2f ms", 1000 / XB_ZX_SWITCH_MS, XB_ZX_SWITCH_MS);
         summary_row(&rows, "Buffer switches (display's rate)", here, zx, "");
     }
-    if (!rows) printf("None of the cases this sheet draws on completed at this size.\n");
+    if (!rows) sheet("None of the cases this sheet draws on completed at this size.\n");
 }
 
 int main(int argc, char **argv)
@@ -2350,8 +2375,6 @@ int main(int argc, char **argv)
         /* The picture again at a further size, as it opened the run: the
          * same motion from its start. A still one's seconds are rest. */
         if (s && s < 2 && !o.nologo) {
-            if (!xb_summary_only)
-                fprintf(stderr, "[%dx%d] %s\n", w, h, o.noanimate ? "logo/still" : "logo/animated");
             xb_logo_chance(0);
             active_start += xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS,
                                          !o.noanimate, &xb_logo_result[s]);
@@ -2416,11 +2439,15 @@ int main(int argc, char **argv)
         fflush(stdout);
         if (dup2(report, 1) < 0) perror("-summary");
         close(report);
-        printf("xglbench %s; profile %s\n", xb_version, profile_name(o.profile));
+        sheet_begin();
+        sheet("xglbench %s; profile %s\n", xb_version, profile_name(o.profile));
+    } else {
+        fflush(stdout);
+        sheet_begin();
     }
     for (s = 0; s < sizes && s * selected < attempted; ++s)
         summary(results, attempted, results[s * selected].width, results[s * selected].height, device);
-    printf("\n%d of %d planned cases completed%s\n", successes, planned,
+    sheet("\n%d of %d planned cases completed%s\n", successes, planned,
         xb_quit ? "; the run was interrupted." :
         xb_budget_reached ? "; the run stopped at its time limit." : ".");
     xb_backend_close();
