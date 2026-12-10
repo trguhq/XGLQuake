@@ -56,10 +56,20 @@ static void made(int width, int height, int detail, int *triangles)
         check(logo.parts[i].glow > 0 && logo.parts[i].glow <= 1 &&
               (i < 2 || (logo.parts[i].glow > logo.parts[0].glow && logo.parts[i].glow > logo.parts[1].glow)),
               "the solids take more of the ambient light than the room and the logo");
+        check(logo.parts[i].matte > 0 && logo.parts[i].matte <= 1 && logo.parts[i].shine <= 1,
+              "XGL's coefficients are within 0 and 1");
+        check(i == 1 || (logo.parts[i].matte == 1 && logo.parts[i].sheen.r == 1 &&
+                         logo.parts[i].sheen.g == 1 && logo.parts[i].sheen.b == 1),
+              "all but the logo take the lights fully, with white highlights");
+        check(i < 2 || logo.parts[i].power >= 60, "the glass solids' highlights are small and sharp");
         sum += logo.parts[i].triangles;
     }
+    /* The logo is steel: less of the lights than a painted thing, strong
+     * highlights, a little cool. */
+    check(logo.parts[1].matte < 1 && logo.parts[1].shine >= logo.parts[2].shine &&
+          logo.parts[1].sheen.b > logo.parts[1].sheen.r, "the logo is steel");
     check(sum == logo.triangles, "its parts are all of it");
-    check(logo.clear == 0, "nothing shows through a solid unless the caller says");
+    check(logo.clear == 0 && logo.glass == 0, "nothing shows through a solid unless the caller says");
     /* XGL's own normal for a triangle, the cross product of its first edge
      * and its last, points as its corners' normals do: XGL tells a face
      * toward the eye from one turned away by it, when solids are seen

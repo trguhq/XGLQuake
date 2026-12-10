@@ -11,7 +11,7 @@
 #define MOCK_LIGHTS 10      /* ambient, far, four lamps and their dimmer seconds */
 static int context_token, model_token, view_token, light_tokens[MOCK_LIGHTS];
 static int light_num, light_num_sets, switches_on, depth_mode, cull, selector;
-static int illumination, components, state_sets;
+static int illumination, components, state_sets, lighting_flip;
 static double ambient, diffuse, specular, power;
 static Xgl_color specular_color, surface_color, light_color[MOCK_LIGHTS];
 static int light_type[MOCK_LIGHTS], position_sets, color_sets, color_sets_before;
@@ -23,6 +23,10 @@ static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
 static unsigned int part_triangles[XB_LOGO_PARTS], shade_triangles, switch_mask;
 static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS];
+static double part_matte[XB_LOGO_PARTS];
+static Xgl_color part_sheen[XB_LOGO_PARTS];
+/* With -glass: how much of each solid's far side was drawn, and in all. */
+static unsigned int part_far[XB_LOGO_PARTS], far_triangles;
 static float part_place[XB_LOGO_PARTS][4][4];
 /* How XGL was told to blend, and what it was told when each part was drawn. */
 static int transp_method = XGL_TRANSP_NONE, blend_eq = XGL_BLEND_NONE, freeze, draw_mode = XGL_BLEND_DRAW_ALL;
@@ -64,8 +68,8 @@ void xgl_object_set(Xgl_object object, ...)
         case XGL_CTX_SURF_FRONT_COLOR_SELECTOR: selector = va_arg(args, int); break;
         case XGL_CTX_SURF_FRONT_COLOR: surface_color = *va_arg(args, Xgl_color *); break;
         case XGL_3D_CTX_SURF_FRONT_ILLUMINATION: illumination = va_arg(args, int); break;
-        case XGL_3D_CTX_SURF_NORMAL_FLIP:
-        case XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP: assert(!va_arg(args, int)); break;
+        case XGL_3D_CTX_SURF_NORMAL_FLIP: assert(!va_arg(args, int)); break;
+        case XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP: lighting_flip = va_arg(args, int); break;
         case XGL_3D_CTX_SURF_FRONT_AMBIENT: ambient = va_arg(args, double); break;
         case XGL_3D_CTX_SURF_FRONT_DIFFUSE: diffuse = va_arg(args, double); break;
         case XGL_3D_CTX_SURF_FRONT_SPECULAR: specular = va_arg(args, double); break;
@@ -159,6 +163,25 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
         assert(selector == XGL_SURF_COLOR_CONTEXT && surface_color.rgb.r == shown->parts[part].flash.r &&
                surface_color.rgb.g == shown->parts[part].flash.g && surface_color.rgb.b == shown->parts[part].flash.b);
     else assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
+    /* With -glass a solid seen through shows its far side first: only its
+     * faces turned from the eye, lit as seen from within, all of them, in
+     * order, before any of its near side. */
+    if (cull == XGL_CULL_FRONT) {
+        assert(shown->glass && transp_method == XGL_TRANSP_BLENDED && lighting_flip == TRUE);
+        assert(part >= 2 && part_triangles[part] == 0);
+        for (i = 0; i < count; ++i)
+            assert((const xb_logo_corner *)lists[i].pts.color_normal_f3d ==
+                   shown->corners + (shown->parts[part].first + part_far[part] + i) * 3);
+        part_far[part] += count;
+        far_triangles += count;
+        assert(part_far[part] <= (unsigned int)shown->parts[part].triangles);
+        if (count > largest) largest = count;
+        ++calls;
+        return;
+    }
+    assert(lighting_flip == FALSE);
+    if (shown->glass && transp_method == XGL_TRANSP_BLENDED)
+        assert(part_far[part] == (unsigned int)shown->parts[part].triangles);
     for (i = 0; i < count; ++i) {
         assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
         first = (const xb_logo_corner *)lists[i].pts.color_normal_f3d;
@@ -171,6 +194,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     else assert(part_drawn[part] == drawn - 1);
     part_triangles[part] += count;
     part_shine[part] = specular; part_power[part] = power; part_glow[part] = ambient;
+    part_matte[part] = diffuse; part_sheen[part] = specular_color;
     memcpy(part_place[part], model, sizeof(model));
     part_method[part] = transp_method; part_cull[part] = cull; part_eq[part] = blend_eq;
     part_freeze[part] = freeze; part_transp[part] = front_transp;
@@ -187,9 +211,10 @@ static void draw(const xb_logo *logo, int fresh)
     int i;
     shown = logo;
     color_sets_before = -1;     /* taken at the picture's first triangles */
-    calls = triangles = largest = shade_triangles = 0;
+    calls = triangles = largest = shade_triangles = far_triangles = 0;
     drawn = 0;
     memset(part_triangles, 0, sizeof(part_triangles));
+    memset(part_far, 0, sizeof(part_far));
     said = xb_backend_logo(logo, fresh);
     assert(fresh || color_sets == color_sets_at);
     assert(said && said == calls && triangles == (unsigned int)logo->triangles);
@@ -197,16 +222,26 @@ static void draw(const xb_logo *logo, int fresh)
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
         assert(part_triangles[i] == (unsigned int)logo->parts[i].triangles);
         assert(part_shine[i] == (double)logo->parts[i].shine && part_power[i] == (double)logo->parts[i].power);
-        assert(part_glow[i] == (double)logo->parts[i].glow);
+        assert(part_glow[i] == (double)logo->parts[i].glow && part_matte[i] == (double)logo->parts[i].matte);
+        assert(part_sheen[i].rgb.r == logo->parts[i].sheen.r && part_sheen[i].rgb.g == logo->parts[i].sheen.g &&
+               part_sheen[i].rgb.b == logo->parts[i].sheen.b);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
     /* Every shadow there is was drawn, and every light is on again. */
     for (i = 0, said = 0; i < logo->shade_count; ++i) said += (size_t)logo->shades[i].triangles;
     assert(shade_triangles == said && switches_on == (light_num == 10 ? 6 : light_num));
     assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
-    /* Whatever was blended, XGL is left as it was: nothing blended or culled. */
+    /* Whatever was blended, XGL is left as it was: nothing blended or culled,
+     * surfaces lit fully, with white highlights, and no normal turned. */
     assert(transp_method == XGL_TRANSP_NONE && blend_eq == XGL_BLEND_NONE && cull == XGL_CULL_OFF);
     assert(front_transp == 0 && back_transp == 0);
+    assert(diffuse == 1 && lighting_flip == FALSE);
+    assert(specular_color.rgb.r == 1 && specular_color.rgb.g == 1 && specular_color.rgb.b == 1);
+    /* Far sides only with -glass, and then the whole of each solid seen through. */
+    for (i = 2, said = 0; i < XB_LOGO_PARTS; ++i) said += (size_t)logo->parts[i].triangles;
+    if (logo->glass && logo->clear > 0 && logo->clear < 1 && b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED)
+        assert(far_triangles == said);
+    else assert(far_triangles == 0);
 }
 
 /* Every part drawn solid, in its own order. */
@@ -287,6 +322,29 @@ int main(void)
                     assert(logo.parts[before].place[3][2] >= logo.parts[i].place[3][2]);
         }
     }
+    /* The logo is steel, with its own highlights, and less lit than painted. */
+    assert(part_matte[1] < 1 && part_matte[0] == 1);
+    assert(part_sheen[1].rgb.b > part_sheen[1].rgb.r && part_sheen[1].rgb.r < 1);
+    for (i = 2; i < XB_LOGO_PARTS; ++i)
+        assert(part_sheen[i].rgb.r == 1 && part_sheen[i].rgb.g == 1 && part_sheen[i].rgb.b == 1);
+    /* Glass: each solid seen through shows its far side first, culling its
+     * near faces and lit from within, then its near side as before. Solid,
+     * or where nothing is seen through, there is no far side to show. */
+    logo.glass = 1;
+    for (k = 0; k < 2; ++k) {
+        xb_logo_move(&logo, 31.5 + 9 * k);
+        before = model_writes;
+        draw(&logo, 0);
+        assert(model_writes == before + XB_LOGO_PARTS);
+        for (i = 2; i < XB_LOGO_PARTS; ++i)
+            assert(part_far[i] == (unsigned int)logo.parts[i].triangles && part_cull[i] == XGL_CULL_BACK &&
+                   part_method[i] == XGL_TRANSP_BLENDED);
+    }
+    logo.clear = 0;
+    draw(&logo, 0);
+    solid();
+    logo.clear = .25f;
+    logo.glass = 0;
     /* A device that cannot blend shows them solid, as does a picture that
      * asks for nothing to show through. */
     b.inquiry.transparency = XGL_INQ_NOT_SUPPORTED;

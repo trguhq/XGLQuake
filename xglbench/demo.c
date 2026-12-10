@@ -81,6 +81,17 @@ static float logo_clear(const xb_options *o)
     return 0;
 }
 
+/* Triangles XGL is given for a picture: with -glass the solids seen through
+ * twice, their far faces and then their near. */
+static size_t logo_triangles(const xb_logo *logo)
+{
+    size_t n = (size_t)logo->triangles;
+    int i;
+    if (logo->glass && logo->clear > 0)
+        for (i = 2; i < XB_LOGO_PARTS; ++i) n += (size_t)logo->parts[i].triangles;
+    return n;
+}
+
 /* The opening image and cgsixdemo are this one loop. With a limit the
  * picture is shown for that many seconds and its drawing is timed into r;
  * with none it is shown until Escape or the window closes. A picture in
@@ -109,6 +120,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     xb_logo_flash(o->flash);
     if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
     logo.clear = logo_clear(o);
+    logo.glass = o->glass;
     if (o->shadows) xb_logo_shadows(&logo);
     /* A first picture, not timed: XGL's first use of its lights and
      * transforms is in it, and it says whether the picture can be drawn. */
@@ -145,6 +157,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
                 width = w; height = h;
                 if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
                 logo.clear = logo_clear(o);
+                logo.glass = o->glass;
                 if (o->shadows) xb_logo_shadows(&logo);
                 if (sound) xb_sound_room(width, height);
                 fresh = 1;
@@ -229,8 +242,8 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->test.zbuffer = r->test.perspective = r->test.xgl_lighting = 1;
     r->test.shade = XB_SMOOTH; r->test.lighting = XB_LIGHT_LAMBERT;
     r->test.lights = 5; r->test.moving = animate;
-    r->test.base_triangles = logo.triangles;
-    r->triangles = (size_t)logo.triangles;
+    r->triangles = logo_triangles(&logo);
+    r->test.base_triangles = (int)r->triangles;
     r->bytes = r->input_bytes = r->triangles * 3 * sizeof(xb_logo_corner);
     if (!timed || spoiled) {
         r->failure = XB_FAILURE_ERROR;
@@ -245,8 +258,9 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->render[0] = r->render_median = sum[2] / timed;
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
-    sprintf(r->reason, "the opening image at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s; %s",
-            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", o->shadows ? ", shadows" : "",
+    sprintf(r->reason, "the opening image at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s%s; %s",
+            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", logo.clear > 0 && logo.glass ? ", glass" : "",
+            o->shadows ? ", shadows" : "",
             sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
@@ -257,7 +271,7 @@ int xb_demo(xb_options *o)
 {
     static xb_result shown;
     const xb_result *r = &shown;
-    const char *clear, *shade;
+    const char *clear, *glass, *shade;
     int failed;
     if (!o->force_size) o->width = o->height = 512;
     if (!xb_backend_open(o, o->width, o->height)) {
@@ -271,15 +285,16 @@ int xb_demo(xb_options *o)
     xb_logo_show(o, 0, !o->noanimate, &shown);
     failed = !r->triangles || *xb_backend_error();
     clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
+    glass = strstr(r->reason, ", glass") ? ", glass" : "";
     shade = strstr(r->reason, ", shadows") ? ", wall shadows" : "";
     if (r->passed && !o->noanimate)
-        printf("%lu lit triangles a frame at detail %d%s%s, %dx%d: %.1f frames a second "
+        printf("%lu lit triangles a frame at detail %d%s%s%s, %dx%d: %.1f frames a second "
                "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height, 1 / r->median,
+               (unsigned long)r->triangles, logo_detail(o), clear, glass, shade, r->width, r->height, 1 / r->median,
                r->render_median * 1000, r->present_median * 1000, r->frames);
     else if (r->passed)
-        printf("%lu lit triangles at detail %d%s%s, %dx%d: a still image, %.2f ms to draw and %.2f ms to show.\n",
-               (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height,
+        printf("%lu lit triangles at detail %d%s%s%s, %dx%d: a still image, %.2f ms to draw and %.2f ms to show.\n",
+               (unsigned long)r->triangles, logo_detail(o), clear, glass, shade, r->width, r->height,
                r->render_median * 1000, r->present_median * 1000);
     xb_backend_close();
     return failed;
@@ -299,6 +314,8 @@ static void usage(FILE *f)
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
         "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
         "  -notrans           the default wherever XGL blends; or not\n"
+        "  -glass             Each solid seen through shows its far side through its\n"
+        "                     near side, as glass would: XGL draws it twice\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
         "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
@@ -312,7 +329,7 @@ static void usage(FILE *f)
         "An option that is a switch may be followed by on or 1, or by off or 0,\n"
         "and alone it is on: -shadows is -shadows on is -shadows 1. Each has a\n"
         "-no form, which is the switch with 0: -noshadows is -shadows 0, and so\n"
-        "with -animate, -sound, -trans, -flash, -fps; and -no-allow-fallback.\n"
+        "with -animate, -sound, -trans, -glass, -flash, -fps; and -no-allow-fallback.\n"
         "Escape or closing the window stops it.\n", xb_version);
 }
 
@@ -346,6 +363,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-notrans")) { o.notrans = 1; o.trans = 0; }
         else if (!strcmp(argv[i], "-shadows")) o.shadows = xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-noshadows")) o.shadows = 0;
+        else if (!strcmp(argv[i], "-glass")) o.glass = xb_option_switch(argc, argv, &i, 1);
+        else if (!strcmp(argv[i], "-noglass")) o.glass = 0;
         else if (!strcmp(argv[i], "-nofps")) o.fps = 0;
         else if (!strcmp(argv[i], "-no-allow-fallback")) o.allow_fallback = 0;
         else if (!strcmp(argv[i], "-flash")) o.flash = xb_option_switch(argc, argv, &i, 2);

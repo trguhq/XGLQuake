@@ -647,6 +647,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     /* Where the first solid and the logo are, in thousandths. */
     test_log("logo-at", (int)(logo->parts[2].place[3][0] * 1000), (int)(logo->parts[1].place[3][1] * 1000));
     if (logo->clear > 0) test_log("clear", (int)(logo->clear * 100 + .5), 0);
+    if (logo->glass) test_log("glass", logo->clear > 0, 0);
     {
         int i, lit = 0;
         for (i = 0; i < XB_LOGO_PARTS; ++i) lit += logo->parts[i].flashing > 0;

@@ -73,6 +73,8 @@ static void usage(FILE *f)
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -trans, -notrans   Its four solids seen through, 75%% opaque, or not\n"
         "                     (default: seen through, wherever XGL blends)\n"
+        "  -glass             Each solid seen through shows its far side through its\n"
+        "                     near side, as glass would: XGL draws it twice\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
         "                     their edges, XGL lights them. More work: its own result\n"
         "  -flash [N]         When a solid of its flashes for an instant: 0 never, 1 when\n"
@@ -88,7 +90,7 @@ static void usage(FILE *f)
         "and alone it is on: -shadows is -shadows on is -shadows 1. Each\n"
         "switch has a -no form, which is the switch with 0: -noshadows is\n"
         "-shadows 0, -nologo is -logo 0, -norest is -rest 0, and so with\n"
-        "-animate, -trans, -sound, -flash, -fps, -demo, -summary and -list;\n"
+        "-animate, -trans, -glass, -sound, -flash, -fps, -demo, -summary and -list;\n"
         "-no-error-detection is -error-detection 0, -no-allow-fallback likewise.\n"
         "Choose one profile. Explicit timing/repeat/rest options override its\n"
         "defaults regardless of argument order; the profile time limit still applies.\n"
@@ -164,6 +166,8 @@ static int options(int argc, char **argv, xb_options *o)
             o->nosound = 1; o->sound = 0;
         } else if (!strcmp(argv[i], "-noshadows")) {
             o->shadows = 0;
+        } else if (!strcmp(argv[i], "-noglass")) {
+            o->glass = 0;
         } else if (!strcmp(argv[i], "-nofps")) {
             o->fps = 0;
         } else if (!strcmp(argv[i], "-nodemo")) {
@@ -178,6 +182,8 @@ static int options(int argc, char **argv, xb_options *o)
             o->demo = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-shadows")) {
             o->shadows = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-glass")) {
+            o->glass = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-flash")) {
             o->flash = xb_option_switch(argc, argv, &i, 2);
         } else if (!strcmp(argv[i], "-noflash")) {

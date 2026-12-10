@@ -118,7 +118,7 @@ typedef struct {
      * shows it, with no tests; that one shown still, or with its pictures a
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
-    int nologo, animate, demo, noanimate, fps, detail, shadows, flash;
+    int nologo, animate, demo, noanimate, fps, detail, shadows, flash, glass;
     /* Sound for a picture in motion: asked for, which the benchmark's
      * picture needs, or refused, which cgsixdemo's needs. */
     int sound, nosound;
@@ -211,6 +211,8 @@ typedef struct {
     int first, triangles;
     float shine, power;       /* highlights: XGL's specular coefficient and power */
     float glow;               /* its share of the ambient light: XGL's ambient coefficient */
+    float matte;              /* its share of the other lights: XGL's diffuse coefficient */
+    xb_rgb sheen;             /* the color of its highlights: XGL's specular color */
     float place[4][4];        /* XGL's model transform, for its row vectors */
     xb_rgb lamp;              /* the light inside it; black where there is none */
     /* Where that light is now, in the room: the solid's middle, but for
@@ -245,6 +247,9 @@ typedef struct {
     /* How much of what is behind a solid shows through it: 0, or .25 for
      * solids 75% opaque. The caller's: xb_logo_build leaves it 0. */
     float clear;
+    /* Whether a solid seen through shows its far side through its near
+     * side, as glass would. The caller's: xb_logo_build leaves it 0. */
+    int glass;
     /* Shadows on the walls, when xb_logo_shadows has been asked for them:
      * triangles in the room's own place, a little off the wall, each group
      * to be lit as the room is but with some of the lights off. */

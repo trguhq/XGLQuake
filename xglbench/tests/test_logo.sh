@@ -246,10 +246,11 @@ grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
 grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
 grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
+grep -e '-glass' "$out" >/dev/null || fail "cgsixdemo's help omits -glass"
 grep -e '-flash \[N\]' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
-for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -flash -noflash; do
+for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -glass -flash -noflash; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
 
@@ -354,9 +355,32 @@ XB_TEST_LOGO=0 run -csv "$test_dir/shade.csv" || fail "the picture failed"
 test "$(count 'shade ')" = 0 || fail "shadows were drawn without -shadows"
 grep 'logo/animated.*shadows' "$test_dir/shade.csv" >/dev/null && fail "a result without shadows says it had them"
 XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
+test "$(count 'glass ')" = 0 || fail "the solids were drawn as glass without -glass"
 test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
 test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
 grep 'logo/animated.*highlights, solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
+# Glass only when asked for: every picture then, seen through, and the
+# result says so; with nothing seen through there is no glass to show.
+for same in '-glass' '-glass on' '-glass 1' '-noglass -glass'; do
+    XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
+    test "$(count 'glass 1 ')" -ge 40 && test "$(count 'glass 1 ')" = "$(count 'logo-at ')" || fail "$same did not draw every picture as glass"
+    grep 'logo/animated.*highlights, solids 75% opaque, glass; in motion' "$test_dir/glass.csv" >/dev/null || fail "$same: the result does not say glass"
+done
+for same in '-glass off' '-glass 0' '-noglass' '-glass -noglass'; do
+    XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
+    test "$(count 'glass ')" = 0 || fail "$same drew glass"
+    grep 'logo/animated.*glass' "$test_dir/glass.csv" >/dev/null && fail "$same: the result says glass"
+done
+XB_TEST_LOGO=0 run -glass -notrans -csv "$test_dir/glass.csv" || fail "-glass -notrans failed"
+test "$(count 'glass 1 ')" = 0 || fail "-glass -notrans saw through the solids"
+grep 'logo/animated.*glass' "$test_dir/glass.csv" >/dev/null && fail "-glass -notrans: the result says glass"
+rm -f "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass >"$out" 2>&1 || fail "cgsixdemo -glass failed"
+test "$(count 'glass 1 ')" -ge 40 || fail "cgsixdemo -glass drew no glass"
+grep 'solids 75% opaque, glass' "$out" >/dev/null || fail "cgsixdemo -glass does not say glass"
+rm -f "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass -noglass >"$out" 2>&1 || fail "cgsixdemo -noglass failed"
+test "$(count 'glass ')" = 0 || fail "cgsixdemo -noglass drew glass"
 # Flashes: by default when two solids meet, with -flash 2 when one bumps into
 # anything, and never with -flash 0 or -noflash; the later of them counts.
 XB_TEST_LOGO=0 run || fail "the opening image failed"
@@ -381,7 +405,7 @@ test "$(count 'flash ')" = 0 || fail "-noflash did not undo -flash 2"
 XB_TEST_LOGO=0 run -noflash -flash 2 || fail "-noflash -flash 2 failed"
 test "$(count 'flash ')" -gt "$few" || fail "-flash 2 did not undo -noflash"
 for program in "$bench" "$demo"; do
-    for bad in "-flash 3" "-flash x" "-shadows 2" "-trans maybe"; do
+    for bad in "-flash 3" "-flash x" "-shadows 2" "-trans maybe" "-glass 2"; do
         XB_TEST_LOGO=40 $program $bad >"$out" 2>&1 && fail "$program took $bad"
     done
     rm -f "$log"

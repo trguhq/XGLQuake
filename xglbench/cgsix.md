@@ -32,6 +32,15 @@ everything in it is XGL's work.
   coefficient: the solids, which are lamps, take more of it than the dim
   room and the logo, so that what no light reaches is deeper and the
   solids' colors show on the walls.
+  Each part also has its own share of the other lights, XGL's diffuse
+  coefficient, and its own highlights. The logo is steel: a cool grey
+  that takes 70% of the lights, with full-strength highlights at a power
+  of 30 in a slightly blue white (XGL's specular color), colored by the
+  lamps where it reflects them. Tighter highlights than that fall between
+  its corners on its broad faces, where XGL lights it, and it reads as
+  black. The solids are glass, with small, sharp highlights at a power of
+  70. XGL is set back to full diffuse light and white highlights when the
+  image is done.
   Nothing is lit by the processor, and nothing is shaded into the colors:
   the room, the logo and each solid are one color each, which
   `build/test_logo` checks. A side that looks dark is one turned from the
@@ -115,6 +124,21 @@ the rest are blended. Compare two boards with both at `-trans` or both at
 `-notrans`. It has been seen to draw rightly on a ZX, a Creator3D and an
 Elite3D, and is taken to be something every XGL device does. What an SX
 does with it has not been seen.
+
+`-glass` shows each solid's far side through its near side, as glass would:
+the cube's back edges and the inside of its far faces show through its
+front. XGL draws each solid that is seen through twice, both blended:
+
+- First its faces turned from the eye (`XGL_CULL_FRONT`), lit as seen from
+  within: `XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP` turns their normals
+  toward the eye for lighting, so the solid's own lamp lights the inside
+  of its far walls and their corners and edges show.
+- Then its near faces over them, as above.
+
+It is off by default, and does nothing where the solids are solid. It sends
+XGL every triangle of the solids twice, none left out: 4,808 a frame at
+detail 2 instead of 4,072. The result's note says `glass`, and its
+triangle count includes the far sides. It has not yet been seen on a Sun.
 
 ## Wall shadows
 
@@ -329,6 +353,7 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second. For a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
 | `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
+| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side. |
 | `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
 | `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |

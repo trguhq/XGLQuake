@@ -75,7 +75,7 @@ typedef struct {
 /* Red, green and blue of the room, the logo and the solids. The room is
  * dim, that the solids' own lights show on it. */
 static const float logo_color[XB_LOGO_PARTS][3] = {
-    {.505f, .49f, .435f}, {.55f, .55f, .56f}, {0, .62f, 1.0f},
+    {.505f, .49f, .435f}, {.50f, .52f, .56f}, {0, .62f, 1.0f},
     {1.0f, 0, 0}, {0, .78f, 0}, {1.0f, .80f, 0}
 };
 /* The lights inside the solids. The solids' own colors have none of their
@@ -83,12 +83,21 @@ static const float logo_color[XB_LOGO_PARTS][3] = {
 static const float logo_lamp_color[LOGO_SOLIDS][3] = {
     {.12f, .58f, 1.0f}, {1.0f, .08f, .04f}, {.06f, .90f, .10f}, {.98f, .78f, .03f}
 };
-/* How bright and how tight each one's highlights are, and its share of the
- * ambient light: the solids, which are lamps, take most of it, and the room
- * and the logo little, so that what no light reaches is deep. */
-static const float logo_gloss[XB_LOGO_PARTS][3] = {
-    {0, 8, .63f}, {.78f, 20, .63f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}
+/* How bright and how tight each one's highlights are (XGL's specular
+ * coefficient and power), its share of the ambient light, and its share of
+ * the other lights (the ambient and diffuse coefficients). The solids,
+ * which are lamps, take most of the ambient light, and the room and the
+ * logo less, so that what no light reaches is deep. The solids are glass:
+ * small, sharp, bright highlights. The logo is steel: a cool grey that takes
+ * less of the lights than a painted one, with strong highlights, a little
+ * cool, and colored by the lamps. Tighter ones than these fall between its
+ * corners on its broad faces, which XGL lights at their corners, and it
+ * reads as black. */
+static const float logo_gloss[XB_LOGO_PARTS][4] = {
+    {0, 8, .63f, 1}, {1, 30, .7f, .7f},
+    {.8f, 70, .75f, 1}, {.8f, 70, .75f, 1}, {.8f, 70, .75f, 1}, {.8f, 70, .75f, 1}
 };
+static const float logo_steel[3] = {.9f, .93f, 1};   /* the logo's highlights */
 /* Where each solid starts, from the room's middle and its open side, and
  * how it first lies. Where it heads and how it turns is by chance. */
 static const float logo_start[LOGO_SOLIDS][6] = {
@@ -1438,6 +1447,10 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].shine = logo_gloss[i][0];
         logo->parts[i].power = logo_gloss[i][1];
         logo->parts[i].glow = logo_gloss[i][2];
+        logo->parts[i].matte = logo_gloss[i][3];
+        logo->parts[i].sheen.r = i == 1 ? logo_steel[0] : 1;
+        logo->parts[i].sheen.g = i == 1 ? logo_steel[1] : 1;
+        logo->parts[i].sheen.b = i == 1 ? logo_steel[2] : 1;
         logo->parts[i].bright = 1;
         logo->parts[i].flash.r = logo->parts[i].flash.g = logo->parts[i].flash.b = 0;
         logo->parts[i].flashing = 0;
