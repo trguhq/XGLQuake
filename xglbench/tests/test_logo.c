@@ -487,6 +487,40 @@ static void shadows(void)
     xb_logo_shadows(NULL);
 }
 
+/* No lamp is on a surface of its own solid, still or moved, at any detail:
+ * a corner lit from no distance has no direction to its light. */
+static void lamps(void)
+{
+    static xb_logo logo;
+    const xb_logo_part *p;
+    const xb_logo_corner *c;
+    double at[3], d, least = 9;
+    int detail, pass, i, j, k;
+    for (detail = 1; detail <= 3; ++detail)
+        for (pass = 0; pass < 2; ++pass) {
+            logo_seed = 4;
+            logo_clock = -1;
+            xb_logo_build(&logo, 640, 480, detail);
+            if (pass) xb_logo_move(&logo, 7.3);
+            for (i = 2; i < XB_LOGO_PARTS; ++i) {
+                p = &logo.parts[i];
+                for (j = p->first * 3; j < (p->first + p->triangles) * 3; ++j) {
+                    c = &logo.corners[j];
+                    for (d = 0, k = 0; k < 3; ++k) {
+                        at[k] = c->x * p->place[0][k] + c->y * p->place[1][k] + c->z * p->place[2][k] + p->place[3][k];
+                        d += (at[k] - p->lamp_at[k]) * (at[k] - p->lamp_at[k]);
+                    }
+                    if (d < least) least = d;
+                }
+                for (d = 0, k = 0; k < 3; ++k)
+                    d += (p->lamp_at[k] - p->place[3][k]) * (p->lamp_at[k] - p->place[3][k]);
+                check(i == 3 ? d > .03 * .03 && d < .06 * .06 : d == 0,
+                      "a lamp is at its solid's middle, the bowl's a little way behind its dish");
+            }
+        }
+    check(sqrt(least) > .03, "no lamp is on a surface of its own solid");
+}
+
 /* A solid that bumps into something is brighter for a moment, its lamp and
  * its own color, and then as it was. */
 static void flashes(void)
@@ -804,6 +838,7 @@ int main(void)
     check(fabs(logo_bodies[0].p[0] - logo_start[0][0]) < LOGO_MOST * LOGO_PACE * 1.01, "a long pause is one second of motion");
 
     fixed();
+    lamps();
     flashes();
     shadows();
 

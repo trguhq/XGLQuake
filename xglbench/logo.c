@@ -104,6 +104,10 @@ static const float logo_set[LOGO_SOLIDS + 1][6] = {
     { .020f, -.015f,  .030f,   .06f, -.07f,  .05f}
 };
 static int logo_fixed;
+/* How far along its own upright each solid's lamp is from its middle. The
+ * bowl's dish comes down to its middle, so its lamp is a little way into
+ * the bowl behind the dish: a lamp is never on a surface. */
+static double logo_lamp_up[LOGO_SOLIDS];
 
 static xb_logo_corner logo_corners[XB_LOGO_TRIANGLES * 3];
 static xb_logo_corner logo_sheet_corners[LOGO_GRID];
@@ -505,6 +509,7 @@ static void logo_solid(int which, int detail)
         shape->round = .06 * logo_size;
         shape->ball = logo_size - shape->round;
         shape->middle = -.45 * logo_size;
+        logo_lamp_up[1] = .12 * logo_size;
         shape->floor = shape->middle + shape->round;
         for (i = 0; i <= 2 * detail; ++i) {
             a = LOGO_PI / 2 * i / (2 * detail);
@@ -567,6 +572,15 @@ void xb_logo_chance(int chance)
 #define LOGO_FLASH_LEAST .06    /* less of a flash than this is none */
 #define LOGO_FLASH_SPEED .2     /* of the usual pace: a slower touch does not flash */
 static double logo_flash[LOGO_SOLIDS];
+
+/* Where body i's lamp is in the room. */
+static void logo_lamp(int i, double *at)
+{
+    const logo_body *a = &logo_bodies[i];
+    int k;
+    for (k = 0; k < 3; ++k) at[k] = a->p[k] + a->way[3 * k + 1] * logo_lamp_up[i];
+}
+
 static int logo_dull;           /* told not to flash at all */
 
 void xb_logo_flash(int flash)
@@ -999,6 +1013,10 @@ void xb_logo_move(xb_logo *logo, double seconds)
             place[3][k] = (float)a->p[k];
         }
         place[3][3] = 1;
+        if (i < LOGO_SOLIDS) {
+            logo_lamp(i, m);
+            for (k = 0; k < 3; ++k) logo->parts[2 + i].lamp_at[k] = (float)m[k];
+        }
     }
 }
 
@@ -1239,7 +1257,8 @@ void xb_logo_shadows(xb_logo *logo)
         from[0] = logo->daylight_heading.x; from[1] = logo->daylight_heading.y;
         from[2] = logo->daylight_heading.z;
         len = sqrt(logo_dot(from, from));
-        for (k = 0; k < 3; ++k) from[k] = light ? logo_bodies[light - 1].p[k] : from[k] / len;
+        if (light) logo_lamp(light - 1, from);
+        else for (k = 0; k < 3; ++k) from[k] /= len;
         for (body = 0; body <= LOGO_SOLIDS; ++body) {
             if (body == light - 1) continue;         /* a lamp is inside its own solid */
             n = logo_outline(body, from, !light, loop, light ? LOGO_LAMP_POINTS : LOGO_SHADE_POINTS);

@@ -212,7 +212,12 @@ typedef struct {
     float shine, power;       /* highlights: XGL's specular coefficient and power */
     float glow;               /* its share of the ambient light: XGL's ambient coefficient */
     float place[4][4];        /* XGL's model transform, for its row vectors */
-    xb_rgb lamp;              /* the light at its middle; black where there is none */
+    xb_rgb lamp;              /* the light inside it; black where there is none */
+    /* Where that light is now, in the room: the solid's middle, but for
+     * the bowl, whose dish passes through its middle. No light is on a
+     * surface: lit from no distance at all, a corner has no direction to
+     * its light, and a Sun ZX dropped the dish's middle for it at times. */
+    float lamp_at[3];
     /* How many times as bright as usual that light is now: 1, but more for
      * a moment after its solid has bumped into something. XGL is given it
      * as a lamp that fades less with distance, so no color goes over 1. */

@@ -250,9 +250,9 @@ int main(void)
         assert(light_type[i] == XGL_LIGHT_POSITIONAL);
         assert(light_color[i].rgb.r == logo.parts[i].lamp.r && light_color[i].rgb.b == logo.parts[i].lamp.b);
         assert(fade[i][0] == (double)logo.fade[0] && fade[i][1] == (double)logo.fade[1]);
-        assert(light_position[i].x == (double)logo.parts[i].place[3][0] &&
-               light_position[i].y == (double)logo.parts[i].place[3][1] &&
-               light_position[i].z == (double)logo.parts[i].place[3][2]);
+        assert(light_position[i].x == (double)logo.parts[i].lamp_at[0] &&
+               light_position[i].y == (double)logo.parts[i].lamp_at[1] &&
+               light_position[i].z == (double)logo.parts[i].lamp_at[2]);
     }
 
     /* The next picture, in motion: the lamps go with their solids, the parts
@@ -265,7 +265,7 @@ int main(void)
     assert(position_sets == 4 && model_writes == 2 * XB_LOGO_PARTS);
     for (i = 2; i < XB_LOGO_PARTS; ++i)
         for (k = 0; k < 1; ++k)
-            assert(light_position[i].x == (double)logo.parts[i].place[3][0]);
+            assert(light_position[i].x == (double)logo.parts[i].lamp_at[0]);
     assert(light_position[2].x != (double)logo_start[0][0]);
 
     /* Solids seen through: the room and the logo first and solid, then the

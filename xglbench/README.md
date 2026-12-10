@@ -104,7 +104,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.42`). Its last
+The version is the first line of every report (`xglbench 0.9.43`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -345,6 +345,10 @@ everything in it is XGL's work.
 - XGL lights them at each corner: one ambient light, one directional light
   from over the viewer's right shoulder, and four positional lights with
   attenuation, one in the middle of each solid, with specular highlights.
+  The bowl's is a little way behind its dish and not at its middle, which
+  the dish passes through: a corner with a light exactly on it has no
+  direction to that light, and a Sun ZX at times dropped the middle of
+  the dish for it.
   Each part has its own share of the ambient light, XGL's ambient
   coefficient: the solids, which are lamps, take more of it than the dim
   room and the logo, so that what no light reaches is deeper and the
@@ -1694,7 +1698,7 @@ color/depth model also injects clear, blending, depth and readback faults to
 verify that the new correctness gates reject them and restore drawing state.
 `build/test_native_logo` checks what the opening picture asks of XGL: every
 triangle once and in order, lit state and a view in place before the first,
-six lights of the right kinds and colors, a lamp at each solid's middle and
+six lights of the right kinds and colors, a lamp inside each solid and
 moved with it, and nothing set again that has not changed.
 A model device that keeps the triangles it is given checks that the mesh
 probes submit the strips, lists and calls they report, and that one which draws a

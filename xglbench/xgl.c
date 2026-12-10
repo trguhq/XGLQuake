@@ -2594,14 +2594,15 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
                        XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &heading, 0);
         if (b.errors) return 0;
     }
-    /* A lamp is where its solid's model transform puts the solid's middle.
-     * As for the game's lights, a position is XGL's double point. */
+    /* A lamp is where the picture says, inside its solid and on none of
+     * its surfaces. As for the game's lights, a position is XGL's double
+     * point. */
     for (lamp = 2, i = 0; i < XB_LOGO_PARTS && !b.errors; ++i) {
         part = &logo->parts[i];
         if (!(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
         if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
-        position.x = part->place[3][0]; position.y = part->place[3][1];
-        position.z = part->place[3][2];
+        position.x = part->lamp_at[0]; position.y = part->lamp_at[1];
+        position.z = part->lamp_at[2];
         /* A lamp that is brighter for a moment fades less with distance:
          * that is given once, before anything of the picture is drawn, and
          * only when it has changed. */
