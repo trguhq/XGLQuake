@@ -99,8 +99,8 @@ two boards are compared at the same `-detail`.
 
 ## Transparent solids
 
-The four solids are 75% opaque on every device: a quarter of the room, the
-logo and the other solids behind them shows through. `-notrans` draws
+The four solids are 75% opaque on every device (55% with `-glass`, below): a
+quarter of the room, the logo and the other solids behind them shows through. `-notrans` draws
 them solid, and `-trans` asks for the default by name. This too is XGL's
 work:
 
@@ -127,7 +127,8 @@ does with it has not been seen.
 
 `-glass` shows each solid's far side through its near side, as glass would:
 the cube's back edges and the inside of its far faces show through its
-front. XGL draws each solid that is seen through twice, both blended:
+front. XGL draws each solid that is seen through twice, both blended and
+each time 55% opaque rather than 75%:
 
 - First its faces turned from the eye (`XGL_CULL_FRONT`), lit as seen from
   within: `XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP` turns their normals
@@ -135,10 +136,15 @@ front. XGL draws each solid that is seen through twice, both blended:
   of its far walls and their corners and edges show.
 - Then its near faces over them, as above.
 
+With the two together about a fifth of what is behind a solid shows
+through, near the quarter without `-glass`, and a quarter of its far side.
+At 75% each time the room would show through only 6% and the far side
+19%, and the solids looked fuller rather than clearer.
+
 It is off by default, and does nothing where the solids are solid. It sends
 XGL every triangle of the solids twice, none left out: 4,808 a frame at
-detail 2 instead of 4,072. The result's note says `glass`, and its
-triangle count includes the far sides. It has not yet been seen on a Sun.
+detail 2 instead of 4,072. The result's note says `solids 55% opaque,
+glass`, and its triangle count includes the far sides. It has not yet been seen on a Sun.
 
 ## Wall shadows
 
@@ -353,7 +359,7 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second. For a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
 | `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
-| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side. |
+| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side, 55% opaque. |
 | `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
 | `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |

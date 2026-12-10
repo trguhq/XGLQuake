@@ -359,17 +359,21 @@ test "$(count 'glass ')" = 0 || fail "the solids were drawn as glass without -gl
 test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
 test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
 grep 'logo/animated.*highlights, solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
-# Glass only when asked for: every picture then, seen through, and the
-# result says so; with nothing seen through there is no glass to show.
+# Glass only when asked for: every picture then, seen through 55% opaque
+# where it is otherwise 75%, and the result says so; with nothing seen
+# through there is no glass to show.
 for same in '-glass' '-glass on' '-glass 1' '-noglass -glass'; do
     XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
     test "$(count 'glass 1 ')" -ge 40 && test "$(count 'glass 1 ')" = "$(count 'logo-at ')" || fail "$same did not draw every picture as glass"
-    grep 'logo/animated.*highlights, solids 75% opaque, glass; in motion' "$test_dir/glass.csv" >/dev/null || fail "$same: the result does not say glass"
+    test "$(count 'clear 45 ')" = "$(count 'logo-at ')" && test "$(count 'clear 25 ')" = 0 || fail "$same: the solids are not 55% opaque"
+    grep 'logo/animated.*highlights, solids 55% opaque, glass; in motion' "$test_dir/glass.csv" >/dev/null || fail "$same: the result does not say glass"
 done
 for same in '-glass off' '-glass 0' '-noglass' '-glass -noglass'; do
     XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
     test "$(count 'glass ')" = 0 || fail "$same drew glass"
+    test "$(count 'clear 25 ')" = "$(count 'logo-at ')" || fail "$same: the solids are not 75% opaque"
     grep 'logo/animated.*glass' "$test_dir/glass.csv" >/dev/null && fail "$same: the result says glass"
+    grep 'logo/animated.*solids 75% opaque' "$test_dir/glass.csv" >/dev/null || fail "$same: the result does not say 75% opaque"
 done
 XB_TEST_LOGO=0 run -glass -notrans -csv "$test_dir/glass.csv" || fail "-glass -notrans failed"
 test "$(count 'glass 1 ')" = 0 || fail "-glass -notrans saw through the solids"
@@ -377,7 +381,7 @@ grep 'logo/animated.*glass' "$test_dir/glass.csv" >/dev/null && fail "-glass -no
 rm -f "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass >"$out" 2>&1 || fail "cgsixdemo -glass failed"
 test "$(count 'glass 1 ')" -ge 40 || fail "cgsixdemo -glass drew no glass"
-grep 'solids 75% opaque, glass' "$out" >/dev/null || fail "cgsixdemo -glass does not say glass"
+grep 'solids 55% opaque, glass' "$out" >/dev/null || fail "cgsixdemo -glass does not say glass"
 rm -f "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass -noglass >"$out" 2>&1 || fail "cgsixdemo -noglass failed"
 test "$(count 'glass ')" = 0 || fail "cgsixdemo -noglass drew glass"

@@ -66,14 +66,17 @@ static int logo_detail(const xb_options *o)
 /* How much shows through the picture's solids: a quarter, which leaves them
  * 75% opaque, on every device unless it is refused: a ZX, a Creator3D and
  * an Elite3D have all been seen to blend them rightly. Nothing shows
- * through where XGL says the device cannot blend. */
+ * through where XGL says the device cannot blend. With -glass each solid is
+ * drawn twice, its far side and then its near, and each time it is 55%
+ * opaque: with the two together about a fifth of what is behind it shows
+ * through, near the quarter without, and a quarter of its far side. */
 static float logo_clear(const xb_options *o)
 {
     static int said;
     const char *device;
     device = xb_backend_device();
     if (o->notrans) return 0;
-    if (xb_backend_blends()) return .25f;
+    if (xb_backend_blends()) return o->glass ? .45f : .25f;
     if (o->trans && !said) {
         fprintf(stderr, "-trans: XGL reports no transparency on %s; the solids are not seen through.\n", device);
         said = 1;
@@ -114,7 +117,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     size_t calls;
     int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit;
     xb_logo_hit hits[16];
-    char label[32];
+    char label[32], seen[32];
     memset(r, 0, sizeof(*r));
     xb_backend_dimensions(&width, &height);
     xb_logo_flash(o->flash);
@@ -258,9 +261,10 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->render[0] = r->render_median = sum[2] / timed;
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
+    if (logo.clear > 0) sprintf(seen, ", solids %d%% opaque", (int)((1 - logo.clear) * 100 + .5));
+    else seen[0] = 0;
     sprintf(r->reason, "the opening image at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s%s; %s",
-            logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", logo.clear > 0 && logo.glass ? ", glass" : "",
-            o->shadows ? ", shadows" : "",
+            logo_detail(o), seen, logo.clear > 0 && logo.glass ? ", glass" : "", o->shadows ? ", shadows" : "",
             sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
@@ -271,7 +275,9 @@ int xb_demo(xb_options *o)
 {
     static xb_result shown;
     const xb_result *r = &shown;
-    const char *clear, *glass, *shade;
+    const char *glass, *shade, *at;
+    char clear[32];
+    int opaque;
     int failed;
     if (!o->force_size) o->width = o->height = 512;
     if (!xb_backend_open(o, o->width, o->height)) {
@@ -284,7 +290,9 @@ int xb_demo(xb_options *o)
     fflush(stdout);
     xb_logo_show(o, 0, !o->noanimate, &shown);
     failed = !r->triangles || *xb_backend_error();
-    clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
+    clear[0] = 0;
+    at = strstr(r->reason, ", solids ");
+    if (at && sscanf(at, ", solids %d%% opaque", &opaque) == 1) sprintf(clear, ", solids %d%% opaque", opaque);
     glass = strstr(r->reason, ", glass") ? ", glass" : "";
     shade = strstr(r->reason, ", shadows") ? ", wall shadows" : "";
     if (r->passed && !o->noanimate)
@@ -315,7 +323,8 @@ static void usage(FILE *f)
         "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
         "  -notrans           the default wherever XGL blends; or not\n"
         "  -glass             Each solid seen through shows its far side through its\n"
-        "                     near side, as glass would: XGL draws it twice\n"
+        "                     near side, as glass would: XGL draws it twice, each\n"
+        "                     time 55%% opaque\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
         "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"

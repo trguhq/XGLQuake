@@ -328,17 +328,21 @@ int main(void)
     for (i = 2; i < XB_LOGO_PARTS; ++i)
         assert(part_sheen[i].rgb.r == 1 && part_sheen[i].rgb.g == 1 && part_sheen[i].rgb.b == 1);
     /* Glass: each solid seen through shows its far side first, culling its
-     * near faces and lit from within, then its near side as before. Solid,
-     * or where nothing is seen through, there is no far side to show. */
+     * near faces and lit from within, then its near side as before, both
+     * as much seen through as the caller says, 55% opaque with -glass.
+     * Solid, or where nothing is seen through, there is no far side. */
     logo.glass = 1;
+    logo.clear = .45f;
     for (k = 0; k < 2; ++k) {
         xb_logo_move(&logo, 31.5 + 9 * k);
         before = model_writes;
         draw(&logo, 0);
         assert(model_writes == before + XB_LOGO_PARTS);
-        for (i = 2; i < XB_LOGO_PARTS; ++i)
+        for (i = 2; i < XB_LOGO_PARTS; ++i) {
             assert(part_far[i] == (unsigned int)logo.parts[i].triangles && part_cull[i] == XGL_CULL_BACK &&
                    part_method[i] == XGL_TRANSP_BLENDED);
+            assert(part_transp[i] == (double)logo.clear * (1.0 - logo.parts[i].flashing));
+        }
     }
     logo.clear = 0;
     draw(&logo, 0);
