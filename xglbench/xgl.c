@@ -2562,7 +2562,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     Xgl_pt_d3d position;
     const xb_logo_part *part, *placed;
     size_t calls;
-    float shine, power, glow;
+    float shine, power, glow, matte;
     int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended;
     if (b.errors || b.fatal || xb_cancel_requested()) return 0;
     if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
@@ -2699,7 +2699,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         ++count;
     }
     calls = 0;
-    shine = power = glow = -1;
+    shine = power = glow = matte = -1;
     placed = NULL;
     blended = 0;
     for (j = 0; j < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++j) {
@@ -2715,9 +2715,10 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
             xgl_transform_write(b.model, matrix);
         }
         placed = part;
-        if (part->shine != shine || part->power != power || part->glow != glow) {
-            shine = part->shine; power = part->power; glow = part->glow;
+        if (part->shine != shine || part->power != power || part->glow != glow || part->matte != matte) {
+            shine = part->shine; power = part->power; glow = part->glow; matte = part->matte;
             xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_AMBIENT, (double)glow,
+                           XGL_3D_CTX_SURF_FRONT_DIFFUSE, (double)matte,
                            XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
                            XGL_3D_CTX_SURF_FRONT_SPECULAR_POWER, (double)power, 0);
         }
@@ -2794,6 +2795,8 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         set_transparency(0, 1.0, 1);
         xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_OFF, 0);
     }
+    /* The rest of the benchmark lights its surfaces fully. */
+    if (matte != 1 && !b.errors) xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_DIFFUSE, 1.0, 0);
     return b.errors || xb_cancel_requested() ? 0 : calls;
 }
 

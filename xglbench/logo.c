@@ -81,8 +81,16 @@ static const float logo_color[XB_LOGO_PARTS][3] = {
 /* How bright and how tight each one's highlights are, and its share of the
  * ambient light: the solids, which are lamps, take most of it, and the room
  * and the logo little, so that what no light reaches is deep. */
-static const float logo_gloss[XB_LOGO_PARTS][3] = {
-    {0, 8, .63f}, {.78f, 20, .63f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}, {.39f, 26, .75f}
+/* Specular coefficient and power, then the ambient and diffuse coefficients.
+ * The solids seem to give off light: XGL has no light of a surface's own,
+ * so they take all of the ambient light, which is white and full, and none
+ * of the others but their highlights. They show their own full color
+ * whichever way they face, and their highlights show their shape. The room
+ * and the logo take as much of the ambient light as when it was half as
+ * bright, so they look as they did. */
+static const float logo_gloss[XB_LOGO_PARTS][4] = {
+    {0, 8, .315f, 1}, {.78f, 20, .315f, 1},
+    {.39f, 26, 1, 0}, {.39f, 26, 1, 0}, {.39f, 26, 1, 0}, {.39f, 26, 1, 0}
 };
 /* Where each solid starts, from the room's middle and its open side, and
  * how it first lies. Where it heads and how it turns is by chance. */
@@ -997,7 +1005,8 @@ void xb_logo_move(xb_logo *logo, double seconds)
         logo_drift(left > LOGO_STEP ? LOGO_STEP : left);
     for (i = 0; i < LOGO_SOLIDS; ++i) {
         logo->parts[2 + i].bright = (float)(1 + LOGO_FLASH_LAMP * logo_flash[i]);
-        logo->parts[2 + i].glow = (float)(logo_gloss[2 + i][2] * (1 + LOGO_FLASH_GLOW * logo_flash[i]));
+        d = logo_gloss[2 + i][2] * (1 + LOGO_FLASH_GLOW * logo_flash[i]);
+        logo->parts[2 + i].glow = (float)(d < 1 ? d : 1);
         d = logo_flash[i] * LOGO_FLASH_SOLID;
         logo->parts[2 + i].flashing = (float)(d < 1 ? d : 1);
         d = logo_flash[i] > 0 ? LOGO_FLASH_WHITE * logo_flash[i] : -1;
@@ -1433,6 +1442,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].shine = logo_gloss[i][0];
         logo->parts[i].power = logo_gloss[i][1];
         logo->parts[i].glow = logo_gloss[i][2];
+        logo->parts[i].matte = logo_gloss[i][3];
         logo->parts[i].bright = 1;
         logo->parts[i].flash.r = logo->parts[i].flash.g = logo->parts[i].flash.b = 0;
         logo->parts[i].flashing = 0;
@@ -1456,7 +1466,7 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->view[2][2] = (float)(far / (far - near));
     logo->view[2][3] = 1;
     logo->view[3][2] = (float)(-near * far / (far - near));
-    logo->ambient = .50f;
+    logo->ambient = 1.0f;
     /* One white light over the right shoulder, and the solids' own. */
     logo->daylight.r = .525f; logo->daylight.g = .51f; logo->daylight.b = .47f;
     logo->daylight_heading.x = -.421f; logo->daylight_heading.y = .361f;

@@ -211,6 +211,7 @@ typedef struct {
     int first, triangles;
     float shine, power;       /* highlights: XGL's specular coefficient and power */
     float glow;               /* its share of the ambient light: XGL's ambient coefficient */
+    float matte;              /* its share of the other lights: XGL's diffuse coefficient */
     float place[4][4];        /* XGL's model transform, for its row vectors */
     xb_rgb lamp;              /* the light inside it; black where there is none */
     /* Where that light is now, in the room: the solid's middle, but for
