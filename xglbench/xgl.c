@@ -2537,6 +2537,7 @@ int xb_backend_ui(enum xb_ui kind, unsigned long sequence)
     return !b.errors && !xb_cancel_requested();
 }
 
+#ifndef XB_NO_DEMO
 /* The opening image, and cgsixdemo's. XGL does all of it: its own lights
  * (one all round, one from far off and one inside each solid, the six the
  * game gives it) with highlights, its view transform for the perspective
@@ -2865,6 +2866,7 @@ int xb_backend_key(void)
     memmove(b.keys, b.keys + 1, (size_t)--b.keys_typed);
     return key;
 }
+#endif
 
 int xb_backend_events(void)
 {

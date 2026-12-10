@@ -79,7 +79,22 @@ one or two files, those are compiled and the program is linked, and
 source includes `xglbench.h`, so a change to it compiles them all.
 `gmake clean` is needed only when a setting given to `gmake` changes, such
 as `XGL_FIXED_HEADERS`, `XB_FBIO`, `XB_THREADS` or `CFLAGS`: give the same
-settings every time.
+settings every time. `XB_NO_DEMO`, below, is the exception.
+
+To build xglbench without its opening image and without `-demo`:
+
+```sh
+gmake XB_NO_DEMO=1
+```
+
+`logo.c` and `sound.c` are left out, and with them the image's code in
+`demo.c`, `xgl.c` and `xglbench.c` and all of
+[its options](#opening-image-and-demo-options) but `-nologo`, which is
+taken and changes nothing. `-help` says how the program was built. The
+cases, the report and the summary sheet are what `-nologo` gives.
+`cgsixdemo` is the image, so `gmake XB_NO_DEMO=1 demo` stops with an error.
+Changing the setting either way compiles the objects again by itself, with
+no `gmake clean`: `build/no-demo` remembers the one they were compiled with.
 
 `gmake sdk-check` checks the configured header locations. Compilation and
 linking against the real installed SDK remain the authoritative API check.
@@ -95,7 +110,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.70`). Its last
+The version is the first line of every report (`xglbench 0.9.71`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -277,7 +292,9 @@ ten-second grace period and adaptive idle rule. There is no unlimited mode.
 Choose extra-long when a filtered comparison needs more time, up to its
 45-minute limit.
 
-Options:
+The benchmark's options are these. The opening image's and the demo's are
+listed apart, under
+[Opening image and demo options](#opening-image-and-demo-options).
 
 | Option | Meaning |
 | --- | --- |
@@ -287,37 +304,29 @@ Options:
 | `-warmup N` | Override unmeasured warm-up duration. |
 | `-repeats N` | Override trials per case, range 1 through 31. |
 | `-rest N` | Override the minimum rest in seconds, 1 or more; the adaptive two-to-one rest period still applies. A value below 1 is refused: use `-norest`. |
+| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#the-rests-between-cases). |
 | `-triangles N` | Positive even base triangle count, at most 16384; default 512. Normal transparency cases use a fixed eight triangles; explicit transparency stress cases use this setting. |
 | `-queue N` | Maximum outstanding work items in streaming cases, 1 through 8; default 2. Serialized controls use one slot. |
 | `-sim-fps N` | Deterministic simulated frame rate for 10 Hz lightstyles, from 1 to 240; default 15. Use 60 for the previous cadence. This does not pace rendering or change the elapsed-time limits. |
 | `-test TEXT[,TEXT]` | Select names containing any of the comma-separated texts from the full registry, retaining the profile's other settings. |
+| `-list` | List selected case names without opening a display. |
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
-| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#the-rests-between-cases). |
-| `-nologo` | Do not show [the opening image](#the-opening-image-and-cgsixdemo), which otherwise moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
-| `-noanimate` | The opening image is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
-| `-sound` | The moving render's [sound](cgsix.md#sound) too. Off by default, because the processor makes the sound and the time is then not the render's alone; the result's note says when it was on. |
-| `-detail N` | How finely the opening image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
-| `-trans`, `-notrans` | The opening image's four solids [seen through](cgsix.md#transparent-solids), or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
-| `-glass` | Each of the opening image's solids that is seen through shows [its far side](cgsix.md#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
-| `-flash N`, `-noflash` | When a solid in the opening image flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`. `-noflash` is `-flash 0`. The later one given is the one that counts. |
-| `-shadows` | [Shadows on the opening image's walls](cgsix.md#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
-| `-demo` | Show only the opening image, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the image still, `-nosound` keeps it quiet and `-fps` shows frames a second in XGL stroke text. The same as the `cgsixdemo` program. |
-| `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
-| `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
-| `-list` | List selected case names without opening a display. |
+| `-display DISPLAY` | Select an X display. Local DGA is the intended path. The demo takes it too. |
+| `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. The demo takes it too. |
 | `-help` | Print usage without opening a display. |
 
-Options that are switches follow one rule, here and in `cgsixdemo`:
+Options that are switches follow one rule, in xglbench and in `cgsixdemo`:
 
 - Alone, a switch is on: `-shadows` is `-shadows on` is `-shadows 1`.
 - `off` or `0` after it turns it off: `-shadows off` is `-shadows 0`.
-- Every switch has a `-no` form, which is the switch with 0: `-noshadows`,
-  `-nologo` for `-logo 0`, `-noanimate`, `-notrans`, `-noglass`, `-nosound`,
-  `-noflash`, `-nofps`, `-nodemo`, `-nosummary`, `-nolist`,
-  `-no-error-detection` and `-no-allow-fallback`.
+- Every switch has a `-no` form, which is the switch with 0: `-noshadows`
+  is `-shadows 0`, `-nologo` is `-logo 0`, `-nosummary` is `-summary 0`
+  and `-no-error-detection` is `-error-detection 0`.
 - `-flash` has three settings, 0, 1 and 2; alone or with `on` it is 1.
+- `-autoreset` takes minutes: alone or with `on` it is 5, and `0`, `off`
+  or `-noautoreset` is never.
 - `-norest` is `-rest 0`, and asks its question either way.
 - Where one switch is given more than once, the last counts. `-rest` is the
   exception: `-norest` or `-rest 0` together with another `-rest` is
@@ -392,13 +401,37 @@ For its first 5 seconds xglbench shows an animation of the image a Sun GX
 (cgsix) board was known by: a room, the Sun logo floating in it and four
 lit solids. It is timed as a test (`logo/animated`), and shown again at each
 window size. `./xglbench -demo`, or the separate program `cgsixdemo` built
-by `gmake demo`, shows it for as long as you like, with sound if asked.
+by `gmake demo`, shows it for as long as you like, with sound.
 
 All of it is described in [cgsix.md](cgsix.md): the image, its
 [transparent solids](cgsix.md#transparent-solids),
 [wall shadows](cgsix.md#wall-shadows), [motion](cgsix.md#motion) and
-[sound](cgsix.md#sound), and [cgsixdemo](cgsix.md#cgsixdemo) and its
-options.
+[sound](cgsix.md#sound), and [cgsixdemo](cgsix.md#cgsixdemo).
+`gmake XB_NO_DEMO=1` builds xglbench with none of it; see
+[Build on Solaris](#build-on-solaris).
+
+### Opening image and demo options
+
+These are the options of the opening image and of the demo, which is
+`xglbench -demo` and `cgsixdemo`. `-nologo` and `-demo` are xglbench's
+alone, and `-fps` and `-autoreset` the demo's alone; the others are for
+both. `cgsixdemo` also takes `-winsize W H`, `-display DISPLAY`,
+`-allow-fallback` and `-help`, as [xglbench](#run) does, and
+[switches](#run) follow the same rule.
+
+| Option | For | Meaning |
+| --- | --- | --- |
+| `-nologo` | xglbench | No opening image. Otherwise it moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
+| `-demo` | xglbench | Only the image, in motion, until Escape is pressed or the window is closed: no case is run and no report is written. The same as `cgsixdemo`. The window is 512x512, or the largest square the display has room for, and can be resized to any shape; `-winsize W H` sets the size it starts at. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
+| `-noanimate` | both | The image is kept still: the opening image for 3 seconds, timed as `logo/still`, and the demo for as long as it runs, silently. `-animate`, the default, undoes it. |
+| `-sound`, `-nosound` | both | The moving image's [sound](cgsix.md#sound). Off by default in the opening image, because the processor makes it and the time is then not the render's alone; the result's note says when it was on. On by default in the demo. |
+| `-detail N` | both | How finely the image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
+| `-trans`, `-notrans` | both | The four solids [seen through](cgsix.md#transparent-solids), or not. They are seen through by default on every device where XGL blends. |
+| `-glass` | both | Each solid that is seen through shows [its far side](cgsix.md#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
+| `-shadows` | both | [Shadows on the walls](cgsix.md#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
+| `-flash N`, `-noflash` | both | When a solid flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`; `-noflash` is `-flash 0`. |
+| `-fps` | demo | Frames a second in the top left corner, in XGL stroke text, renewed twice a second; for a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
+| `-autoreset [M]` | demo | If anything takes the Sun logo's place, the logo comes back by itself M minutes later, or 5 if no number is given. Off by default. |
 
 ## Questions the suite addresses
 
@@ -1352,12 +1385,15 @@ is inside anything else, nothing outruns its limit, and the logo is seen
 from in front and from behind; and that the benchmark's start is what is
 written down, whatever the time of day and however many frames are drawn.
 `tests/test_logo.sh` checks `-nologo`, `-animate`, `-detail`, `-demo`,
-`-noanimate` and `-fps`, that two runs of the benchmark move the same way and
+`-noanimate`, `-fps` and `-autoreset`, that two runs of the benchmark move the same way and
 two demos do not, the `logo/*` result
 in the report, the CSV and the summary sheet, and `build/cgsixdemo-test`,
 which is `cgsixdemo` with the test double. The test double draws a picture
 only when `XB_TEST_LOGO` is set, so every other test runs as it did before
-there was one.
+there was one. `build/xglbench-nodemo-test` is xglbench as `XB_NO_DEMO=1`
+builds it, with the test double: `tests/test_nodemo.sh` checks that its
+help names none of the image's options, that each of them is refused but
+`-nologo`, and that a run draws no picture and reports none.
 
 `build/test_sound` checks the synthesizer with no device: that glass is
 higher and brighter than metal and metal than wood, how long each rings,

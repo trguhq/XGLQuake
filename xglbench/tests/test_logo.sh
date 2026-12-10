@@ -244,6 +244,26 @@ for program in "$bench -demo" "$demo"; do
     test "$1" = 4072 && test "$4" = 4072 || fail "$program did not start and end with the logo ($made)"
     test "$2" -lt 4072 && test "$3" -lt 4072 && test "$2" != "$3" || fail "$program did not show two boards ($made)"
 done
+# -autoreset M: a board in the logo's place gives way to the logo M minutes
+# after it came. Alone it is 5 minutes; 0, off or -noautoreset is never.
+for program in "$bench -demo" "$demo"; do
+    for args in "-autoreset 0.005" "-autoreset" "-autoreset 0.005 -noautoreset" \
+                "-autoreset 0.005 -autoreset off" ""; do
+        rm -f "$log"
+        XB_TEST_LOGO=80 XB_TEST_KEYS=..curtis XB_TEST_LOG="$log" $program -nosound $args >"$out" 2>&1 ||
+            fail "$program $args failed"
+        made=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log" | tr '\n' ' ')
+        set -- $made
+        if test "$args" = "-autoreset 0.005"; then
+            test $# = 3 && test "$3" = 4072 || fail "$program $args did not bring the logo back ($made)"
+        else
+            test $# = 2 || fail "$program $args did not keep the board ($made)"
+        fi
+    done
+    for bad in "-autoreset -1" "-autoreset x" "-autoreset 200000"; do
+        XB_TEST_LOGO=5 $program $bad >"$out" 2>&1 && fail "$program took $bad"
+    done
+done
 # The benchmark's own picture is the logo whatever is typed.
 XB_TEST_LOGO=0 XB_TEST_KEYS=priem run || fail "a run with a word typed failed"
 test "$(count logo-fresh)" = 1 && grep '^logo-fresh 4072 ' "$log" >/dev/null || fail "typing changed the benchmark's picture"
@@ -269,9 +289,11 @@ grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how o
 grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
 grep -e '-glass' "$out" >/dev/null || fail "cgsixdemo's help omits -glass"
 grep -e '-flash \[N\]' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
+grep -e '-autoreset \[M\]' "$out" >/dev/null || fail "cgsixdemo's help omits -autoreset"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
-for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -glass -flash -noflash; do
+for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -glass -flash -noflash \
+              -autoreset -noautoreset; do
     grep -e "$option" "$out" >/dev/null || fail "help omits $option"
 done
 

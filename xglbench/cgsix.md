@@ -364,17 +364,8 @@ second were drawn. The window is 512x512, or the largest square the display
 has room for, and can be resized to any shape: the room follows it and the
 motion goes on. `-winsize W H` asks for another size to start with.
 
-| Option | Purpose |
-|---|---|
-| `-noanimate` | A still image, and so a silent one. |
-| `-nosound` | No [sound](#sound). |
-| `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second. For a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
-| `-detail N` | As for xglbench. |
-| `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), or not. |
-| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side, 55% opaque. On by default; `-noglass` turns it off. |
-| `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
-| `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
-| `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
+Their options, and the opening image's, are listed once, in the README's
+[Opening image and demo options](README.md#opening-image-and-demo-options).
 
 The render and the demo have been run on a Sun ZX and an Elite3D, where
 they look and sound as intended. An SX has not been tried. The

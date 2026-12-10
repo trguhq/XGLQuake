@@ -4,8 +4,12 @@
  * xglbench links this for its opening image and for -demo. cgsixdemo is
  * this file with XB_DEMO, which gives it a main of its own, and none of the
  * benchmark's cases, profiles or reports. What the two share of a run's
- * state is here too. */
+ * state is here too, and is all of this file that xglbench built with
+ * XB_NO_DEMO has: no picture, no demo. */
 #include "xglbench.h"
+#if defined(XB_DEMO) && defined(XB_NO_DEMO)
+#error "cgsixdemo is the picture that XB_NO_DEMO=1 leaves out: build it without that setting"
+#endif
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +43,22 @@ int xb_option_switch(int argc, char **argv, int *i, int most)
     return 1;
 }
 
+#ifndef XB_NO_DEMO
+/* -autoreset: the minutes that follow it, 5 alone or with on, 0 with off;
+ * -1 for a number that is not 0 to 100000. */
+double xb_option_minutes(int argc, char **argv, int *i)
+{
+    const char *next = *i + 1 < argc ? argv[*i + 1] : "";
+    char *end;
+    double minutes;
+    if (!strcmp(next, "on") || !strcmp(next, "off")) return !strcmp(argv[++*i], "on") ? 5 : 0;
+    minutes = strtod(next, &end);
+    if (end == next || *end) return 5;
+    ++*i;
+    return minutes >= 0 && minutes <= 100000 ? minutes : -1;
+}
+#endif
+
 void xb_options_default(xb_options *o)
 {
     memset(o, 0, sizeof(*o));
@@ -49,7 +69,12 @@ void xb_options_default(xb_options *o)
     o->queue = 2; o->sim_fps = 15;
     o->flash = 1;
     o->glass = 1;
+#ifdef XB_NO_DEMO
+    o->nologo = 1;
+#endif
 }
+
+#ifndef XB_NO_DEMO
 
 /* How finely the opening image is made: as asked, or by what the device is
  * known to manage. An SX draws a triangle in about four times a ZX's time;
@@ -108,7 +133,9 @@ static size_t logo_triangles(const xb_logo *logo)
  * not, and in the benchmark's picture only when asked, for the processor
  * makes the sound and the time would not be the picture's alone.
  * In the demo, typing "priem" or "curtis", in either case, puts a graphics
- * board of Curtis Priem's in the logo's place, and "sun" the logo back.
+ * board of Curtis Priem's in the logo's place, and "sun" the logo back; with
+ * -autoreset the logo comes back by itself, so many minutes after a board
+ * took its place.
  * Returns the seconds spent waiting, not drawing; r->triangles says whether
  * any picture was shown. */
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r)
@@ -116,10 +143,10 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     static xb_logo logo;
     static const char *const words[3] = {"sun", "priem", "curtis"};   /* as XB_LOGO_PGC, XB_LOGO_GX */
     static int told;
-    double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5];
+    double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5], placed;
     unsigned long timed, counted;
     size_t calls;
-    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit, key, card, swapped;
+    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit, key, card, swapped, showing;
     xb_logo_hit hits[16];
     char label[32], seen[32], typed[8];
     memset(r, 0, sizeof(*r));
@@ -155,6 +182,8 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->triangles = (size_t)logo.triangles;
     memset(typed, ' ', sizeof(typed) - 1);
     typed[sizeof(typed) - 1] = 0;
+    showing = 0;
+    placed = 0;
     for (;;) {
         state = xb_backend_events();
         if (!state) { xb_quit = 1; break; }
@@ -166,9 +195,14 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
             typed[sizeof(typed) - 2] = (char)key;
             for (card = 0; card < 3; ++card)
                 if (!strcmp(typed + sizeof(typed) - 1 - strlen(words[card]), words[card]) &&
-                    xb_logo_card(card))
+                    xb_logo_card(card)) {
                     swapped = 1;
+                    showing = card;
+                    placed = xb_now();
+                }
         }
+        if (showing && o->autoreset > 0 && xb_now() - placed >= o->autoreset * 60 && xb_logo_card(0))
+            showing = 0, swapped = 1;
         begun = xb_now();
         if (limit > 0 && (begun - start >= limit || xb_budget_expired())) break;
         if (state < 0 || swapped) {
@@ -324,6 +358,7 @@ int xb_demo(xb_options *o)
     xb_backend_close();
     return failed;
 }
+#endif
 
 #ifdef XB_DEMO
 static void usage(FILE *f)
@@ -332,31 +367,40 @@ static void usage(FILE *f)
         "cgsixdemo (xglbench %s) - the image a Sun GX board was known by, drawn,\n"
         "lit and moved by XGL; the same as xglbench -demo\n"
         "Usage: cgsixdemo [options]\n"
+        "The image:\n"
         "  -noanimate         A still image\n"
         "  -nosound           No sound: glass, metal and wood as they meet, made by FM\n"
         "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
         "  -fps               Frames a second, in a corner, in XGL stroke text\n"
-        "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
+        "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n", xb_version);
+    fprintf(f,
         "  -trans             The four solids seen through, blended by XGL:\n"
         "  -notrans           the default wherever XGL blends; or not\n"
         "  -glass             Each solid seen through shows its far side through its\n"
         "                     near side, as glass would: XGL draws it twice, each\n"
         "                     time 55%% opaque (the default; -noglass: once, 75%% opaque)\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
-        "                     their edges, XGL lights them\n"
+        "                     their edges, XGL lights them\n");
+    fprintf(f,
         "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
         "                     solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
+        "  -autoreset [M]     If anything takes the Sun logo's place, the logo comes\n"
+        "                     back after M minutes (5 if none given; off by default)\n"
+        "The window:\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
         "  -allow-fallback    Permit non-DGA/software/single-buffer devices\n"
-        "  -help              Show this help\n"
+        "  -help              Show this help\n");
+    fprintf(f,
         "An option that is a switch may be followed by on or 1, or by off or 0,\n"
         "and alone it is on: -shadows is -shadows on is -shadows 1. Each has a\n"
         "-no form, which is the switch with 0: -noshadows is -shadows 0, and so\n"
         "with -animate, -sound, -trans, -glass, -flash, -fps; and -no-allow-fallback.\n"
-        "Escape or closing the window stops it.\n", xb_version);
+        "-autoreset alone or with on is 5 minutes; with 0 or off, or as\n"
+        "-noautoreset, never.\n"
+        "Escape or closing the window stops it.\n");
 }
 
 static int whole(const char *s, long lo, long hi, int *result)
@@ -395,6 +439,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-no-allow-fallback")) o.allow_fallback = 0;
         else if (!strcmp(argv[i], "-flash")) o.flash = xb_option_switch(argc, argv, &i, 2);
         else if (!strcmp(argv[i], "-noflash")) o.flash = 0;
+        else if (!strcmp(argv[i], "-autoreset")) { if ((o.autoreset = xb_option_minutes(argc, argv, &i)) < 0) break; }
+        else if (!strcmp(argv[i], "-noautoreset")) o.autoreset = 0;
         else if (!strcmp(argv[i], "-fps")) o.fps = xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-allow-fallback")) o.allow_fallback = xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-detail")) {

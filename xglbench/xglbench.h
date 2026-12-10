@@ -119,6 +119,9 @@ typedef struct {
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
     int nologo, animate, demo, noanimate, fps, detail, shadows, flash, glass;
+    /* In the demo, the minutes after which anything in the Sun logo's place
+     * gives way to the logo again; 0 for never. */
+    double autoreset;
     /* Sound for a picture in motion: asked for, which the benchmark's
      * picture needs, or refused, which cgsixdemo's needs. */
     int sound, nosound;
@@ -338,6 +341,7 @@ void xb_options_default(xb_options *o);
  * passed over. With none of those after it the option is on, 1: -shadows
  * is -shadows on is -shadows 1. Every -noX option is its -X with 0. */
 int xb_option_switch(int argc, char **argv, int *i, int most);
+double xb_option_minutes(int argc, char **argv, int *i);
 /* The opening image, shown for `limit` seconds and timed into r, or until
  * Escape with no limit; and all of cgsixdemo and xglbench -demo. */
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r);

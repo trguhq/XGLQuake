@@ -41,58 +41,83 @@ static void usage(FILE *f)
     fprintf(f,
         "xglbench %s - native Sun XGL geometry and lighting benchmark\n"
         "Usage: xglbench [options]\n"
+        "The benchmark:\n"
         "  -quick             Default: a board's key numbers, about 1 minute, 320x240\n"
         "  -medium            The rest of the board questions at 320x240, about 3 minutes\n"
         "  -long              The medium cases at both sizes, about 7 minutes\n"
         "  -extralong         Full suite at both sizes; 45-minute maximum\n"
-        "  -winsize W H       Run only this drawable size\n"
+        "  -winsize W H       Run only this drawable size\n", xb_version);
+    fprintf(f,
         "  -seconds S         Minimum elapsed time per trial (profile default)\n"
         "  -warmup S          Warm-up per case, outside measurements\n"
         "  -repeats N         Repeated trials, 1..31 (profile default)\n"
         "  -rest S            Minimum rest in seconds, 1 or more (always also >= 2x\n"
         "                     active time); for less, -norest and its question\n"
         "  -norest            No rest between cases, after a y/N question; the profile\n"
-        "                     is otherwise as it is\n", xb_version);
+        "                     is otherwise as it is\n");
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
     fprintf(f, "  -queue N           Streaming window, 1..8 work items (default 2)\n");
     fprintf(f,
         "  -triangles N       Base count, positive even number <=16384 (default 512)\n"
+        "  -test TEXT[,TEXT]  Select names containing any TEXT from the complete registry\n"
+        "  -list              List selected cases without opening XGL\n"
         "  -csv PATH          Write machine-readable per-trial and summary results\n"
         "  -summary           Print only the summary sheet (a -csv file is still complete)\n"
-        "  -test TEXT[,TEXT]  Select names containing any TEXT from the complete registry\n"
-        "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
-        "  -allow-fallback    Permit non-DGA/software/single-buffer investigation\n"
         "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
+#ifndef XB_NO_DEMO
     fprintf(f,
+        "The opening image, timed before the first case, and the demo:\n"
         "  -nologo            No opening image (it moves for 5 seconds, the same way\n"
         "                     every run and at each window size: logo/animated)\n"
         "  -noanimate         The opening image kept still for 3 seconds (logo/still);\n"
         "                     -animate, the default, undoes it\n"
-        "  -sound             The moving render's sound too, which the processor makes:\n"
+        "  -sound             The moving image's sound too, which the processor makes:\n"
         "                     the time is then not the render's alone\n"
-        "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
+        "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n");
+    fprintf(f,
         "  -trans, -notrans   Its four solids seen through, or not\n"
         "                     (default: seen through, wherever XGL blends)\n"
         "  -glass             Each solid seen through shows its far side through its\n"
         "                     near side, as glass would: XGL draws it twice, each\n"
         "                     time 55%% opaque (the default; -noglass: once, 75%% opaque)\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
-        "                     their edges, XGL lights them. More work: its own result\n"
-        "  -flash [N]         When a solid of its flashes for an instant: 0 never, 1 when\n"
-        "                     two solids meet, 2 when one bumps into anything (default 1)\n"
+        "                     their edges, XGL lights them. More work: its own result\n");
+    fprintf(f,
+        "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
+        "                     solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
-        "  -demo              Only the render, moving, in a 512x512 window, until Escape:\n"
-        "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
-        "                     it quiet and -fps shows frames a second in XGL text.\n"
-        "                     \"gmake demo\" builds it alone as cgsixdemo\n"
-        "  -list              List selected cases without opening XGL\n"
-        "  -help              Show this help\n"
+        "  -demo              Only the image, moving, in a 512x512 window, until Escape:\n"
+        "                     no tests; sound unless -nosound. The same as cgsixdemo,\n"
+        "                     which \"gmake demo\" builds. With -demo, too:\n");
+    fprintf(f,
+        "  -fps               Frames a second, in a corner, in XGL stroke text\n"
+        "  -autoreset [M]     If anything takes the Sun logo's place, the logo comes\n"
+        "                     back after M minutes (5 if none given; off by default)\n");
+#endif
+    fprintf(f,
+        "The display:\n"
+        "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
+        "  -allow-fallback    Permit non-DGA/software/single-buffer investigation\n"
+        "  -help              Show this help\n");
+#ifdef XB_NO_DEMO
+    fprintf(f,
+        "Built with XB_NO_DEMO=1: no opening image and no -demo, nor their options;\n"
+        "-nologo is taken, and changes nothing.\n");
+#endif
+    fprintf(f,
         "An option that is a switch may be followed by on or 1, or by off or 0,\n"
-        "and alone it is on: -shadows is -shadows on is -shadows 1. Each\n"
-        "switch has a -no form, which is the switch with 0: -noshadows is\n"
-        "-shadows 0, -nologo is -logo 0, -norest is -rest 0, and so with\n"
-        "-animate, -trans, -glass, -sound, -flash, -fps, -demo, -summary and -list;\n"
-        "-no-error-detection is -error-detection 0, -no-allow-fallback likewise.\n"
+        "and alone it is on: -summary is -summary on is -summary 1. Each switch\n"
+        "has a -no form, which is the switch with 0: -norest is -rest 0, and so\n"
+        "with -summary and -list; -no-error-detection is -error-detection 0, and\n"
+        "-no-allow-fallback likewise.\n");
+#ifndef XB_NO_DEMO
+    fprintf(f,
+        "The opening image's switches too: -nologo is -logo 0, -noshadows is\n"
+        "-shadows 0, and so with -animate, -trans, -glass, -sound, -flash, -fps\n"
+        "and -demo. -autoreset alone or with on is 5 minutes; with 0 or off, or\n"
+        "as -noautoreset, never.\n");
+#endif
+    fprintf(f,
         "Choose one profile. Explicit timing/repeat/rest options override its\n"
         "defaults regardless of argument order; the profile time limit still applies.\n"
         "Rests are outside measurements. A watchdog forces exit after 10 seconds\n"
@@ -153,6 +178,7 @@ static int options(int argc, char **argv, xb_options *o)
             o->nologo = 1;
         } else if (!strcmp(argv[i], "-logo")) {
             o->nologo = !xb_option_switch(argc, argv, &i, 1);
+#ifndef XB_NO_DEMO
         } else if (!strcmp(argv[i], "-animate")) {
             o->animate = xb_option_switch(argc, argv, &i, 1); o->noanimate = !o->animate;
         } else if (!strcmp(argv[i], "-noanimate")) {
@@ -173,12 +199,14 @@ static int options(int argc, char **argv, xb_options *o)
             o->fps = 0;
         } else if (!strcmp(argv[i], "-nodemo")) {
             o->demo = 0;
+#endif
         } else if (!strcmp(argv[i], "-nosummary")) {
             o->summary_only = 0;
         } else if (!strcmp(argv[i], "-nolist")) {
             o->list_only = 0;
         } else if (!strcmp(argv[i], "-no-allow-fallback")) {
             o->allow_fallback = 0;
+#ifndef XB_NO_DEMO
         } else if (!strcmp(argv[i], "-demo")) {
             o->demo = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-shadows")) {
@@ -191,8 +219,13 @@ static int options(int argc, char **argv, xb_options *o)
             o->flash = 0;
         } else if (!strcmp(argv[i], "-fps")) {
             o->fps = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-autoreset")) {
+            if ((o->autoreset = xb_option_minutes(argc, argv, &i)) < 0) goto invalid;
+        } else if (!strcmp(argv[i], "-noautoreset")) {
+            o->autoreset = 0;
         } else if (!strcmp(argv[i], "-detail")) {
             if (++i >= argc || !parse_long(argv[i], 1, 3, &o->detail)) goto invalid;
+#endif
         } else if (!strcmp(argv[i], "-summary")) {
             o->summary_only = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-list")) {
@@ -2219,7 +2252,9 @@ int main(int argc, char **argv)
     parsed = options(argc, argv, &o);
     if (parsed == 2) return 0;
     if (!parsed) { usage(stderr); return 2; }
+#ifndef XB_NO_DEMO
     if (o.demo) return xb_demo(&o);
+#endif
     count = make_cases(cases);
     for (i = 0; i < count; ++i) {
         cases[i].sim_fps = o.sim_fps;
@@ -2305,11 +2340,13 @@ int main(int argc, char **argv)
      * off the same way every run so that its time can be compared; or
      * three seconds still, which are also three of the device's rest. */
     logo_idle = 0;
+#ifndef XB_NO_DEMO
     if (!o.nologo) {
         xb_logo_chance(0);
         logo_idle = xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
                               &xb_logo_result[0]);
     }
+#endif
     printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
     if (uname(&host) == 0)
         printf("Host: %s %s %s %s\n", host.nodename, host.sysname, host.release, host.machine);
@@ -2381,11 +2418,13 @@ int main(int argc, char **argv)
         xb_backend_dimensions(&w, &h);
         /* The picture again at a further size, as it opened the run: the
          * same motion from its start. A still one's seconds are rest. */
+#ifndef XB_NO_DEMO
         if (s && s < 2 && !o.nologo) {
             xb_logo_chance(0);
             active_start += xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS,
                                          !o.noanimate, &xb_logo_result[s]);
         }
+#endif
         printf("\nDrawable: %dx%d\n", w, h);
         for (m = 0; m < XB_METHODS && !xb_budget_expired(); ++m) {
             validation[m][0] = '\0';
