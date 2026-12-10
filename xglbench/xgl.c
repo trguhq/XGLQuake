@@ -1085,9 +1085,33 @@ static void free_geometry(void)
     b.triangles = b.point_count = b.strip_point_count = b.strip_count = 0;
 }
 
+/* Both buffers are left black: a board keeps what was last drawn in them,
+ * and the next program to use them would show it before its own picture.
+ * Done whether or not the run was stopped, so not through the calls above,
+ * which do nothing once a stop is asked for. */
+static void leave_black(void)
+{
+    Xgl_color black;
+    int i, buffers;
+    if (!b.ctx || b.errors) return;
+    memset(&black, 0, sizeof(black));
+    xgl_object_set(b.ctx, XGL_CTX_BACKGROUND_COLOR, &black, 0);
+    buffers = b.buffers >= 2 ? 2 : 1;
+    for (i = 0; i < buffers && !b.errors; ++i) {
+        xgl_object_set(b.ctx, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_CLEAR, 0);
+        if (b.errors) break;
+        xgl_context_new_frame(b.ctx);
+        if (buffers < 2 || b.errors) break;
+        xgl_object_set(b.ctx, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_SWITCH_BUFFER, 0);
+        if (!b.errors) xgl_context_new_frame(b.ctx);
+    }
+    if (!b.errors) xgl_context_flush(b.ctx, XGL_FLUSH_SYNCHRONIZE);
+}
+
 void xb_backend_close(void)
 {
     if (b.ctx && !b.errors) xb_backend_sync();
+    leave_black();
     if (b.system) xgl_close(b.system); /* also destroys every XGL object */
     /* Even after an error, xgl_close ends all native references. */
     free_stream_slots();
