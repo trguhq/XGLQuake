@@ -140,10 +140,11 @@ static void made(int width, int height, int detail, int *triangles)
               "before it moves, a solid is where the picture has it");
 }
 
-/* The boards a word in the demo puts in the logo's place: each made inside
- * the logo's slab, of no more triangles than the logo, as heavy and as hard
- * to turn, and painted in more than one color; each made with the rest of
- * the picture as the logo is. */
+/* The boards a word in the demo puts in the logo's place: each made within
+ * the logo's outline, though the GX's handles stand taller than the logo is
+ * thick, of no more triangles than the logo, as heavy and as hard to turn,
+ * and painted in more than one color; each made with the rest of the
+ * picture as the logo is. */
 static void cards(void)
 {
     static xb_logo logo;
@@ -172,14 +173,12 @@ static void cards(void)
                 c = &logo.corners[i];
                 d = fabs(c->x) - slab.box[0]; e = fabs(c->y) - slab.box[1];
                 d = sqrt((d > 0 ? d * d : 0) + (e > 0 ? e * e : 0)) - slab.disc;
-                e = fabs(c->z) - slab.box[2];
-                if (d > 0 && e > 0 ? d * d + e * e > slab.round * slab.round + 1e-9 :
-                    d > slab.round + 1e-6 || e > slab.round + 1e-6) ++out;
+                if (d > slab.round + 1e-6) ++out;
                 if (fabs(c->x) > box->box[0] + box->round + 1e-6 || fabs(c->y) > box->box[1] + box->round + 1e-6 ||
                     fabs(c->z) > box->box[2] + box->round + 1e-6) ++outside;
                 if (c->r != first->r || c->g != first->g || c->b != first->b) ++colors;
             }
-            check(!out, "a board is inside the logo's slab");
+            check(!out, "a board is within the logo's outline");
             check(!outside, "and inside what the solids meet of it");
             check(colors > 0, "a board is of more than one color");
             check(box->mass == slab.mass && box->turning == slab.turning, "and as heavy and hard to turn as the logo");

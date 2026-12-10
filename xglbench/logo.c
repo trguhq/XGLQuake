@@ -426,83 +426,133 @@ static void logo_sun(int detail)
  * face against it; one marked LOGO_WHOLE has all six; one with no depth is
  * only its face toward -z. A board itself, of the first two colors, is cut
  * into squares of about two inches for the lamps' light, and a chip of the
- * third color has a row of pins along each long side when there is detail. */
+ * third color has a row of pins along each long side when there is detail.
+ * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head,
+ * made by logo_dsub; their box is only how far they reach. */
 #define LOGO_WHOLE 16
 static const float logo_paints[][3] = {
-    {.52f, .50f, .41f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
+    {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
     {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
     {.56f, .56f, .53f}, {.86f, .66f, .26f},             /* pins and solder; gold */
     {.66f, .68f, .72f}, {.95f, .70f, .10f},             /* steel; yellow */
     {.15f, .30f, .80f}, {.08f, .10f, .16f},             /* blue; the handles */
-    {.50f, .48f, .55f}, {.60f, .58f, .64f}              /* grey ceramic; the SunGX's lid */
+    {.50f, .48f, .55f}, {.60f, .58f, .64f},             /* grey ceramic; the SunGX's lid */
+    {.17f, .17f, .18f}                                  /* a socket's face */
 };
 static const short logo_pgc[][11] = {
-    /* the front board, its edge fingers, the middle board and the back */
+    /* the front board and the back one, each with edge fingers for its own
+     * slot; the middle board, shorter, between them; the bracket, with a
+     * tongue at its foot for each slot, the front's longer and stepped;
+     * its 9-pin socket, the socket's body behind it, and the bracket's two
+     * screws */
     {-670, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
-    { 160,  195, -43,  490,  225, -37,  5 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-150, -195,  -3,  640,  195,   3,  0, 1, 1, 0, 0},
+    {-670, -195,  -3,  170,  195,   3,  0, 1, 1, 0, 0},
     {-670, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
-    /* the bracket and its 9-pin socket */
-    { 640, -225, -60,  647,  225,  60,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    { 647,  -60, -20,  668,   60,  20,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    { 647,  -48, -13,  670,   48,  13,  3 + LOGO_WHOLE, 1, 1, 0, 0},
-    /* 320 KB of picture, its bus bars, and logic either side */
-    {-260,  137, -58, -185,  165, -43,  2, 5, 8, 105, -43},
-    {-265,  127, -44,  240,  132, -44,  7, 1, 4, 0, -86},
-    {-640,  132, -58, -565,  160, -43,  2, 4, 5, 85, -70},
-    { 300,  132, -58,  375,  160, -43,  2, 2, 5, 100, -70},
-    /* the headers between the boards */
-    {-140, -180, -37,  110, -155,  -3,  3, 1, 1, 0, 0},
-    { 300, -180,   3,  550, -155,  37,  3, 1, 1, 0, 0},
-    /* on the back board, where the middle one is not: the 8088, the
-     * firmware, and the DAC */
-    {-600, -120,  22, -395,  -60,  37,  2, 1, 1, 0, 0},
-    {-600,   90,  22, -455,  150,  37,  2, 1, 2, 0, -100},
-    {-330, -100,  22, -210,  -40,  37,  2, 1, 1, 0, 0}
+    { 210,  195, -43,  520,  225, -37,  5 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 210,  195,  37,  520,  225,  43,  5 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 640, -225, -60,  647,  202,  60,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 640,  202,  23,  647,  222,  51,  6, 1, 1, 0, 0},
+    { 640,  202, -60,  647,  227,  -5,  6, 1, 1, 0, 0},
+    { 640,  227, -46,  647,  247,  -5,  6, 1, 1, 0, 0},
+    { 647, -170,   5,  682,  -50,  55, 13, 1, 1, 0, 0},
+    { 600, -170,   5,  640,  -50,  37,  3, 1, 1, 0, 0},
+    { 647, -207, -35,  655, -183, -11, 15, 1, 2, 0, 345},
+    /* on the front, 78 chips: 320 KB of memory in 40, eight more in a
+     * column on one side of it and five on the other; then from the left
+     * end six, eight, a large one and four, and six */
+    {  10, -176, -58,   88, -151, -43,  2, 5, 8, 99, 47},
+    {-110, -176, -58,   -5, -151, -43,  2, 1, 8, 0, 47},
+    { 518,  -94, -58,  618,  -69, -43,  2, 1, 5, 0, 59},
+    {-625,  -80, -58, -550,  -55, -43,  2, 1, 6, 0, 47},
+    {-540, -180, -58, -425, -155, -43,  2, 1, 1, 0, 0},
+    {-525, -130, -58, -445, -105, -43,  2, 1, 2, 0, 47},
+    {-515,  -32, -58, -405,   -7, -43,  2, 1, 4, 0, 48},
+    {-515,  160, -58, -425,  185, -43,  2, 1, 1, 0, 0},
+    {-435, -135, -58, -295,  -75, -43,  2, 1, 1, 0, 0},
+    {-390,  -32, -58, -300,   -7, -43,  2, 1, 4, 0, 48},
+    {-275, -132, -58, -165, -107, -43,  2, 1, 6, 0, 47},
+    /* its bus bars, a resistor pack, and a small capacitor by each chip */
+    {-140, -135, -50, -120,  135, -43,  7, 1, 1, 0, 0},
+    { 495, -145, -50,  515,  165, -43,  7, 1, 1, 0, 0},
+    { 520, -175, -52,  595, -150, -43,  7, 1, 1, 0, 0},
+    {-640,  -78, -44, -630,  -57, -44,  7, 1, 6, 0, 47},
+    {-540, -128, -44, -530, -107, -44,  7, 1, 7, 0, 47},
+    {-290,  -30, -44, -280,   -9, -44,  7, 1, 4, 0, 48},
+    {-165, -130, -44, -155, -109, -44,  7, 1, 6, 0, 47},
+    {  -5, -174, -44,    5, -153, -44,  7, 1, 8, 0, 47},
+    /* the headers along its edges, and between the boards */
+    {-420, -187, -63, -160, -157, -43,  3, 1, 2, 0, 347},
+    {-418, -183, -64, -162, -161, -64,  4, 1, 2, 0, 347},
+    {-395, -195, -37, -135, -165,  -3,  3, 1, 2, 0, 353},
+    {-395, -195,   3, -135, -165,  37,  3, 1, 2, 0, 353},
+    /* the middle board's chips that show at its edges: the character ROM,
+     * eight at its left end and nine at its right, and one more */
+    {-544, -185, -18, -402, -139,  -3,  3, 1, 1, 0, 0},
+    {-655, -156, -18, -555, -132,  -3,  3, 1, 8, 0, 43},
+    {  29, -184, -18,  152, -160,  -3,  3, 1, 9, 0, 42},
+    {-536,  143, -18, -440,  171,  -3,  3, 1, 1, 0, 0},
+    /* the back board's, facing in: the 8088 and a chip by it, the two
+     * firmware chips, the DAC, the jumper, and a row along its top */
+    { 295,  -75,  22,  500,  -15,  37,  2, 1, 1, 0, 0},
+    { 290, -150,  22,  420, -100,  37,  2, 1, 1, 0, 0},
+    {  50,   15,  22,  115,  155,  37,  2, 2, 1, 80, 0},
+    { 480, -190,   7,  590,  -65,  37,  6, 1, 1, 0, 0},
+    { 275, -190,  15,  290, -165,  37,  8, 1, 1, 0, 0},
+    {-600, -185,  22, -510, -160,  37,  2, 1, 1, 0, 0},
+    {-493, -185,  30, -406, -160,  37,  7, 1, 1, 0, 0},
+    {-123, -185,  22,  -44, -160,  37,  2, 4, 1, 103, 0}
 };
 static const short logo_gx[][11] = {
-    /* the board, and under its back edge the two SBus connectors */
-    {-330, -290,  -3,  330,  290,   3,  1, 1, 1, 0, 0},
-    {-305, -275,   3,  -15, -240,  39,  3 + LOGO_WHOLE, 2, 1, 320, 0},
-    /* the bracket; the 13W3 socket with its three coaxial pins and its
-     * posts; the bracket's two screws; the socket's body behind it */
-    {-340,  290, -55,  340,  296,   5,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-262,  296, -42, -109,  322,  -8,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-250,  296, -37, -121,  326, -13,  3 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-247,  326, -30, -237,  330, -20,  5 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-158,  326, -30, -148,  330, -20,  5 + LOGO_WHOLE, 2, 1, 23, 0},
-    {-290,  296, -33, -274,  318, -17,  6 + LOGO_WHOLE, 2, 1, 192, 0},
-    {  77,  296, -33,   93,  300, -17,  6 + LOGO_WHOLE, 2, 1, 199, 0},
-    {-270,  255, -48, -100,  290,  -3,  3, 1, 1, 0, 0},
+    /* the board; under its back edge the two SBus connectors, and over
+     * them their pins and the two handles */
+    {-330, -289,  -3,  330,  289,   3,  1, 1, 1, 0, 0},
+    {-315, -281,   3,  -30, -236,  39,  3 + LOGO_WHOLE, 2, 1, 350, 0},
+    {-300, -280,  -4,  -45, -242,  -4,  4, 2, 1, 350, 0},
+    {-328, -289, -88,  -10, -266, -68,  9 + LOGO_WHOLE, 2, 1, 338, 0},
+    {-318, -289, -68, -298, -272,  -3,  9, 2, 1, 338, 0},
+    { -40, -289, -68,  -20, -272,  -3,  9, 2, 1, 338, 0},
+    /* the bracket; the 13W3 socket; the bracket's two screws; the
+     * socket's body behind it */
+    {-340,  289, -55,  340,  295,   5,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-287,  295, -49,  -79,  319,   1, 14, 1, 1, 0, 0},
+    {  77,  295, -33,   93,  299, -17, 15, 2, 1, 199, 0},
+    {-287,  254, -50,  -79,  289,  -3,  3, 1, 1, 0, 0},
     /* the SunGX: its socket, the ceramic chip and its lid */
-    {-205, -245, -10,  -15,  -55,  -3,  3, 1, 1, 0, 0},
-    {-195, -235, -17,  -25,  -65, -10,  10, 1, 1, 0, 0},
-    {-160, -200, -18,  -60, -100, -18,  11, 1, 1, 0, 0},
-    /* four oscillators; the RAMDAC; a small part with a lid */
-    {-300,  -30, -25, -215,   20,  -3,  6, 1, 4, 0, -55},
-    {-125,   80, -12,   -5,  200,  -3,  2, 1, 1, 0, 0},
-    {-175,   85, -10, -135,  125,  -3,  6, 1, 1, 0, 0},
-    /* small chips */
-    {-195,  -35,  -8, -155,  -10,  -3,  2, 3, 1, 80, 0},
-    {-305,  225,  -8, -240,  250,  -3,  2, 1, 4, 0, -42},
-    {  25, -255,  -8,   70, -225,  -3,  2, 5, 1, 58, 0},
-    /* the video memory, two packages high */
-    {  20,  230,  -9,  155,  270,  -3,  2, 2, 9, 152, -55},
-    {  25,  230, -16,  150,  256,  -9,  3, 2, 9, 152, -55},
-    /* capacitors and jumpers */
-    {-175,  185, -48, -145,  215,  -3,  8, 1, 1, 0, 0},
-    {-130,  240,  -9,  -85,  255,  -3,  8, 2, 1, 65, 0},
-    {-195, -262, -10, -180, -250,  -3,  7, 1, 1, 0, 0},
-    { -40,  268, -10,  -25,  280,  -3,  7, 1, 1, 0, 0},
-    /* the connectors' pins, and over them the handles */
-    {-300, -282,  -4,  -20, -262,  -4,  4, 2, 1, 320, 0},
-    {-205, -287, -52,  -10, -272, -44,  9, 2, 1, 215, 0},
-    {-205, -287, -44, -193, -272,  -3,  9, 2, 1, 183, 0},
-    {  10, -287, -44,   22, -272,  -3,  9, 2, 1, 183, 0}
+    {-218, -209, -15,  -32,  -19,  -3,  3, 1, 1, 0, 0},
+    {-210, -201, -24,  -40,  -27, -15, 10, 1, 1, 0, 0},
+    {-170, -161, -25,  -80,  -67, -25, 11, 1, 1, 0, 0},
+    /* the video memory: 32 chips standing on edge, two columns of 16 */
+    { 156,  253, -38,  300,  263,  -3,  3, 2, 4, -168, -25},
+    { 156,  150, -38,  300,  160,  -3,  3, 2, 6, -168, -60},
+    { 156,  130, -38,  300,  140,  -3,  3, 2, 6, -168, -60},
+    /* four oscillators; the RAMDAC; a square chip */
+    {-320,   -7, -28, -238,   43,  -3,  6, 1, 4, 0, -54},
+    {-138,   54, -15,  -18,  174,  -3,  2, 1, 1, 0, 0},
+    {-207,   59, -15, -167,   99,  -3,  3, 1, 1, 0, 0},
+    /* small chips: along the back edge four and a little one, across the
+     * middle three, down the side four, and three more */
+    {   5, -218,  -8,   51, -182,  -3,  2, 3, 1, 69, 0},
+    { 251, -218,  -8,  305, -182,  -3,  2, 1, 1, 0, 0},
+    { 198, -214,  -7,  234, -186,  -3,  2, 1, 1, 0, 0},
+    { -77,    3,  -8,  -45,   29,  -3,  2, 3, 1, -63, 0},
+    {-317,  181,  -8, -277,  202,  -3,  2, 1, 4, 0, -37},
+    {-250,  207,  -8, -222,  228,  -3,  2, 1, 1, 0, 0},
+    {-228,  154,  -8, -203,  179,  -3,  2, 1, 1, 0, 0},
+    {-309, -211,  -8, -263, -175,  -3,  2, 1, 1, 0, 0},
+    /* a capacitor, two jumpers, and six tantalums */
+    {-200,  149, -48, -178,  174,  -3,  8, 1, 1, 0, 0},
+    {-125,  194, -28, -108,  219,  -3,  8, 1, 1, 0, 0},
+    {-172,  204, -28, -158,  227,  -3,  8, 1, 1, 0, 0},
+    { -43,  194, -13,  -24,  228,  -3,  7, 1, 1, 0, 0},
+    {-176,  154, -13, -162,  184,  -3,  7, 1, 1, 0, 0},
+    {-192,  117, -13, -162,  134,  -3,  7, 1, 1, 0, 0},
+    {-315,  217, -13, -285,  239,  -3,  7, 1, 1, 0, 0},
+    {-256, -200, -13, -234, -175,  -3,  7, 1, 1, 0, 0},
+    { 301, -168, -13,  323, -132,  -3,  7, 1, 1, 0, 0}
 };
 /* How big an inch is: as much as fits inside the logo's slab. */
 static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[2] = {
-    {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1085},
+    {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1077},
     {logo_gx, sizeof(logo_gx) / sizeof(logo_gx[0]), .205}
 };
 static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
@@ -530,6 +580,123 @@ static void logo_box(const double *a, const double *b, int columns, int rows, in
 /* Board `which` in the logo's place: about the middle of all of it, which
  * is the logo's middle. What the solids meet is a box round all of it, as
  * heavy and as hard to turn as the logo: it goes on as the logo went. */
+/* The outline of a shape for a socket, in mm round its middle: n corners,
+ * corner i at d[i] rounded by r in k steps from the outward direction e[i]
+ * degrees to e[i + 1]; or, without e and d, a regular shape with its
+ * corners R out, the first toward +across. A point and its outward
+ * direction, across and up, a step. */
+static double logo_jack_line[16][4];
+
+static int logo_jack_shape(int n, const double *e, const double (*d)[2],
+                        double R, double r, int k)
+{
+    int i, j, m = 0;
+    double a0, a1, t;
+    for (i = 0; i < n; ++i) {
+        a0 = e ? e[i] : (i - .5) * 360 / n;
+        a1 = e ? e[i + 1] : (i + .5) * 360 / n;
+        for (j = 0; j <= k; ++j, ++m) {
+            double *q = logo_jack_line[m];
+            t = (a0 + (a1 - a0) * j / k) * LOGO_PI / 180;
+            q[2] = cos(t);
+            q[3] = sin(t);
+            q[0] = (d ? d[i][0] : R * cos(i * 2 * LOGO_PI / n)) + r * q[2];
+            q[1] = (d ? d[i][1] : R * sin(i * 2 * LOGO_PI / n)) + r * q[3];
+        }
+    }
+    return m;
+}
+
+/* The socket being made: its middle on the bracket's face, in hundredths
+ * of an inch, and whether it sticks out toward +y rather than +x. */
+static double logo_jack_at[3];
+static int logo_jack_out;
+
+/* The outline made last, moved (u, v) mm across and up: its walls from
+ * from to to mm out of the bracket, or, when they are the same, its face
+ * there. Up is -z, and across is +x or, out along x, -y: as the socket is
+ * seen from outside. */
+static void logo_jack(int m, double u, double v, double from, double to)
+{
+    const double *q;
+    double p[3], n[3], s = 100 / 25.4;
+    int i, j, out = logo_jack_out, face = from == to, columns = face ? m / 2 - 1 : m;
+    for (i = 0; i < 2; ++i)
+        for (j = 0; j <= columns; ++j) {
+            q = logo_jack_line[face ? (i ? m - 1 - j : j) : j % m];
+            p[out] = logo_jack_at[out] + (i ? to : from) * s;
+            p[!out] = logo_jack_at[!out] + (out ? 1 : -1) * (q[0] + u) * s;
+            p[2] = logo_jack_at[2] - (q[1] + v) * s;
+            n[out] = face;
+            n[!out] = face ? 0 : (out ? 1 : -1) * q[2];
+            n[2] = face ? 0 : -q[3];
+            logo_corner(p[0], p[1], p[2], n[0], n[1], n[2]);
+        }
+    logo_sheet(1, columns);
+}
+
+/* A D-sub socket through a board's bracket, or a screw's head on one, from
+ * its row: the bracket's face at the row's low end along x or y, whichever
+ * it is the thinner, and its middle at the row's middle the other two ways.
+ * A screw's head is as round as the row is high and stands as far out as
+ * the row reaches, but only when there is detail. A socket's steel D
+ * reaches that far, 7.9 mm high and, at its wide side toward -z, 16.33 mm
+ * wide for nine pins or 38.38 for a 13W3, its sides 10 degrees in and its
+ * corners rounded; its dark face is 1 mm back inside it. A hex post either
+ * side, 3/16 inch across and as long, on centres 8.66 mm wider than the D,
+ * has a hole for the cable's screw. Then the holes for its pins, 2.77 mm
+ * apart and their rows 2.84: five over four, or the 13W3's five over five
+ * between its three coaxial pins, one at an end and two at the other. At
+ * the least detail the D's corners are square and the posts four-sided,
+ * and the holes and pins, flat, are left out. */
+static void logo_dsub(const double *a, const double *b, int kind, int detail)
+{
+    static const double sides[5] = {-10, 90, 190, 270, 350};
+    static const double ring[4][3] = {{2.85, 2, 2}, {2, 5, 2}, {1.3, 2, 2}, {.55, 5, 1}};
+    static const double at[3] = {-14.5, 7.6, 14.5};
+    double d[4][2], w = kind == 14 ? 38.38 : 16.33, t = tan(LOGO_PI / 18), deep, f;
+    double r = detail < 2 ? 0 : 1.1;
+    int i, j, m, k = detail < 3 ? detail : 3, coax = kind == 14;
+    logo_jack_out = b[0] - a[0] > b[1] - a[1];
+    for (i = 0; i < 3; ++i) logo_jack_at[i] = (a[i] + b[i]) / 2;
+    logo_jack_at[logo_jack_out] = a[logo_jack_out];
+    deep = (b[logo_jack_out] - a[logo_jack_out]) * .254;
+    f = deep - .85;
+    logo_paint = logo_paints[6];
+    if (kind == 15) {
+        if (detail < 2) return;
+        m = logo_jack_shape(4, NULL, NULL, 0, (b[2] - a[2]) * .127, k);
+        for (i = 0; i < 2; ++i) logo_jack(m, 0, 0, i * deep, deep);
+        return;
+    }
+    d[0][0] = w / 2 - r * (t + 1 / cos(LOGO_PI / 18));
+    d[3][0] = d[0][0] - (7.9 - 2 * r) * t;
+    d[1][0] = -d[0][0]; d[2][0] = -d[3][0];
+    d[0][1] = d[1][1] = 3.95 - r; d[2][1] = d[3][1] = r - 3.95;
+    for (i = 0; i < 2; ++i) {
+        logo_paint = logo_paints[i ? 12 : 6];
+        m = logo_jack_shape(4, sides, (const double (*)[2])d, 0, i && r ? r - .4 : r, k);
+        logo_jack(m, 0, 0, i ? deep - 1 : 0, deep - i);
+    }
+    logo_paint = logo_paints[6];
+    m = logo_jack_shape(detail < 2 ? 4 : 6, NULL, NULL, 2.75, 0, 1);
+    for (j = -1; j < 2; j += 2)
+        for (i = 0; i < 2; ++i) logo_jack(m, j * (w + 8.66) / 2, 0, i * (deep - 1), deep - 1);
+    if (detail < 2) return;
+    logo_paint = logo_paints[2];
+    m = logo_jack_shape(4, NULL, NULL, 0, 1.4, 2);
+    for (j = -1; j < 2; j += 2) logo_jack(m, j * (w + 8.66) / 2, 0, f, f);
+    m = logo_jack_shape(4, NULL, NULL, 0, .8, 1);
+    for (i = 0; i < 10 - !coax; ++i)
+        logo_jack(m, 2.77 * (i < 5 ? i - 2 - coax : i - 6.5 - 2 * coax),
+                  i < 5 ? 1.42 : -1.42, f, f);
+    for (i = 0; coax && i < 12; ++i) {
+        logo_paint = logo_paints[(int)ring[i % 4][1]];
+        m = logo_jack_shape(4, NULL, NULL, 0, ring[i % 4][0], (int)ring[i % 4][2]);
+        logo_jack(m, at[i / 4], 0, f + .15 * (i % 4), f + .15 * (i % 4));
+    }
+}
+
 static void logo_card(int which, int detail)
 {
     const short (*row)[11] = logo_cards[which].row;
@@ -547,8 +714,9 @@ static void logo_card(int which, int detail)
                     if (pass) { a[k] -= (low[k] + high[k]) / 2; b[k] -= (low[k] + high[k]) / 2; }
                     else { if (a[k] < low[k]) low[k] = a[k]; if (b[k] > high[k]) high[k] = b[k]; }
                 }
-                if (!pass) continue;
+                if (!pass || (row[i][2] == row[i][5] && detail < 2)) continue;
                 paint = row[i][6] % LOGO_WHOLE;
+                if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
                          paint < 2 ? ((int)(b[1] - a[1]) / 200 + 1) * detail : 1,
