@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.44`). Its last
+The version is the first line of every report (`xglbench 0.9.45`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -411,7 +411,7 @@ ways are different work: half of each solid's triangles are left out and
 the rest are blended. Compare two boards with both at `-trans` or both at
 `-notrans`. It has been seen to draw rightly on a ZX, a Creator3D and an
 Elite3D, and is taken to be something every XGL device does; before
-0.9.44 it was the default only on the last two. What an SX does with it
+0.9.45 it was the default only on the last two. What an SX does with it
 has not been seen.
 
 ### Wall shadows
