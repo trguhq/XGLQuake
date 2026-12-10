@@ -1926,26 +1926,29 @@ static int norest_agreed(double drawing)
 
 /* The summary sheet: what the board does in the units a reader thinks in,
  * beside a Sun ZX taken as 1.0x. The ZX's figures are measurements, not
- * specifications: the medium profile of xglbench 0.9.42, December 2026, on a
+ * specifications: the long profile of xglbench 0.9.48, December 2026, on a
  * SPARCstation 10 with two 60 MHz SM61s (xglbench draws from one) in a
  * 320x240 window, as docs/hardware.md records it. Each is worked out as the
  * sheet works out the board's own, so that run on that machine gives 1.0x. */
-#define XB_ZX_TRIANGLE_US 4.323    /* 2,048 unlit smooth triangles of 22 pixels in 8.85 ms */
+#define XB_ZX_TRIANGLE_US 4.300    /* 2,048 unlit smooth triangles of 22 pixels in 8.81 ms */
 #define XB_ZX_STRIP32_US 3.166     /* the same as 64 strips of 32, 6.48 ms */
-#define XB_ZX_STRIP8_US 3.156      /* as 256 strips of 8, 6.46 ms */
-#define XB_ZX_CALL_US .2           /* 256 polygon calls 9.08 ms, 8 calls 9.04: within the scatter */
-#define XB_ZX_LIT_US 1.7651        /* ambient light only, 12.47 ms, less the unlit time */
+#define XB_ZX_STRIP8_US 3.140      /* as 256 strips of 8, 6.43 ms */
+#define XB_ZX_CALL_US .1           /* 256 polygon calls 9.04 ms, 8 calls 9.02: within the scatter */
+#define XB_ZX_LIT_US 1.7651        /* ambient light only, less the unlit time: the medium run of
+                                    * 0.9.42, 12.47 ms against 8.85; the long run's trials differed */
 #define XB_ZX_LIGHT_US 1.84        /* one point light 15.5 ms, sixteen 72.2 ms */
-#define XB_ZX_STATE_US 513.0       /* 16 changes a frame 20.27 ms, 2 changes 13.09 ms */
+#define XB_ZX_STATE_US 509.0       /* 16 changes a frame 20.21 ms, 2 changes 13.08 ms */
 #define XB_ZX_FILL_MPIXEL 26.4     /* 512 triangles of 1,086 pixels in 21.0 ms */
-#define XB_ZX_CLEAR_MS 1.58        /* its two trials gave 0.66 and 2.50 ms: it varies */
-#define XB_ZX_DEPTH_CLEAR_MPIXEL 26.6 /* 320x240 in 2.89 ms: grows with the window */
-#define XB_ZX_BLEND_TIMES 1.24     /* four large layers, 7.94 ms blended against 6.42 opaque */
-#define XB_ZX_FRAME_MS 13.25       /* frame/cached/depth-1 with 2,048 triangles */
+#define XB_ZX_CLEAR_MS .508        /* the board's fast clear: the same at 640x480 */
+#define XB_ZX_DEPTH_CLEAR_MPIXEL 27.2 /* 320x240 in 2.82 ms: grows with the window */
+#define XB_ZX_BLEND_TIMES 1.24     /* four large layers at 640x480, 30.7 ms blended against 24.7
+                                    * opaque, and the medium run at 320x240; the long run's
+                                    * trials at 320x240 differed */
+#define XB_ZX_FRAME_MS 13.29       /* frame/cached/depth-1 with 2,048 triangles */
 #define XB_ZX_FRAME_TRIANGLES 2048
-#define XB_ZX_LOGO_MS 91.44        /* the moving opening picture, 4,072 triangles */
+#define XB_ZX_LOGO_MS 93.13        /* the moving opening picture, 4,072 triangles */
 #define XB_ZX_LOGO_TRIANGLES 4072
-#define XB_ZX_SWITCH_MS 15.05
+#define XB_ZX_SWITCH_MS 15.06
 /* A cost under this many microseconds is within the scatter of the trials
  * it comes from: it is shown, and nothing is set beside it. */
 #define XB_SUMMARY_LEAST_US .5
@@ -2104,14 +2107,14 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = find_result(r, count, width, height, "overhead/color-depth-clear");
     if (a && a->median > 0) {
         sprintf(here, "%.2f ms", a->median * 1000);
-        sprintf(zx, "%.2f ms, varies", XB_ZX_CLEAR_MS);
+        sprintf(zx, "%.2f ms", XB_ZX_CLEAR_MS);
         summary_row(&rows, "Clear, color and depth", here, zx,
                     summary_times(XB_ZX_CLEAR_MS, a->median * 1000, beside));
     }
     a = find_result(r, count, width, height, "overhead/depth-clear");
     if (a && a->median > 0) {
         value = area / XB_ZX_DEPTH_CLEAR_MPIXEL / 1000;
-        /* The ZX's time is for this window's pixels at its 26.6 Mpixel a second. */
+        /* The ZX's time is for this window's pixels at its 27.2 Mpixel a second. */
         sprintf(here, "%.2f ms", a->median * 1000);
         sprintf(zx, "%.2f ms", value);
         summary_row(&rows, "Clear, depth only", here, zx,

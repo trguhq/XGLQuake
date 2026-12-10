@@ -521,7 +521,7 @@ test "$(tail -1 "$test_dir/output")" = '34 of 34 planned cases completed.' || fa
 if grep 'times the pixels' "$test_dir/output" >/dev/null; then fail "320x240 was called unlike the ZX's window"; fi
 grep -x 'Measure                           This board           Sun ZX             ZX=1x' \
     "$test_dir/output" >/dev/null || fail "summary column headings missing or moved"
-# The ZX's column is the medium run of 0.9.42 on the SPARCstation 10: every
+# The ZX's column is the long run of 0.9.48 on the SPARCstation 10: every
 # row of it has a figure. A call's cost there is under half a microsecond,
 # and blending is a share of each board's own opaque time, so neither has
 # anything in the last column.
@@ -530,18 +530,18 @@ grep -x 'Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240
 if sed -n '/^Summary for /,$p' "$test_dir/output" | grep 'not measured' >/dev/null; then
     fail "a row of the medium sheet has no ZX figure"
 fi
-sheet_row 'Small smooth triangles, unlit' '250,000/s, 4.00 us' '231,000/s, 4.32 us' ' 1.1x'
+sheet_row 'Small smooth triangles, unlit' '250,000/s, 4.00 us' '233,000/s, 4.30 us' ' 1.1x'
 sheet_row 'The same in strips of 32' '833,000/s, 1.20 us' '316,000/s, 3.17 us' ' 2.6x'
-sheet_row 'One drawing call' '4.4 us' '0.2 us' ''
+sheet_row 'One drawing call' '4.4 us' '0.1 us' ''
 sheet_row 'Illumination, no light on' '+2.00 us a triangle' '+1.77 us' ' 0.88x'
 sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
-sheet_row 'Change between lit and unlit' 'too small to measure' '513 us' ''
+sheet_row 'Change between lit and unlit' 'too small to measure' '509 us' ''
 sheet_row 'Blending, four large layers' '1.00x opaque time' '1.24x opaque time' ''
-sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' '13.2 ms to draw' 'x'
-sheet_row 'Clear, color and depth' 'ms' '1.58 ms, varies' 'x'
-sheet_row 'Clear, depth only' 'ms' '2.89 ms' 'x'
-sheet_row "Buffer switches (display's rate)" 'ms' '66.4/s, 15.05 ms' ''
-grep "^Buffer switches (display's rate)  *[0-9.]*/s, [0-9.]* ms  *66.4/s, 15.05 ms\$" "$test_dir/output" \
+sheet_row 'Frame: 2,048 triangles and HUD' 'ms to draw' '13.3 ms to draw' 'x'
+sheet_row 'Clear, color and depth' 'ms' '0.51 ms' 'x'
+sheet_row 'Clear, depth only' 'ms' '2.82 ms' 'x'
+sheet_row "Buffer switches (display's rate)" 'ms' '66.4/s, 15.06 ms' ''
+grep "^Buffer switches (display's rate)  *[0-9.]*/s, [0-9.]* ms  *66.4/s, 15.06 ms\$" "$test_dir/output" \
     >/dev/null || fail "buffer switch row lacks its rate"
 grep '^Filling, 1,086-pixel triangles  *[0-9,.]* Mpixel/s  *26.4 Mpixel/s  *[0-9.>]*x*$' "$test_dir/output" \
     >/dev/null || fail "filling row missing or wrong"
@@ -565,7 +565,7 @@ test "$(wc -l <"$test_dir/only.csv")" -gt 34 || fail "-summary CSV is not comple
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='4 2 1.5 1.5' "$bench" -medium -winsize 640 480 -summary \
     -test probe/lighting,overhead/ >"$test_dir/output" 2>&1 || fail "-summary at 640x480 failed"
 grep '^This window has 4.0 times the pixels' "$test_dir/output" >/dev/null || fail "larger window not noted"
-sheet_row 'Clear, depth only' 'ms' '11.55 ms' 'x'
+sheet_row 'Clear, depth only' 'ms' '11.29 ms' 'x'
 sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
 sheet_fits "640x480"
 if grep 'strips of\|One drawing call\|Filling' "$test_dir/output" >/dev/null; then
@@ -582,7 +582,7 @@ sheet_row 'Each point light' '+1.50 us a triangle' '+1.84 us' ' 1.2x'
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_MESH_COST='1 4.4 .8' "$bench" -medium -winsize 320 240 -triangles 256 -summary \
     -test frame/cached/depth-1,probe/mesh/strips-8 >"$test_dir/output" 2>&1 || fail "-summary of a smaller frame failed"
 sheet_row 'Frame: 1,024 triangles and HUD' 'ms to draw' 'not measured' ''
-sheet_row 'The same in strips of 8' 'us' '317,000/s, 3.16 us' 'x'
+sheet_row 'The same in strips of 8' 'us' '318,000/s, 3.14 us' 'x'
 sheet_fits "a smaller frame"
 # A board that draws strips in no time at all has no rate, and the row fits.
 XB_TEST_CLOCK_STEP=.000001 "$bench" -medium -winsize 320 240 -summary \

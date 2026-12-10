@@ -184,31 +184,32 @@ triangle lists and batched polygon calls.
 
 ### The December 2026 run
 
-One further run, the medium profile of xglbench 0.9.42, was made in
-December 2026 with the second SM61 fitted (xglbench draws from one
-processor) and the display at 66.4 switches a second. Its figures are the
-"Sun ZX" column of xglbench's
-[summary sheet](../xglbench/README.md#the-summary-sheet). All 34 cases
-passed their picture checks.
+Two further runs were made in December 2026 with the second SM61 fitted
+(xglbench draws from one processor) and the display at 66.4 switches a
+second: the medium profile of xglbench 0.9.42 and the long profile of
+0.9.48, which also ran at 640x480. Every case passed its picture checks in
+both. The long run's 320x240 figures are the "Sun ZX" column of xglbench's
+[summary sheet](../xglbench/README.md#the-summary-sheet), except the two
+marked, whose trials differed in that run.
 
 | 320x240 | December 2026 | November 2026 |
 | --- | ---: | ---: |
-| Buffer switch period | 15.05 ms, 66.4 a second | 13.12 ms, 76.2 a second |
-| Unlit smooth triangle, three points | 4.32 µs | 4.2 µs |
-| The same in strips of 8 or of 32 | 3.17 µs | not measured |
-| The same in strips of 2 | 5.05 µs | not measured |
+| Buffer switch period | 15.06 ms, 66.4 a second | 13.12 ms, 76.2 a second |
+| Unlit smooth triangle, three points | 4.30 µs | 4.2 µs |
+| The same in strips of 8 or of 32 | 3.14 to 3.17 µs | not measured |
+| The same in strips of 2 | 4.9 to 5.1 µs | not measured |
 | The same as a triangle list | 4.1 to 4.2 µs | not measured |
-| Illumination with no light on, added | 1.77 µs | 2.3 µs |
+| Illumination with no light on, added (medium run) | 1.77 µs | 2.3 µs |
 | Each point light, added | 1.84 µs, up to sixteen | 1.8 µs, up to four |
 | Change between lit and unlit | 0.51 ms | 0.54 ms |
 | Filling, triangles of 1,086 pixels | 26.4 million pixels a second | not measured |
-| Clear, color and depth | 0.66 and 2.50 ms in its two trials | 0.42 ms |
-| Clear, depth only | 2.89 ms | 2.8 ms |
-| Clear within 80% of the window | 2.31 ms | 2.3 ms |
-| Four large blended layers | 1.24 times the opaque time | not measured |
+| Clear, color and depth | 0.51 ms, the same at 640x480 | 0.42 ms |
+| Clear, depth only | 2.82 ms; 10.7 ms at 640x480 | 2.8 ms |
+| Clear within 80% of the window | 2.33 ms; 8.55 ms at 640x480 | 2.3 ms |
+| Four large blended layers (medium run, and 640x480) | 1.24 times the opaque time | not measured |
 | 2,048 small blended triangles | 0.97 times the opaque time | not measured |
-| Frame of 2,048 triangles and HUD, drawing | 13.2 ms | not measured |
-| Opening picture in motion, 4,072 lit triangles | 91.4 ms | not measured |
+| Frame of 2,048 triangles and HUD, drawing | 13.3 ms; 15.6 ms at 640x480 | not measured |
+| Opening picture in motion, 4,072 lit triangles | 93.1 ms | not measured |
 
 What it adds to the November runs:
 
@@ -227,10 +228,17 @@ What it adds to the November runs:
 - **Blending costs pixels only.** Small blended triangles take no longer
   than opaque ones; four layers that each cover more than half the window
   take 24% longer.
-- **The combined clear was not steady.** Its two trials averaged 0.66 and
-  2.50 ms, where November's gave 0.42 ms throughout. Whether the fast
-  path was lost for part of this run is not known; the opening picture
-  xglbench now draws first is one thing that differs.
+- **The combined clear is steady at 0.51 ms** in the long run, at both
+  window sizes. The medium run's two trials gave 0.66 and 2.50 ms; that
+  was not seen again.
+- **At 640x480 strips lose their lead.** The triangles there are 121
+  pixels and pixels set the time: strips take 5.37 µs a triangle against
+  5.66 as polygons. Filling runs at 28.5 million pixels a second.
+- **Some cases were not steady in the long run:** illumination with no
+  light on and the four blended layers at 320x240, and polygon calls of 8
+  triangles at 640x480, whose two trials gave 11.6 and 83.5 ms. The
+  summary's "one drawing call" at 640x480 in that run (142.6 µs) comes
+  from the last and should not be relied on.
 
 ### Native stroke text
 
