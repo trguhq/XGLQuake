@@ -171,7 +171,7 @@ grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
 grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
 grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
-grep -e '-flash' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
+grep -e '-flash N' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
 for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -flash -noflash; do
@@ -275,18 +275,34 @@ XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
 test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
 test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
 grep 'logo/animated.*highlights, solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
-# A solid that bumps into something flashes only when asked to; the later of the two counts.
+# Flashes: by default when two solids meet, with -flash 2 when one bumps into
+# anything, and never with -flash 0 or -noflash; the later of them counts.
 XB_TEST_LOGO=0 run || fail "the opening picture failed"
-test "$(count 'flash ')" = 0 || fail "a solid flashed in the opening picture without -flash"
-XB_TEST_LOGO=0 run -flash || fail "-flash failed"
-test "$(count 'flash ')" -ge 1 || fail "no solid flashed with -flash"
-XB_TEST_LOGO=0 run -flash -noflash || fail "-flash -noflash failed"
-test "$(count 'flash ')" = 0 || fail "-noflash did not undo -flash"
-XB_TEST_LOGO=0 run -noflash -flash || fail "-noflash -flash failed"
-test "$(count 'flash ')" -ge 1 || fail "-flash did not undo -noflash"
-rm -f "$log"
-XB_TEST_LOGO=200 XB_TEST_LOG="$log" "$demo" -nosound >"$out" 2>&1 || fail "cgsixdemo failed"
-test "$(count 'flash ')" = 0 || fail "cgsixdemo's solids flashed without -flash"
+few=$(count 'flash ')
+test "$few" -ge 1 || fail "no solid flashed in the opening picture"
+XB_TEST_LOGO=0 run -flash 1 || fail "-flash 1 failed"
+test "$(count 'flash ')" = "$few" || fail "-flash 1 is not the default"
+XB_TEST_LOGO=0 run -flash 2 || fail "-flash 2 failed"
+test "$(count 'flash ')" -gt "$few" || fail "-flash 2 flashed no more than two solids meeting do"
+XB_TEST_LOGO=0 run -flash 0 || fail "-flash 0 failed"
+test "$(count 'flash ')" = 0 || fail "-flash 0 left the solids flashing"
+XB_TEST_LOGO=0 run -noflash || fail "-noflash failed"
+test "$(count 'flash ')" = 0 || fail "-noflash left the solids flashing"
+XB_TEST_LOGO=0 run -flash 2 -noflash || fail "-flash 2 -noflash failed"
+test "$(count 'flash ')" = 0 || fail "-noflash did not undo -flash 2"
+XB_TEST_LOGO=0 run -noflash -flash 2 || fail "-noflash -flash 2 failed"
+test "$(count 'flash ')" -gt "$few" || fail "-flash 2 did not undo -noflash"
+for program in "$bench" "$demo"; do
+    for bad in "-flash" "-flash 3" "-flash x"; do
+        XB_TEST_LOGO=40 $program $bad >"$out" 2>&1 && fail "$program took $bad"
+    done
+    rm -f "$log"
+    XB_TEST_LOGO=200 XB_TEST_LOG="$log" $program -demo -nosound -flash 0 >"$out" 2>&1 || fail "$program -demo -flash 0 failed"
+    test "$(count 'flash ')" = 0 || fail "$program -demo -flash 0 left the solids flashing"
+    rm -f "$log"
+    XB_TEST_LOGO=200 XB_TEST_LOG="$log" $program -demo -nosound -noflash >"$out" 2>&1 || fail "$program -demo -noflash failed"
+    test "$(count 'flash ')" = 0 || fail "$program -demo -noflash left the solids flashing"
+done
 XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
 # The shadows move with what throws them.
 test "$(grep '^shade ' "$log" | sort -u | wc -l | tr -d ' ')" -gt 1 || fail "the shadows did not change as things moved"

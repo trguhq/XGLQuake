@@ -72,8 +72,9 @@ static void usage(FILE *f)
         "                     (default: seen through, wherever XGL blends)\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
         "                     their edges, XGL lights them. More work: its own result\n"
-        "  -flash, -noflash   A solid of its that bumps into anything flashes for an\n"
-        "                     instant, or does not (default: it does not)\n"
+        "  -flash N           When a solid of its flashes for an instant: 0 never, 1 when\n"
+        "                     two solids meet, 2 when one bumps into anything (default 1)\n"
+        "  -noflash           The same as -flash 0\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
         "                     it quiet and -fps shows pictures a second in XGL text.\n"
@@ -154,7 +155,7 @@ static int options(int argc, char **argv, xb_options *o)
         } else if (!strcmp(argv[i], "-shadows")) {
             o->shadows = 1;
         } else if (!strcmp(argv[i], "-flash")) {
-            o->flash = 1;
+            if (++i >= argc || !parse_long(argv[i], 0, 2, &o->flash)) goto invalid;
         } else if (!strcmp(argv[i], "-noflash")) {
             o->flash = 0;
         } else if (!strcmp(argv[i], "-fps")) {

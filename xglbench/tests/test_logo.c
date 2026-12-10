@@ -530,6 +530,8 @@ static void flashes(void)
     float most[XB_LOGO_PARTS], least[XB_LOGO_PARTS];
     double t;
     int i, bad = 0, lit = 0, checked = 0;
+    check(logo_flashes == 1, "until told, a solid flashes only on another solid");
+    xb_logo_flash(2);
     logo_clock = -1;        /* a picture made anew while in motion goes on as it was, flash and all */
     xb_logo_build(&logo, 640, 480, 1);
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
@@ -573,7 +575,7 @@ static void flashes(void)
         g = rest(0, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_shapes[0].box[1] + logo_shapes[0].round - .003, LOGO_EYE + 1);
         g->v[1] = -LOGO_PACE * fast / 2;
         logo_flash[0] = logo_flash[1] = 0;
-        xb_logo_flash(i < 3);
+        xb_logo_flash(i == 3 ? 0 : i == 1 ? 1 : 2);     /* two solids flash either way */
         logo_meet(0, 1, 1.0 / 30);
         if (i < 3)
             check(fabs(logo_flash[0] - (fast < LOGO_FLASH_FULL ? fast : LOGO_FLASH_FULL) / LOGO_FLASH_FULL) < 1e-9 &&
@@ -581,9 +583,25 @@ static void flashes(void)
                   "a flash is in proportion to how fast the two met, up to the fullest");
         else check(logo_flash[0] == 0 && logo_flash[1] == 0, "told not to flash, they do not");
     }
-    xb_logo_flash(1);
-    /* It flashes as much on a wall and on the logo, which itself has no
-     * lamp to flash. */
+    /* Asked to flash on anything, it flashes as much on a wall and on the
+     * logo, which itself has no lamp to flash; and not on either when it
+     * is to flash only on another solid. */
+    for (i = 2; i >= 1; --i) {
+        xb_logo_flash(i);
+        if (i == 1) {
+            logo_body *a = rest(0, -logo_room[0] + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8), *g;
+            a->v[0] = -2 * LOGO_PACE;
+            logo_flash[0] = logo_flash[1] = 0;
+            logo_wall(0, 1.0 / 30);
+            check(a->v[0] > 0 && logo_flash[0] == 0, "a solid that flashes only on a solid does not on a wall");
+            a = rest(1, 0, -logo_shapes[1].middle, LOGO_EYE + 1);
+            a->v[1] = 2 * LOGO_PACE;
+            g = rest(LOGO_SOLIDS, 0, logo_shapes[1].ball + logo_shapes[1].round + logo_thick - .003, LOGO_EYE + 1);
+            logo_rotation(g->way, LOGO_PI / 2, 0, 0);
+            logo_meet(1, LOGO_SOLIDS, 1.0 / 30);
+            check(a->v[1] < 0 && logo_flash[1] == 0, "nor on the logo");
+            continue;
+        }
     {
         logo_body *a = rest(0, -logo_room[0] + logo_shapes[0].box[0] + logo_shapes[0].round - .004, .2, LOGO_EYE + .8), *g;
         a->v[0] = -2 * LOGO_PACE;
@@ -596,6 +614,7 @@ static void flashes(void)
         logo_rotation(g->way, LOGO_PI / 2, 0, 0);
         logo_meet(1, LOGO_SOLIDS, 1.0 / 30);
         check(a->v[1] < 0 && fabs(logo_flash[1] - 2 / LOGO_FLASH_FULL) < 1e-9, "and one that meets the logo");
+    }
     }
     logo_flash[0] = logo_flash[1] = 0;
     xb_logo_hits(NULL, 0);

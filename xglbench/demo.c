@@ -39,6 +39,7 @@ void xb_options_default(xb_options *o)
     o->profile = XB_QUICK;
     o->base_triangles = 512;
     o->queue = 2; o->sim_fps = 15;
+    o->flash = 1;
 }
 
 /* How finely the opening picture is made: as asked, or by what the device is
@@ -288,8 +289,9 @@ static void usage(FILE *f)
         "  -notrans           the default wherever XGL blends; or not\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
-        "  -flash, -noflash   A solid that bumps into anything flashes for an instant,\n"
-        "                     or does not (default: it does not)\n"
+        "  -flash N           When a solid flashes for an instant: 0 never, 1 when two\n"
+        "                     solids meet, 2 when one bumps into anything (default 1)\n"
+        "  -noflash           The same as -flash 0\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
         "                     the display has no room); the window can be resized\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
@@ -327,19 +329,23 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-trans")) { o.trans = 1; o.notrans = 0; }
         else if (!strcmp(argv[i], "-notrans")) { o.notrans = 1; o.trans = 0; }
         else if (!strcmp(argv[i], "-shadows")) o.shadows = 1;
-        else if (!strcmp(argv[i], "-flash")) o.flash = 1;
+        else if (!strcmp(argv[i], "-flash")) {
+            if (i + 1 >= argc || !whole(argv[i + 1], 0, 2, &o.flash)) break;
+            ++i;
+        }
         else if (!strcmp(argv[i], "-noflash")) o.flash = 0;
         else if (!strcmp(argv[i], "-fps")) o.fps = 1;
         else if (!strcmp(argv[i], "-allow-fallback")) o.allow_fallback = 1;
         else if (!strcmp(argv[i], "-detail")) {
-            if (++i >= argc || !whole(argv[i], 1, 3, &o.detail)) break;
+            if (i + 1 >= argc || !whole(argv[i + 1], 1, 3, &o.detail)) break;
+            ++i;
         } else if (!strcmp(argv[i], "-winsize")) {
             if (i + 2 >= argc || !whole(argv[i + 1], 128, 4096, &o.width) ||
                 !whole(argv[i + 2], 64, 4096, &o.height)) break;
             i += 2; o.force_size = 1;
         } else if (!strcmp(argv[i], "-display")) {
-            if (++i >= argc || !*argv[i]) break;
-            o.display = argv[i];
+            if (i + 1 >= argc || !*argv[i + 1]) break;
+            o.display = argv[++i];
         } else {
             fprintf(stderr, "Unknown option: %s\n", argv[i]);
             usage(stderr);

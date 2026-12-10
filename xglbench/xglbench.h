@@ -267,8 +267,8 @@ void xb_logo_shadows(xb_logo *logo);
  * unless told; or, with 0, the one way that is written down, the same every
  * time. Either starts the motion again. */
 void xb_logo_chance(int chance);
-/* Whether a solid that bumps into something flashes. The programs ask for
- * it only with -flash. */
+/* When a solid flashes: 0 never, 1 when it bumps into another solid, which
+ * flashes too, 2 when it bumps into anything. It is 1 until told. */
 void xb_logo_flash(int flash);
 /* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
  * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
