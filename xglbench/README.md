@@ -4,6 +4,12 @@
 for XGLQuake. It compares CPU-sampled material colors with optional native
 XGL texture mapping, using procedural geometry and a generated RGB image.
 
+## Contents
+
+- **Using it:** [Build on Solaris](#build-on-solaris), [Run](#run), [The opening picture and cgsixdemo](#the-opening-picture-and-cgsixdemo), [The summary sheet](#the-summary-sheet), [Reading the report](#reading-the-report)
+- **What the cases measure:** [Questions the suite addresses](#questions-the-suite-addresses), [Hardware probes](#hardware-probes), [Lighting and smooth shading](#lighting-and-smooth-shading), [Texture sampling and combined workloads](#texture-sampling-and-combined-workloads), [Native text and geometry UI](#native-text-and-geometry-ui), [Combined clears and transparency](#combined-clears-and-transparency), [Native XGL texture mapping](#native-xgl-texture-mapping), [Calibrated geometry and the whitepaper](#calibrated-geometry-and-the-whitepaper), [Bounded single-thread streaming](#bounded-single-thread-streaming)
+- **For developers:** [Portable checks](#portable-checks), [References and license](#references-and-license)
+
 ## Build on Solaris
 
 Use GNU make and an ANSI C compiler, with the XGL and OpenWindows development
@@ -125,21 +131,19 @@ continues with the next case.
 | `-long` | 34 | 320x240, 640x480 | 0.4 | 2 | 0.05 s | 3.0 s | 420 s |
 | `-extralong` | 240 | 320x240, 640x480 | 0.5 | 3 | 0.1 s | 2.0 s | 2700 s (45 min) |
 
-From 0.9.7 the three short profiles ask what is still open about a graphics
+The three short profiles ask what is still open about a graphics
 board, in the renderer's own terms. The comparisons that chose the rendering
 path (CPU against XGL lighting, baked light, sampled-texture controls, menu
 and console text) are settled; they stay in the registry for `-test` and
 `-extralong`. The cases run in the order below, which is their priority: a
 run that meets its time limit loses the last ones first.
 
-From 0.9.9 the illuminated cases run on any board whose XGL can light at
+The illuminated cases run on any board whose XGL can light at
 all, whether it reports lighting in hardware or in software. A Creator3D
 reports software: the board draws and the processor works out the lights,
 which is also what happens in the game there. Such a result carries the
 note `XGL reports lighting in software`, and the report's heading says the
-same. Only a device that reports no lighting is passed over. Before 0.9.9
-these cases needed `-allow-fallback`, which also gives up the requirement
-of direct access to the board.
+same. Only a device that reports no lighting is passed over.
 
 **Quick**, 16 cases, a board's key numbers:
 
@@ -282,14 +286,14 @@ Options:
 | `-seconds N` | Override the minimum measured duration per trial. |
 | `-warmup N` | Override unmeasured warm-up duration. |
 | `-repeats N` | Override trials per case, range 1 through 31. |
-| `-rest N` | Override the minimum rest in seconds, 1 or more; the adaptive two-to-one rest period still applies. From 0.9.14 a value below 1 is refused: use `-norest`. Called `-pause` before 0.9.13. |
+| `-rest N` | Override the minimum rest in seconds, 1 or more; the adaptive two-to-one rest period still applies. A value below 1 is refused: use `-norest`. |
 | `-triangles N` | Positive even base triangle count, at most 16384; default 512. Normal transparency cases use a fixed eight triangles; explicit transparency stress cases use this setting. |
 | `-queue N` | Maximum outstanding work items in streaming cases, 1 through 8; default 2. Serialized controls use one slot. |
 | `-sim-fps N` | Deterministic simulated frame rate for 10 Hz lightstyles, from 1 to 240; default 15. Use 60 for the previous cadence. This does not pace rendering or change the elapsed-time limits. |
 | `-test TEXT[,TEXT]` | Select names containing any of the comma-separated texts from the full registry, retaining the profile's other settings. |
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
-| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. Called `-nowait` before 0.9.13. See [the rests](#the-rests-between-cases). |
+| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#the-rests-between-cases). |
 | `-nologo` | Do not show [the opening picture](#the-opening-picture-and-cgsixdemo), which otherwise moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
 | `-noanimate` | The opening picture is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
 | `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
@@ -321,7 +325,7 @@ Options that are switches follow one rule, here and in `cgsixdemo`:
 The graphics window shows test geometry; the launching terminal receives the
 report. Progress goes to standard error. CSV output is optional and its name
 is supplied by the caller. Keep the window fully visible and unobscured, and
-avoid moving it during a trial. From 0.9.15 the window manager is told that
+avoid moving it during a trial. The window manager is told that
 the window has one size, the test's, so that it offers no way to resize it;
 only `-demo` and `cgsixdemo` have a window that can be resized. Run on the workstation's local
 OpenWindows display rather than through SSH X forwarding. Background work
@@ -330,13 +334,56 @@ no randomized test order, so rerun close comparisons and control changes in
 background load. The quick profile's single trial is an initial comparison,
 not an assessment of run-to-run variation.
 
-A run at two sizes grows the window to 640x480 partway through. From 0.9.51,
-if it grows under another window, such as the terminal the run was started
+A run at two sizes grows the window to 640x480 partway through. If it grows under another window, such as the terminal the run was started
 from, xglbench brings it to the front once. If it still is not whole within
 5 seconds the run stops with `Resize failed`, and the message says what was
 seen: the size the window has, whether it is shown, and whether it is still
 partly covered. Leave room for a 640x480 window before a `-long` or
 `-extralong` run.
+
+### The rests between cases
+
+After setup and after every case xglbench rests the device: for the
+profile's minimum pause or twice the time the case took, whichever is
+longer. Most of a run's minutes are these rests. `-norest` leaves them out
+altogether and changes nothing else: the same cases, the same trials of the
+same length, the same time limit. `-rest N` changes only the minimum and
+takes 1 second or more; anything shorter is refused, which
+leaves `-norest` and its question as the only way to rest less. `-rest 0`
+is `-norest` by another name, question and all.
+
+```sh
+./xglbench -medium -norest -summary
+```
+
+The rests are there as a courtesy to old hardware, with no measurement of
+temperature behind them; the report says which rule was used. With
+`-norest` the device works without a break for the whole run: about a
+quarter of a minute of drawing for the quick profile and under two minutes
+for the long one. A case's timing does not include the rest either way.
+
+Because of that, `-norest` first says so and asks, before it opens XGL or
+writes anything:
+
+```text
+-norest: the board will draw nonstop for the whole run, about 18 seconds of
+drawing besides setup, with none of the rests xglbench takes between cases.
+Continue? [y/N]
+```
+
+Only an answer that starts with `y` or `Y` runs the benchmark. Anything
+else, an empty line included, prints `Not run.` and ends with status 1.
+`-list` does not ask.
+
+The question does not get lost when output is redirected:
+
+- It goes to standard error, so `>board.txt` alone leaves it on the screen.
+- With `>board.txt 2>&1` it is in the file and is also written straight to
+  the terminal, as long as the answer is being typed there.
+- The answer is read from standard input. For a run nobody is watching,
+  supply it: `echo y | ./xglbench -medium -norest >board.txt 2>&1`.
+- With no input to read (`</dev/null`, or a job with no terminal) the
+  answer counts as no and the program ends at once; it does not wait.
 
 ## The opening picture and cgsixdemo
 
@@ -382,7 +429,7 @@ every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
 be set against another's. With `-noanimate` it is still, for 3 seconds.
 Either way its drawing is timed, and reported at the head of the first
-size's table. From 0.9.50 a run at two window sizes, such as `-long`, shows
+size's table. A run at two window sizes, such as `-long`, shows
 it again when the window has grown: the same 5 seconds from the start of
 the motion (or 3 seconds still), named on the console as the cases are
 (`[640x480] logo/animated`) and reported at the head of that size's table,
@@ -427,8 +474,7 @@ work:
   `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25, depth tested and
   written. Which solid is furthest goes by their middles, and where two
   nearly touch that can be wrong for a part of one: with depth written,
-  what is behind a solid already drawn is left out there, and not
-  blended over it as it was before 0.9.46.
+  what is behind a solid already drawn is left out there.
 - Only a solid's faces toward the eye are drawn (`XGL_CULL_BACK`), so that
   a face is never blended over the one in front of it. XGL tells the two
   apart by the way a triangle's corners go round; every triangle of the
@@ -441,9 +487,8 @@ The result's note says `solids 75% opaque` when they were, and the two
 ways are different work: half of each solid's triangles are left out and
 the rest are blended. Compare two boards with both at `-trans` or both at
 `-notrans`. It has been seen to draw rightly on a ZX, a Creator3D and an
-Elite3D, and is taken to be something every XGL device does; before
-0.9.45 it was the default only on the last two. What an SX does with it
-has not been seen.
+Elite3D, and is taken to be something every XGL device does. What an SX
+does with it has not been seen.
 
 ### Wall shadows
 
@@ -477,8 +522,8 @@ XGL does the rest:
   the lamp does not reach has the lamp switched off and that one switched
   on in its stead. The far light's shadow takes all of the far light.
   Only switches change while a picture is drawn, never a light's color:
-  0.9.32 turned the lamps themselves down and up again for this, and its
-  shadows flickered. XGL holds ten lights so, of which six are on at once
+  turning the lamps themselves down and up made the shadows flicker. XGL
+  holds ten lights so, of which six are on at once
   as before.
 - All of such a square is drawn again, its lit patches too, so that XGL
   lights both sides of a shadow's edge at the same places and the two
@@ -492,9 +537,7 @@ slots between its bars not cut out; and a shadow's edge is straight
 between the points found round its outline, most plainly a lamp's shadow
 of something round at `-detail 1`.
 
-It is more work for both sides, and more than the first version of it in
-0.9.30 was, which lit a shadow at too few places and had only two lights'
-shadows cross properly. In a 4:3 window it adds about 1,140 lit triangles
+It is more work for both sides. In a 4:3 window it adds about 1,140 lit triangles
 a picture at detail 1, 1,880 at detail 2 and 2,820 at detail 3, to the
 picture's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
 Finding them took about 0.9, 1.4 and 1.8 million instructions a picture on
@@ -626,11 +669,9 @@ with a short echo. `cgsixdemo` and `-demo` have sound unless given
   up in pictures a second, and a ZX hardly notices. It has not been measured
   on a SPARC; `-nosound` gives it back.
 
-The sound has been checked by measurement only, and never listened to: the
-notes, overtones, ring times, loudness, the echo's decay and the difference
-between its two sides were measured on a development host, and the device
-code was run against a mock `/dev/audio`. Whether glass sounds like glass is
-for an ear to say.
+The sound has been heard on real hardware, with the picture, and suits it.
+Its notes, overtones, ring times, loudness and echo are also measured by the
+[portable checks](#portable-checks).
 
 ### cgsixdemo
 
@@ -661,13 +702,11 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
 
-The picture has been checked on a development host only: a renderer written
-for the purpose applies XGL's documented lighting equations to exactly what
-is handed to XGL, and the calls themselves are checked against mock XGL
-functions. It has not been run on a ZX, an SX or any other XGL device. The
-placing of the highlights depends on the eye point XGL derives from the view
-transform, and the picture's speed on how each device lights; both are to be
-seen on the hardware.
+The picture and the demo have been run on a Sun ZX and an Elite3D, where
+they look and sound as intended. An SX has not been tried. The
+[portable checks](#portable-checks) also draw the picture with a renderer
+that applies XGL's documented lighting equations to exactly what is handed
+to XGL.
 
 ## Questions the suite addresses
 
@@ -1331,7 +1370,7 @@ not as free throughput with no latency tradeoff.
 
 ## The summary sheet
 
-From 0.9.11 every report ends with a summary sheet for each window size:
+Every report ends with a summary sheet for each window size:
 what the board does in plain units, beside a Sun ZX taken as 1x (the last
 column, `ZX=1x`), in lines that fit an 80-column terminal. `-summary`
 prints the sheet and nothing else:
@@ -1367,12 +1406,9 @@ Frame: 2,048 triangles and HUD    6.3 ms to draw       13.3 ms to draw     2.1x
 Buffer switches (display's rate)  60.1/s, 16.63 ms     66.4/s, 15.06 ms
 ```
 
-From 0.9.29 the sheet is laid out for an 80-column terminal: no line is
-longer than 79 characters. To fit, a rate is written `566,000/s`, a cost
-added to each triangle `+1.18 us`, and the depth-only clear gives its time
-alone, without the pixels a second it works out to. From 0.9.44 every row
-has a ZX figure, from one run on the ZX; before that five rows said "not
-measured".
+The sheet is laid out for an 80-column terminal: no line is longer than
+79 characters. A rate is written `566,000/s` and a cost added to each
+triangle `+1.18 us`.
 
 | Row | From the cases | What it says |
 | --- | --- | --- |
@@ -1420,53 +1456,6 @@ it row by row: there is no single figure for a board, because a board may be
   rate, a setting, not the board's speed.
 - These are synthetic tests. They say what a triangle, a light or a pixel
   costs, not what frame rate the game will reach.
-
-### The rests between cases
-
-After setup and after every case xglbench rests the device: for the
-profile's minimum pause or twice the time the case took, whichever is
-longer. Most of a run's minutes are these rests. `-norest` leaves them out
-altogether and changes nothing else: the same cases, the same trials of the
-same length, the same time limit. `-rest N` changes only the minimum and
-takes 1 second or more; from 0.9.14 anything shorter is refused, which
-leaves `-norest` and its question as the only way to rest less. `-rest 0`
-is `-norest` by another name, question and all.
-
-```sh
-./xglbench -medium -norest -summary
-```
-
-The rests are there as a courtesy to old hardware, with no measurement of
-temperature behind them; the report says which rule was used. With
-`-norest` the device works without a break for the whole run: about a
-quarter of a minute of drawing for the quick profile and under two minutes
-for the long one. A case's timing does not include the rest either way.
-
-Because of that, `-norest` first says so and asks, before it opens XGL or
-writes anything:
-
-```text
--norest: the board will draw nonstop for the whole run, about 18 seconds of
-drawing besides setup, with none of the rests xglbench takes between cases.
-Continue? [y/N]
-```
-
-Only an answer that starts with `y` or `Y` runs the benchmark. Anything
-else, an empty line included, prints `Not run.` and ends with status 1.
-`-list` does not ask.
-
-The question does not get lost when output is redirected:
-
-- It goes to standard error, so `>board.txt` alone leaves it on the screen.
-- With `>board.txt 2>&1` it is in the file and is also written straight to
-  the terminal, as long as the answer is being typed there.
-- The answer is read from standard input. For a run nobody is watching,
-  supply it: `echo y | ./xglbench -medium -norest >board.txt 2>&1`.
-- With no input to read (`</dev/null`, or a job with no terminal) the
-  answer counts as no and the program ends at once; it does not wait.
-
-The options were named `-nowait` and `-pause` before 0.9.13. In 0.9.11
-`-nowait` rested one second; from 0.9.12 not at all.
 
 ## Reading the report
 
