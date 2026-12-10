@@ -427,9 +427,10 @@ static void logo_sun(int detail)
  * only its face toward -z. A board itself, of the first two colors, is cut
  * into squares of about two inches for the lamps' light, and a chip of the
  * third color has a row of pins along each long side when there is detail.
- * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head,
- * made by logo_dsub; their box is only how far they reach. */
-#define LOGO_WHOLE 16
+ * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head
+ * or, with no depth, a hole, made by logo_dsub; 16 is a PC's bracket for two
+ * slots, made by logo_bracket. Their box is only how far they reach. */
+#define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
     {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
@@ -441,22 +442,18 @@ static const float logo_paints[][3] = {
 };
 static const short logo_pgc[][11] = {
     /* the front board and the back one, each with edge fingers for its own
-     * slot; the middle board, shorter, between them; the bracket, with a
-     * tongue at its foot for each slot, the front's longer and stepped;
-     * its 9-pin socket, the socket's body behind it, and the bracket's two
-     * screws */
-    {-670, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
-    {-670, -195,  -3,  170,  195,   3,  0, 1, 1, 0, 0},
-    {-670, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
+     * slot; the middle board, shorter, between them; the bracket for the
+     * two slots; its 9-pin socket, the socket's body behind it, and the
+     * bracket's two screws */
+    {-666, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
+    {-666, -195,  -3,  170,  195,   3,  0, 1, 1, 0, 0},
+    {-666, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
     { 210,  195, -43,  520,  225, -37,  5 + LOGO_WHOLE, 1, 1, 0, 0},
     { 210,  195,  37,  520,  225,  43,  5 + LOGO_WHOLE, 1, 1, 0, 0},
-    { 640, -225, -60,  647,  202,  60,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    { 640,  202,  23,  647,  222,  51,  6, 1, 1, 0, 0},
-    { 640,  202, -60,  647,  227,  -5,  6, 1, 1, 0, 0},
-    { 640,  227, -46,  647,  247,  -5,  6, 1, 1, 0, 0},
-    { 647, -170,   5,  682,  -50,  55, 13, 1, 1, 0, 0},
-    { 600, -170,   5,  640,  -50,  37,  3, 1, 1, 0, 0},
-    { 647, -207, -35,  655, -183, -11, 15, 1, 2, 0, 345},
+    { 644, -225, -122, 689,  247,  43, 16, 1, 1, 0, 0},
+    { 647, -170, -15,  682,  -50,  35, 13, 1, 1, 0, 0},
+    { 600, -170, -15,  644,  -50,  37,  3, 1, 1, 0, 0},
+    { 647, -200, -75,  655, -176, -51, 15, 1, 2, 0, 350},
     /* on the front, 78 chips: 320 KB of memory in 40, eight more in a
      * column on one side of it and five on the other; then from the left
      * end six, eight, a large one and four, and six */
@@ -505,17 +502,26 @@ static const short logo_pgc[][11] = {
 static const short logo_gx[][11] = {
     /* the board; under its back edge the two SBus connectors, and over
      * them their pins and the two handles */
-    {-330, -289,  -3,  330,  289,   3,  1, 1, 1, 0, 0},
+    {-335, -289,  -3,  335,  289,   3,  1, 1, 1, 0, 0},
     {-315, -281,   3,  -30, -236,  39,  3 + LOGO_WHOLE, 2, 1, 350, 0},
     {-300, -280,  -4,  -45, -242,  -4,  4, 2, 1, 350, 0},
     {-328, -289, -88,  -10, -266, -68,  9 + LOGO_WHOLE, 2, 1, 338, 0},
     {-318, -289, -68, -298, -272,  -3,  9, 2, 1, 338, 0},
     { -40, -289, -68,  -20, -272,  -3,  9, 2, 1, 338, 0},
-    /* the bracket; the 13W3 socket; the bracket's two screws; the
-     * socket's body behind it */
-    {-340,  289, -55,  340,  295,   5,  6 + LOGO_WHOLE, 1, 1, 0, 0},
-    {-287,  295, -49,  -79,  319,   1, 14, 1, 1, 0, 0},
-    {  77,  295, -33,   93,  299, -17, 15, 2, 1, 199, 0},
+    /* the backplate SBus specifies for two slots, its edge by the board
+     * reaching further along two stretches; the 13W3 socket; the plate's
+     * holes, three countersunk along its far edge and four tapped; the two
+     * screws holding the L brackets behind it, and the brackets, their feet
+     * on the board; the socket's body behind it */
+    {-335,  289, -65,  335,  294,   8,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-284,  289,   8,  -56,  294,  13,  6 + LOGO_WHOLE, 2, 1, 340, 0},
+    {-287,  294, -49,  -79,  318,   1, 14, 1, 1, 0, 0},
+    {-330,  294, -57, -322,  294, -48, 15, 3, 1, 326, 0},
+    {-328,  294, -24, -320,  294, -16, 15, 2, 1, 648, 0},
+    { -20,  294, -24,  -12,  294, -16, 15, 2, 1,  32, 0},
+    {  77,  294, -33,   93,  298, -17, 15, 2, 1, 199, 0},
+    {  71,  285, -45,   99,  289,  -3,  6, 2, 1, 199, 0},
+    {  71,  265,  -7,   99,  285,  -3,  6, 2, 1, 199, 0},
     {-287,  254, -50,  -79,  289,  -3,  3, 1, 1, 0, 0},
     /* the SunGX: its socket, the ceramic chip and its lid */
     {-218, -209, -15,  -32,  -19,  -3,  3, 1, 1, 0, 0},
@@ -552,7 +558,7 @@ static const short logo_gx[][11] = {
 };
 /* How big an inch is: as much as fits inside the logo's slab. */
 static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[2] = {
-    {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1077},
+    {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1071},
     {logo_gx, sizeof(logo_gx) / sizeof(logo_gx[0]), .205}
 };
 static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
@@ -639,7 +645,8 @@ static void logo_jack(int m, double u, double v, double from, double to)
  * its row: the bracket's face at the row's low end along x or y, whichever
  * it is the thinner, and its middle at the row's middle the other two ways.
  * A screw's head is as round as the row is high and stands as far out as
- * the row reaches, but only when there is detail. A socket's steel D
+ * the row reaches, or with no depth is a hole, but only when there is
+ * detail. A socket's steel D
  * reaches that far, 7.9 mm high and, at its wide side toward -z, 16.33 mm
  * wide for nine pins or 38.38 for a 13W3, its sides 10 degrees in and its
  * corners rounded; its dark face is 1 mm back inside it. A hex post either
@@ -665,8 +672,10 @@ static void logo_dsub(const double *a, const double *b, int kind, int detail)
     logo_paint = logo_paints[6];
     if (kind == 15) {
         if (detail < 2) return;
-        m = logo_jack_shape(4, NULL, NULL, 0, (b[2] - a[2]) * .127, k);
-        for (i = 0; i < 2; ++i) logo_jack(m, 0, 0, i * deep, deep);
+        m = logo_jack_shape(4, NULL, NULL, 0, (b[2] - a[2]) * .127, deep ? k : 1);
+        i = !deep;
+        if (!deep) { logo_paint = logo_paints[2]; deep = .15; }
+        for (; i < 2; ++i) logo_jack(m, 0, 0, i * deep, deep);
         return;
     }
     d[0][0] = w / 2 - r * (t + 1 / cos(LOGO_PI / 18));
@@ -697,6 +706,46 @@ static void logo_dsub(const double *a, const double *b, int kind, int detail)
     }
 }
 
+/* A PC's bracket for two slots, two of IBM's side by side 0.8 inch apart,
+ * from its row: the plate 0.03 inch thick at the row's low x, its top at
+ * the low y and its tongues' tips at the high, and the flange at its top
+ * bent out to the high x. One bracket is 4.725 inches long and 0.72 wide,
+ * the side away from the card's parts along the row's high z; its tongue
+ * 0.4 wide in its middle and 0.285 long, the corners above it cut at 45
+ * degrees; its top 0.23 stepped 0.125 toward the parts, and its flange
+ * 0.45 out with a slot for the screw open at the side. The plate is both
+ * its faces, for steel this thin, in pieces from the row's corner in
+ * hundredths: from y0 to y1, the edges going from z0 and z1 to z2 and z3. */
+static const short logo_isa[7][6] = {
+    {  0,  11,   0, 154,   0, 154}, { 11,  23,   0, 154,  13, 165},
+    { 23, 428,  13, 165,  13, 165},
+    {428, 444,  13,  85,  29,  69}, {444, 472,  29,  69,  29,  69},
+    {428, 444,  93, 165, 109, 149}, {444, 472, 109, 149, 109, 149}
+};
+
+static void logo_bracket(const double *a, const double *b, int detail)
+{
+    double p[3], q[3];
+    int i, j, side;
+    logo_paint = logo_paints[6];
+    for (i = 0; i < 7; ++i)
+        for (side = 0; side < 2; ++side) {
+            for (j = 0; j < 4; ++j)
+                logo_corner(a[0] + 3 * side, a[1] + logo_isa[i][j / 2],
+                            a[2] + logo_isa[i][2 + j], side ? 1 : -1, 0, 0);
+            logo_sheet(1, 1);
+        }
+    for (i = 0; i < (detail < 2 ? 1 : 3); ++i) {
+        memcpy(p, a, sizeof(p));
+        memcpy(q, b, sizeof(q));
+        q[1] = a[1] + 3;
+        q[2] = a[2] + 154;
+        if (i) { p[0] += i == 1 ? 0 : 29; q[0] = i == 1 ? a[0] + 11 : b[0]; q[2] = a[2] + 21; }
+        else if (detail > 1) p[2] += 21;
+        logo_box(p, q, 1, 1, 0);
+    }
+}
+
 static void logo_card(int which, int detail)
 {
     const short (*row)[11] = logo_cards[which].row;
@@ -716,6 +765,7 @@ static void logo_card(int which, int detail)
                 }
                 if (!pass || (row[i][2] == row[i][5] && detail < 2)) continue;
                 paint = row[i][6] % LOGO_WHOLE;
+                if (paint == 16) { logo_bracket(a, b, detail); continue; }
                 if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
