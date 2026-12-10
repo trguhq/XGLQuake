@@ -21,19 +21,19 @@ static double fade[MOCK_LIGHTS][2];
 static float model[4][4], view[4][4];
 static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
-static unsigned int part_triangles[XB_LOGO_PARTS], shade_triangles, switch_mask;
-static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS];
-static double part_matte[XB_LOGO_PARTS];
-static Xgl_color part_sheen[XB_LOGO_PARTS];
+static unsigned int part_triangles[XB_LOGO_PARTS + 1], shade_triangles, switch_mask;
+static double part_shine[XB_LOGO_PARTS + 1], part_power[XB_LOGO_PARTS + 1], part_glow[XB_LOGO_PARTS + 1];
+static double part_matte[XB_LOGO_PARTS + 1];
+static Xgl_color part_sheen[XB_LOGO_PARTS + 1];
 /* With -glass: how much of each solid's far side was drawn, and in all. */
-static unsigned int part_far[XB_LOGO_PARTS], far_triangles;
-static float part_place[XB_LOGO_PARTS][4][4];
+static unsigned int part_far[XB_LOGO_PARTS + 1], far_triangles;
+static float part_place[XB_LOGO_PARTS + 1][4][4];
 /* How XGL was told to blend, and what it was told when each part was drawn. */
 static int transp_method = XGL_TRANSP_NONE, blend_eq = XGL_BLEND_NONE, freeze, draw_mode = XGL_BLEND_DRAW_ALL;
 static double front_transp, back_transp;
-static int part_drawn[XB_LOGO_PARTS], drawn, part_method[XB_LOGO_PARTS], part_cull[XB_LOGO_PARTS];
-static int part_eq[XB_LOGO_PARTS], part_freeze[XB_LOGO_PARTS];
-static double part_transp[XB_LOGO_PARTS];
+static int part_drawn[XB_LOGO_PARTS + 1], drawn, part_method[XB_LOGO_PARTS + 1], part_cull[XB_LOGO_PARTS + 1];
+static int part_eq[XB_LOGO_PARTS + 1], part_freeze[XB_LOGO_PARTS + 1];
+static double part_transp[XB_LOGO_PARTS + 1];
 
 int xb_cancel_requested(void) { return 0; }
 
@@ -112,6 +112,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
 {
     const xb_logo_corner *first;
     Xgl_usgn32 i;
+    const xb_logo_part *p;
     int part, at;
     assert(context == b.ctx && !facets && !bounds && count >= 1);
     assert(flags == (XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX));
@@ -157,11 +158,13 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     at = (int)((const xb_logo_corner *)lists[0].pts.color_normal_f3d - shown->corners) / 3;
     for (part = 0; part < XB_LOGO_PARTS; ++part)
         if (at >= shown->parts[part].first && at < shown->parts[part].first + shown->parts[part].triangles) break;
-    assert(part < XB_LOGO_PARTS);
+    /* A board's bare metal is drawn as a part of its own, after the board. */
+    p = part < XB_LOGO_PARTS ? &shown->parts[part] : &shown->metal;
+    assert(at >= p->first && at < p->first + p->triangles);
     /* Its corners' colors, unless it flashes: then one color from the context. */
-    if (shown->parts[part].flash.r > 0 || shown->parts[part].flash.g > 0 || shown->parts[part].flash.b > 0)
-        assert(selector == XGL_SURF_COLOR_CONTEXT && surface_color.rgb.r == shown->parts[part].flash.r &&
-               surface_color.rgb.g == shown->parts[part].flash.g && surface_color.rgb.b == shown->parts[part].flash.b);
+    if (p->flash.r > 0 || p->flash.g > 0 || p->flash.b > 0)
+        assert(selector == XGL_SURF_COLOR_CONTEXT && surface_color.rgb.r == p->flash.r &&
+               surface_color.rgb.g == p->flash.g && surface_color.rgb.b == p->flash.b);
     else assert(selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
     /* With -glass a solid seen through shows its far side first: only its
      * faces turned from the eye, lit as seen from within, all of them, in
@@ -171,24 +174,24 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
         assert(part >= 2 && part_triangles[part] == 0);
         for (i = 0; i < count; ++i)
             assert((const xb_logo_corner *)lists[i].pts.color_normal_f3d ==
-                   shown->corners + (shown->parts[part].first + part_far[part] + i) * 3);
+                   shown->corners + (p->first + part_far[part] + i) * 3);
         part_far[part] += count;
         far_triangles += count;
-        assert(part_far[part] <= (unsigned int)shown->parts[part].triangles);
+        assert(part_far[part] <= (unsigned int)p->triangles);
         if (count > largest) largest = count;
         ++calls;
         return;
     }
     assert(lighting_flip == FALSE);
     if (shown->glass && transp_method == XGL_TRANSP_BLENDED)
-        assert(part_far[part] == (unsigned int)shown->parts[part].triangles);
+        assert(part_far[part] == (unsigned int)p->triangles);
     for (i = 0; i < count; ++i) {
         assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
         first = (const xb_logo_corner *)lists[i].pts.color_normal_f3d;
         /* Each of the part's triangles once, in order, from the picture's own corners. */
-        assert(first == shown->corners + (shown->parts[part].first + part_triangles[part] + i) * 3);
+        assert(first == shown->corners + (p->first + part_triangles[part] + i) * 3);
     }
-    assert(part_triangles[part] + count <= (unsigned int)shown->parts[part].triangles);
+    assert(part_triangles[part] + count <= (unsigned int)p->triangles);
     /* Placed, polished and blended as that part is; and when it was drawn. */
     if (!part_triangles[part]) part_drawn[part] = drawn++;
     else assert(part_drawn[part] == drawn - 1);
@@ -226,6 +229,16 @@ static void draw(const xb_logo *logo, int fresh)
         assert(part_sheen[i].rgb.r == logo->parts[i].sheen.r && part_sheen[i].rgb.g == logo->parts[i].sheen.g &&
                part_sheen[i].rgb.b == logo->parts[i].sheen.b);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
+    }
+    /* A board's bare metal: all of it, straight after the board, placed as
+     * it is and polished as the logo is. The logo has none. */
+    assert(part_triangles[XB_LOGO_PARTS] == (unsigned int)logo->metal.triangles);
+    if (logo->metal.triangles) {
+        i = XB_LOGO_PARTS;
+        assert(part_drawn[i] == part_drawn[1] + 1 && !memcmp(part_place[i], logo->parts[1].place, sizeof(model)));
+        assert(part_shine[i] == (double)logo->metal.shine && part_power[i] == (double)logo->metal.power);
+        assert(part_glow[i] == (double)logo->metal.glow && part_matte[i] == (double)logo->metal.matte);
+        assert(part_sheen[i].rgb.r == logo->metal.sheen.r && part_sheen[i].rgb.b == logo->metal.sheen.b);
     }
     /* Every shadow there is was drawn, and every light is on again. */
     for (i = 0, said = 0; i < logo->shade_count; ++i) said += (size_t)logo->shades[i].triangles;
@@ -418,6 +431,20 @@ int main(void)
     assert(logo.shade_count == 0);
     draw(&logo, 1);
     assert(shade_triangles == 0);
+
+    /* A board in the logo's place, moved: its bare metal drawn straight
+     * after the rest of it, in the same place, shining as the logo does,
+     * the rest of it painted. */
+    xb_logo_card(XB_LOGO_GX);
+    assert(xb_logo_build(&logo, 640, 480, 2) && logo.metal.triangles > 0);
+    xb_logo_move(&logo, 2.5);
+    before = model_writes;
+    draw(&logo, 1);
+    assert(model_writes == before + XB_LOGO_PARTS && part_drawn[XB_LOGO_PARTS] == 2);
+    assert(part_shine[1] < part_shine[XB_LOGO_PARTS] && part_matte[1] == 1 && part_matte[XB_LOGO_PARTS] < 1);
+    assert(part_sheen[XB_LOGO_PARTS].rgb.b > part_sheen[XB_LOGO_PARTS].rgb.r);
+    xb_logo_card(0);
+    xb_logo_build(&logo, 640, 480, 2);
 
     /* A device that cannot light shows no picture and says why. */
     b.inquiry.lighting = XGL_INQ_NOT_SUPPORTED;

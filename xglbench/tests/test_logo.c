@@ -63,7 +63,14 @@ static void made(int width, int height, int detail, int *triangles)
               "all but the logo take the lights fully, with white highlights");
         check(i < 2 || logo.parts[i].power >= 60, "the glass solids' highlights are small and sharp");
         sum += logo.parts[i].triangles;
+        if (i == 1) {
+            check(logo.metal.first == sum && (logo.metal.triangles > 0) == (logo_model > 0),
+                  "a board's bare metal follows it, and the logo has none");
+            sum += logo.metal.triangles;
+        }
     }
+    check(!logo_model || (logo.metal.shine == logo_gloss[1][0] && logo.metal.matte < 1 &&
+                          logo.metal.sheen.b > logo.metal.sheen.r), "a board's bare metal shines as the logo does");
     /* The logo is steel: less of the lights than a painted thing, strong
      * highlights, a little cool. A board in its place is painted. */
     check(logo_model ? logo.parts[1].matte == 1 && logo.parts[1].sheen.b == logo.parts[1].sheen.r :
@@ -152,7 +159,7 @@ static void cards(void)
     const logo_shape *box = &logo_shapes[LOGO_SOLIDS];
     const xb_logo_corner *c, *first;
     double d, e;
-    int card, detail, i, sun, out, outside, colors, count;
+    int card, detail, i, sun, out, outside, colors, count, bare;
     for (detail = 1; detail <= 3; ++detail) {
         xb_logo_card(0);
         check(xb_logo_build(&logo, 512, 512, detail), "the logo is made");
@@ -165,9 +172,9 @@ static void cards(void)
             logo_clock = -1;
             made(640, 480, detail, &count);
             check(xb_logo_build(&logo, 512, 512, detail), "a board is made");
-            check(logo.parts[1].triangles > 0 && logo.parts[1].triangles <= sun,
+            check(logo.parts[1].triangles > 0 && logo.parts[1].triangles + logo.metal.triangles <= sun,
                   "a board has no more triangles than the logo");
-            out = outside = colors = 0;
+            out = outside = colors = bare = 0;
             first = &logo.corners[logo.parts[1].first * 3];
             for (i = logo.parts[1].first * 3; i < logo.parts[2].first * 3; ++i) {
                 c = &logo.corners[i];
@@ -177,7 +184,9 @@ static void cards(void)
                 if (fabs(c->x) > box->box[0] + box->round + 1e-6 || fabs(c->y) > box->box[1] + box->round + 1e-6 ||
                     fabs(c->z) > box->box[2] + box->round + 1e-6) ++outside;
                 if (c->r != first->r || c->g != first->g || c->b != first->b) ++colors;
+                if (logo_bare(c) != (i >= logo.metal.first * 3)) ++bare;
             }
+            check(!bare, "all of a board's bare metal, and nothing else, is drawn as metal");
             check(!out, "a board is within the logo's outline");
             check(!outside, "and inside what the solids meet of it");
             check(colors > 0, "a board is of more than one color");

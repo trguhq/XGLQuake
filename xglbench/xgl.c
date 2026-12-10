@@ -2562,12 +2562,12 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     Xgl_color color;
     Xgl_pt_f3d heading;
     Xgl_pt_d3d position;
-    const xb_logo_part *part, *placed;
+    const xb_logo_part *part, *placed, *piece[XB_LOGO_PARTS + 1];
     size_t calls;
     float shine, power, glow, matte;
     xb_rgb sheen;
     Xgl_color gleam;
-    int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended, pass, passes;
+    int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended, pass, passes, pieces;
     if (b.errors || b.fatal || xb_cancel_requested()) return 0;
     if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
         fail("the opening image has no triangles, or too many");
@@ -2702,13 +2702,19 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         order[j] = i;
         ++count;
     }
+    /* A board in the logo's place has its bare metal drawn straight after
+     * the rest of it, placed as it is and polished as the logo is. */
+    for (i = pieces = 0; i < XB_LOGO_PARTS; ++i) {
+        piece[pieces++] = &logo->parts[order[i]];
+        if (order[i] == 1 && logo->metal.triangles > 0) { piece[pieces++] = &logo->metal; ++solid; }
+    }
     calls = 0;
     shine = power = glow = matte = -1;
     sheen.r = sheen.g = sheen.b = -1;
     placed = NULL;
     blended = 0;
-    for (j = 0; j < XB_LOGO_PARTS && !b.errors && !xb_cancel_requested(); ++j) {
-        part = &logo->parts[order[j]];
+    for (j = 0; j < pieces && !b.errors && !xb_cancel_requested(); ++j) {
+        part = piece[j];
         if (j == solid) {
             xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_BACK, 0);
             if (!set_transparency(1, 1.0 - logo->clear, 1)) break;
@@ -2777,7 +2783,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
          * the lights do not reach: XGL lights it with those switched off,
          * and with a lamp's dimmer second light, where it has one,
          * switched on in its stead. */
-        if (order[j] != 0 || logo->shade_count < 1 || !logo->shade_corners) continue;
+        if (part != &logo->parts[0] || logo->shade_count < 1 || !logo->shade_corners) continue;
         if (logo->shade_corners != shade_base) {
             for (i = 0; i < XB_LOGO_SHADE_TRIANGLES; ++i) {
                 shade_lists[i].pt_type = XGL_PT_COLOR_NORMAL_F3D;

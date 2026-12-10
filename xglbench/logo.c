@@ -429,7 +429,9 @@ static void logo_sun(int detail)
  * third color has a row of pins along each long side when there is detail.
  * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head
  * or, with no depth, a hole, made by logo_dsub; 16 is a PC's bracket for two
- * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus. Their box is only how far they reach. */
+ * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus;
+ * 18 an oscillator's can, 19 an electrolytic capacitor and 20 a ceramic one,
+ * by logo_can, logo_tin and logo_ceramic. Their box is only how far they reach. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
@@ -438,7 +440,7 @@ static const float logo_paints[][3] = {
     {.66f, .68f, .72f}, {.95f, .70f, .10f},             /* steel; yellow */
     {.15f, .30f, .80f}, {.08f, .10f, .16f},             /* blue; the handles */
     {.50f, .48f, .55f}, {.60f, .58f, .64f},             /* grey ceramic; the SunGX's lid */
-    {.17f, .17f, .18f}                                  /* a socket's face */
+    {.17f, .17f, .18f}, {.10f, .13f, .42f}              /* a socket's face; navy */
 };
 static const short logo_pgc[][11] = {
     /* the front board and the back one, each with edge fingers for its own
@@ -531,7 +533,7 @@ static const short logo_gx[][11] = {
     { 156,  150, -38,  300,  160,  -3,  3, 2, 6, -168, -60},
     { 156,  130, -38,  300,  140,  -3,  3, 2, 6, -168, -60},
     /* four oscillators; the RAMDAC; a square chip */
-    {-320,   -7, -28, -238,   43,  -3,  6, 1, 4, 0, -54},
+    {-320,   -7, -28, -238,   43,  -3, 18, 1, 4, 0, -54},
     {-138,   54, -15,  -18,  174,  -3,  2, 1, 1, 0, 0},
     {-207,   59, -15, -167,   99,  -3,  3, 1, 1, 0, 0},
     /* small chips: along the back edge four and a little one, across the
@@ -544,10 +546,11 @@ static const short logo_gx[][11] = {
     {-250,  207,  -8, -222,  228,  -3,  2, 1, 1, 0, 0},
     {-228,  154,  -8, -203,  179,  -3,  2, 1, 1, 0, 0},
     {-309, -211,  -8, -263, -175,  -3,  2, 1, 1, 0, 0},
-    /* a capacitor, two jumpers, and six tantalums */
-    {-200,  149, -48, -178,  174,  -3,  8, 1, 1, 0, 0},
-    {-125,  194, -28, -108,  219,  -3,  8, 1, 1, 0, 0},
-    {-172,  204, -28, -158,  227,  -3,  8, 1, 1, 0, 0},
+    /* the electrolytic capacitor, three ceramic ones, and six tantalums */
+    {-201,  149, -48, -176,  174,  -3, 19, 1, 1, 0, 0},
+    {-120,  203, -28, -100,  213,  -3, 20, 1, 1, 0, 0},
+    {-143,  200, -28, -123,  210,  -3, 20, 1, 1, 0, 0},
+    {-181,  203, -28, -161,  213,  -3, 20, 1, 1, 0, 0},
     { -43,  194, -13,  -24,  228,  -3,  7, 1, 1, 0, 0},
     {-176,  154, -13, -162,  184,  -3,  7, 1, 1, 0, 0},
     {-192,  117, -13, -162,  134,  -3,  7, 1, 1, 0, 0},
@@ -835,6 +838,170 @@ static void logo_sbus(const double *a, const double *b, int detail)
     }
 }
 
+/* A rounded rectangle, its corners' middles d and rounded r in k steps,
+ * about c in hundredths: one loop of a sheet's corners, flat across the
+ * axis, depth along it; facing out from the loop by out and along the axis
+ * by up. The outline's across is along x, and its up along y or, when the
+ * axis is y, z. logo_lid fills the outline made last. */
+static void logo_ring(const double *c, const double (*d)[2], double r, int k, int axis,
+                      double depth, double out, double up)
+{
+    static const double sides[5] = {0, 90, 180, 270, 360};
+    double p[3], n[3];
+    const double *q;
+    int j, m = logo_jack_shape(4, sides, d, 0, r, k), o = 3 - axis;
+    for (j = 0; j <= m; ++j) {
+        q = logo_jack_line[j % m];
+        p[0] = c[0] + q[0]; p[o] = c[o] + q[1]; p[axis] = depth;
+        n[0] = out * q[2]; n[o] = out * q[3]; n[axis] = up;
+        logo_corner(p[0], p[1], p[2], n[0], n[1], n[2]);
+    }
+}
+
+static void logo_lid(const double *c, int m, int axis, double depth, double up)
+{
+    double p[3], n[3];
+    const double *q;
+    int i, j, o = 3 - axis;
+    n[0] = n[o] = 0; n[axis] = up;
+    for (i = 0; i < 2; ++i)
+        for (j = 0; j < m / 2; ++j) {
+            q = logo_jack_line[i ? m - 1 - j : j];
+            p[0] = c[0] + q[0]; p[o] = c[o] + q[1]; p[axis] = depth;
+            logo_corner(p[0], p[1], p[2], n[0], n[1], n[2]);
+        }
+    logo_sheet(1, m / 2 - 1);
+}
+
+/* An oscillator in its can, from its row: its base the row across x and y,
+ * the board at the row's high z and the can's top at its low. The base, 0.02
+ * inch thick on glass beads 0.015 off the board, reaches 0.035 out all round
+ * the can, whose corners are rounded 0.07 and its top's edge 0.04, in one
+ * step, or two at the most detail, when the base's edge shows too; at the
+ * least the top's edge is square. */
+static void logo_can(const double *a, const double *b, int detail)
+{
+    double d[4][2], c[3], top = a[2], base = b[2] - 3.5, t;
+    int i, k = detail < 3 ? 1 : 2, m = 4 * (k + 1), steps = detail - 1;
+    c[0] = (a[0] + b[0]) / 2; c[1] = (a[1] + b[1]) / 2; c[2] = 0;
+    for (i = 0; i < 4; ++i) {
+        d[i][0] = (i == 0 || i == 3 ? 1 : -1) * ((b[0] - a[0]) / 2 - 10.5);
+        d[i][1] = (i < 2 ? 1 : -1) * ((b[1] - a[1]) / 2 - 10.5);
+    }
+    logo_paint = logo_paints[6];
+    if (detail > 2) {
+        logo_ring(c, (const double (*)[2])d, 10.5, k, 2, b[2] - 1.5, 1, 0);
+        logo_ring(c, (const double (*)[2])d, 10.5, k, 2, base, 1, 0);
+        logo_sheet(1, m);
+    }
+    logo_ring(c, (const double (*)[2])d, 10.5, k, 2, base, 0, -1);
+    logo_ring(c, (const double (*)[2])d, 7, k, 2, base, 0, -1);
+    logo_sheet(1, m);
+    logo_ring(c, (const double (*)[2])d, 7, k, 2, base, 1, 0);
+    logo_ring(c, (const double (*)[2])d, 7, k, 2, steps ? top + 4 : top, 1, 0);
+    for (i = 1; i <= steps; ++i) {
+        t = LOGO_PI / 2 * i / steps;
+        logo_ring(c, (const double (*)[2])d, 3 + 4 * cos(t), k, 2, top + 4 - 4 * sin(t),
+                  cos(t), -sin(t));
+    }
+    logo_sheet(1 + steps, m);
+    logo_lid(c, m, 2, top, -1);
+}
+
+/* An electrolytic capacitor standing on the board, from its row: as round
+ * as the row is wide, the board at the row's high z and its top at the low.
+ * Its navy sleeve is rolled over its top's edge onto an aluminium disc; at
+ * the least detail it is a plain cylinder. */
+static void logo_tin(const double *a, const double *b, int detail)
+{
+    double o[5][4], disc[2][4], r = (b[0] - a[0]) / 2, h = b[2] - a[2], size = logo_size;
+    double in = detail < 2 ? 0 : detail < 3 ? 2.5 : 4;
+    int i, count = detail < 2 ? 2 : detail < 3 ? 3 : 5;
+    int around = detail < 2 ? 6 : detail < 3 ? 8 : 12;
+    static const double shape[5][4] = {
+        {0, 0, 1, 0}, {0, -2.5, 1, 0}, {-.73, -.73, .707, .707}, {-2.5, 0, 0, 1}, {-4, 0, 0, 1}
+    };
+    for (i = 0; i < count; ++i) {
+        o[i][0] = r + shape[i][0];
+        o[i][1] = i ? h + shape[i][1] : 0;
+        o[i][2] = shape[i][2]; o[i][3] = shape[i][3];
+    }
+    if (count == 3) { o[2][0] = r - 2.5; o[2][1] = h; o[2][2] = 0; o[2][3] = 1; }
+    if (count == 2) o[1][1] = h;
+    for (i = 0; i < 2; ++i) {
+        disc[i][0] = i ? 0 : r - in; disc[i][1] = h - (in ? .5 : 0);
+        disc[i][2] = 0; disc[i][3] = 1;
+    }
+    logo_place((a[0] + b[0]) / 2 * size, (a[1] + b[1]) / 2 * size, b[2] * size,
+               -LOGO_PI / 2, 0, 0, size);
+    logo_paint = logo_paints[13];
+    logo_lathe(o, count, around);
+    logo_paint = logo_paints[6];
+    logo_lathe(disc, 2, around);
+    logo_place(0, 0, 0, 0, 0, 0, size);
+}
+
+/* A ceramic capacitor, thin, blue and rounded where it was dipped, from its
+ * row: as wide as the row along x and as thick along y, its top at the row's
+ * low z and the board at its high, 0.03 inch under it on its three leads,
+ * which show unless there is the least detail. */
+static void logo_ceramic(const double *a, const double *b, int detail)
+{
+    double d[4][2], c[3], p[3], q[3];
+    double w = (b[0] - a[0]) / 2 - 5, h = (b[2] - 3 - a[2]) / 2 - 5;
+    int i, k = detail < 3 ? 1 : 2, m = 4 * (k + 1);
+    c[0] = (a[0] + b[0]) / 2; c[1] = 0; c[2] = (a[2] + b[2] - 3) / 2;
+    for (i = 0; i < 4; ++i) {
+        d[i][0] = i == 0 || i == 3 ? w : -w;
+        d[i][1] = i < 2 ? h : -h;
+    }
+    logo_paint = logo_paints[8];
+    logo_ring(c, (const double (*)[2])d, 5, k, 1, a[1], 1, 0);
+    logo_ring(c, (const double (*)[2])d, 5, k, 1, b[1], 1, 0);
+    logo_sheet(1, m);
+    logo_lid(c, m, 1, a[1], -1);
+    logo_lid(c, m, 1, b[1], 1);
+    if (detail < 2) return;
+    logo_paint = logo_paints[4];
+    for (i = -1; i < 2; ++i) {
+        p[0] = c[0] + i * 7 - 1; q[0] = p[0] + 2;
+        p[1] = (a[1] + b[1]) / 2 - 1; q[1] = p[1] + 2;
+        p[2] = b[2] - 3; q[2] = b[2];
+        logo_box(p, q, 1, 1, 0);
+    }
+}
+
+/* Whether a corner is of a board's bare metal: its pins and solder, gold,
+ * steel, or the SunGX's lid. */
+static int logo_bare(const xb_logo_corner *c)
+{
+    static const int bare[4] = {4, 5, 6, 11};
+    const float *k;
+    int i;
+    for (i = 0; i < 4; ++i) {
+        k = logo_paints[bare[i]];
+        if (c->r == k[0] && c->g == k[1] && c->b == k[2]) return 1;
+    }
+    return 0;
+}
+
+/* A board's bare metal goes to the end of its triangles from `first`, to
+ * be drawn polished as the logo is. How many triangles it is. */
+static int logo_metal(int first, int count)
+{
+    xb_logo_corner t[3], *c;
+    int end = first + count, last = end;
+    while (first < end) {
+        c = &logo_corners[first * 3];
+        if (!logo_bare(c)) { ++first; continue; }
+        --end;
+        memcpy(t, c, sizeof(t));
+        memcpy(c, &logo_corners[end * 3], sizeof(t));
+        memcpy(&logo_corners[end * 3], t, sizeof(t));
+    }
+    return last - end;
+}
+
 static void logo_card(int which, int detail)
 {
     const short (*row)[11] = logo_cards[which].row;
@@ -856,6 +1023,9 @@ static void logo_card(int which, int detail)
                 paint = row[i][6] % LOGO_WHOLE;
                 if (paint == 16) { logo_bracket(a, b, detail); continue; }
                 if (paint == 17) { logo_sbus(a, b, detail); continue; }
+                if (paint == 18) { logo_can(a, b, detail); continue; }
+                if (paint == 19) { logo_tin(a, b, detail); continue; }
+                if (paint == 20) { logo_ceramic(a, b, detail); continue; }
                 if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
@@ -1555,6 +1725,7 @@ void xb_logo_move(xb_logo *logo, double seconds)
             for (k = 0; k < 3; ++k) logo->parts[2 + i].lamp_at[k] = (float)m[k];
         }
     }
+    memcpy(logo->metal.place, logo->parts[1].place, sizeof(logo->metal.place));
 }
 
 /* Shadows. A wall is flat, so the shadow a thing throws on it from one
@@ -1985,6 +2156,17 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].flash.r = logo->parts[i].flash.g = logo->parts[i].flash.b = 0;
         logo->parts[i].flashing = 0;
         for (k = 0; k < 4; ++k) logo->parts[i].place[k][k] = 1;
+        if (i == 1) {
+            logo->metal = logo->parts[1];
+            logo->metal.triangles = !logo_model ? 0 :
+                                    logo_metal(logo->parts[1].first, logo->parts[1].triangles);
+            logo->parts[1].triangles -= logo->metal.triangles;
+            logo->metal.first = logo->parts[1].first + logo->parts[1].triangles;
+            logo->metal.shine = logo_gloss[1][0]; logo->metal.power = logo_gloss[1][1];
+            logo->metal.glow = logo_gloss[1][2]; logo->metal.matte = logo_gloss[1][3];
+            logo->metal.sheen.r = logo_steel[0]; logo->metal.sheen.g = logo_steel[1];
+            logo->metal.sheen.b = logo_steel[2];
+        }
         if (i >= 2) {
             logo->parts[i].lamp.r = logo_lamp_color[i - 2][0];
             logo->parts[i].lamp.g = logo_lamp_color[i - 2][1];

@@ -235,6 +235,10 @@ typedef struct {
 typedef struct {
     const xb_logo_corner *corners;    /* three a triangle; the module's own */
     xb_logo_part parts[XB_LOGO_PARTS];
+    /* A board in the logo's place has its bare metal here, straight after
+     * it: drawn next, placed as it is and polished as the logo is. The
+     * logo has none. */
+    xb_logo_part metal;
     float view[4][4];         /* XGL's view transform: the eye looks along z */
     int triangles;
     float ambient, fade[2];   /* fade: a lamp's two attenuation terms */
