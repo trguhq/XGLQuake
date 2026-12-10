@@ -433,9 +433,8 @@ static const float logo_paints[][3] = {
     {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
     {.56f, .56f, .53f}, {.86f, .66f, .26f},             /* pins and solder; gold */
     {.66f, .68f, .72f}, {.95f, .70f, .10f},             /* steel; yellow */
-    {.88f, .88f, .84f}, {.15f, .30f, .80f},             /* white; blue */
-    {.08f, .10f, .16f}, {.50f, .48f, .55f},             /* the handles; grey ceramic */
-    {.60f, .58f, .64f}                                  /* the SunGX's lid */
+    {.15f, .30f, .80f}, {.08f, .10f, .16f},             /* blue; the handles */
+    {.50f, .48f, .55f}, {.60f, .58f, .64f}              /* grey ceramic; the SunGX's lid */
 };
 static const short logo_pgc[][11] = {
     /* the front board, its edge fingers, the middle board and the back */
@@ -456,10 +455,9 @@ static const short logo_pgc[][11] = {
     {-140, -180, -37,  110, -155,  -3,  3, 1, 1, 0, 0},
     { 300, -180,   3,  550, -155,  37,  3, 1, 1, 0, 0},
     /* on the back board, where the middle one is not: the 8088, the
-     * firmware with its labels, and the DAC */
+     * firmware, and the DAC */
     {-600, -120,  22, -395,  -60,  37,  2, 1, 1, 0, 0},
     {-600,   90,  22, -455,  150,  37,  2, 1, 2, 0, -100},
-    {-585,   98,  21, -470,  142,  21,  8, 1, 2, 0, -100},
     {-330, -100,  22, -210,  -40,  37,  2, 1, 1, 0, 0}
 };
 static const short logo_gx[][11] = {
@@ -478,8 +476,8 @@ static const short logo_gx[][11] = {
     {-270,  255, -48, -100,  290,  -3,  3, 1, 1, 0, 0},
     /* the SunGX: its socket, the ceramic chip and its lid */
     {-205, -245, -10,  -15,  -55,  -3,  3, 1, 1, 0, 0},
-    {-195, -235, -17,  -25,  -65, -10,  11, 1, 1, 0, 0},
-    {-160, -200, -18,  -60, -100, -18,  12, 1, 1, 0, 0},
+    {-195, -235, -17,  -25,  -65, -10,  10, 1, 1, 0, 0},
+    {-160, -200, -18,  -60, -100, -18,  11, 1, 1, 0, 0},
     /* four oscillators; the RAMDAC; a small part with a lid */
     {-300,  -30, -25, -215,   20,  -3,  6, 1, 4, 0, -55},
     {-125,   80, -12,   -5,  200,  -3,  2, 1, 1, 0, 0},
@@ -492,15 +490,15 @@ static const short logo_gx[][11] = {
     {  20,  230,  -9,  155,  270,  -3,  2, 2, 9, 152, -55},
     {  25,  230, -16,  150,  256,  -9,  3, 2, 9, 152, -55},
     /* capacitors and jumpers */
-    {-175,  185, -48, -145,  215,  -3,  9, 1, 1, 0, 0},
-    {-130,  240,  -9,  -85,  255,  -3,  9, 2, 1, 65, 0},
+    {-175,  185, -48, -145,  215,  -3,  8, 1, 1, 0, 0},
+    {-130,  240,  -9,  -85,  255,  -3,  8, 2, 1, 65, 0},
     {-195, -262, -10, -180, -250,  -3,  7, 1, 1, 0, 0},
     { -40,  268, -10,  -25,  280,  -3,  7, 1, 1, 0, 0},
     /* the connectors' pins, and over them the handles */
     {-300, -282,  -4,  -20, -262,  -4,  4, 2, 1, 320, 0},
-    {-205, -287, -52,  -10, -272, -44,  10, 2, 1, 215, 0},
-    {-205, -287, -44, -193, -272,  -3,  10, 2, 1, 183, 0},
-    {  10, -287, -44,   22, -272,  -3,  10, 2, 1, 183, 0}
+    {-205, -287, -52,  -10, -272, -44,  9, 2, 1, 215, 0},
+    {-205, -287, -44, -193, -272,  -3,  9, 2, 1, 183, 0},
+    {  10, -287, -44,   22, -272,  -3,  9, 2, 1, 183, 0}
 };
 /* How big an inch is: as much as fits inside the logo's slab. */
 static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[2] = {
