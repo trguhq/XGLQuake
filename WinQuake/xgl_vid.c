@@ -429,6 +429,8 @@ static void XGL_VideoMenuKey(int key)
         XGLB_SwitchFinish();
         XResizeWindow(xgl_display, xgl_window,
                        xgl_modes[xgl_menu_mode][0], xgl_modes[xgl_menu_mode][1]);
+        /* A window that grows may come out under another: keep it in front. */
+        XRaiseWindow(xgl_display, xgl_window);
         XFlush(xgl_display);
     }
 }

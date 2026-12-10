@@ -85,6 +85,7 @@ int XPeekEvent(Display *, XEvent *);
 int XWindowEvent(Display *, Window, long, XEvent *);
 int XGetWindowAttributes(Display *, Window, XWindowAttributes *);
 int XResizeWindow(Display *, Window, unsigned int, unsigned int);
+int XRaiseWindow(Display *, Window);
 int XMapRaised(Display *, Window);
 int XMapWindow(Display *, Window);
 int XStoreName(Display *, Window, const char *);

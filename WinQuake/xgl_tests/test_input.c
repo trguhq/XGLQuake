@@ -116,6 +116,15 @@ int XSync(Display *display, Bool discard)
     assert(display==xgl_display && !discard);
     return 0;
 }
+/* The window is raised after it is asked to take its new size, not before. */
+static int raise_calls, raised_after_resize;
+int XRaiseWindow(Display *display, Window window)
+{ assert(!switch_busy_test);
+    assert(display==xgl_display && window==xgl_window);
+    ++raise_calls;
+    raised_after_resize = resize_calls;
+    return 0;
+}
 int XResizeWindow(Display *display, Window window, unsigned int width, unsigned int height)
 { assert(!switch_busy_test);
     assert(display==xgl_display && window==xgl_window);
@@ -472,6 +481,21 @@ static void test_resize_limits(void)
 /* With the buffer switch on its own thread the backend reads X input just
  * before it hands a switch over, and the game acts on it afterwards without
  * touching Xlib while that thread is busy. */
+/* A size chosen in the video menu resizes the window and brings it to the
+ * front, so that one grown under another window is not left there. */
+static void test_menu_resize_raises(void)
+{
+    reset_test();
+    raise_calls = raised_after_resize = 0;
+    xgl_menu_mode = 1;
+    XGL_VideoMenuKey(K_ENTER);
+    assert(resize_calls==1 && requested_width==640 && requested_height==480);
+    assert(raise_calls==1 && raised_after_resize==1);
+    /* Moving through the menu resizes and raises nothing. */
+    XGL_VideoMenuKey(K_DOWNARROW);
+    assert(resize_calls==1 && raise_calls==1 && xgl_menu_mode==2);
+}
+
 static void test_read_then_act(void)
 {
     usercmd_t command;
@@ -538,6 +562,7 @@ int main(void)
     test_held_keys_stay_held();
     test_buttons_and_motion();
     test_resize_limits();
+    test_menu_resize_raises();
     test_read_then_act();
     puts("XGL input adapter tests passed (no X server)");
     return 0;
