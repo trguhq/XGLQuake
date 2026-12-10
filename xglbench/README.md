@@ -1,29 +1,14 @@
 # xglbench
 
-`xglbench` is a standalone Sun XGL benchmark for choosing the rendering path
+`xglbench` is a standalone Sun XGL benchmark that was developed for choosing the rendering path
 for XGLQuake. It compares CPU-sampled material colors with optional native
 XGL texture mapping, using procedural geometry and a generated RGB image.
-It needs no Quake executable, PAK files or OpenGL library. Its current scope
-is the future `WinQuake`-based `xglquake` renderer.
-
-The intended measurement machine is Solaris 2.6 on a SPARCstation 10 with a
-Sun ZX/Leo board and the corresponding XGL runtime/device pipeline. The
-benchmark does not assume that every XGL operation is hardware accelerated.
-No measured ZX results from this program are supplied with the source. The
-historical rates discussed below are reference points from the Leo whitepaper.
-
-The target workstation has a 60 MHz processor, 64 MB RAM, and Sun ZX/Leo
-24-bit 3D graphics. Every case uses **one application thread**; there are no
-SMP tests or worker threads. Start with the default 512 base triangles,
-320x240, and a small queue. No allocation is sized from the machine's RAM.
-The initial goal is 15 FPS, a 66.667 ms whole-engine frame budget. Full-frame
-results report their share of that budget; gameplay, visibility, audio and
-other engine work still require time.
 
 ## Build on Solaris
 
 Use GNU make and an ANSI C compiler, with the XGL and OpenWindows development
-headers and libraries installed:
+headers and libraries installed (they are in packages on the Solaris CD or
+Software Supplement CD):
 
 ```sh
 cd xglbench
