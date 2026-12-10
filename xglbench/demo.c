@@ -31,6 +31,14 @@ int xb_budget_expired(void)
 }
 
 /* An option set as it is before any option is read. */
+int xb_option_switch(int argc, char **argv, int *i, int most)
+{
+    const char *next = *i + 1 < argc ? argv[*i + 1] : "";
+    if (!strcmp(next, "on") || !strcmp(next, "off")) return !strcmp(argv[++*i], "on");
+    if (next[0] >= '0' && next[0] <= '0' + most && !next[1]) return argv[++*i][0] - '0';
+    return 1;
+}
+
 void xb_options_default(xb_options *o)
 {
     memset(o, 0, sizeof(*o));
@@ -289,7 +297,7 @@ static void usage(FILE *f)
         "  -notrans           the default wherever XGL blends; or not\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
-        "  -flash N           When a solid flashes for an instant: 0 never, 1 when two\n"
+        "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
         "                     solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
         "  -winsize W H       Window size (default 512 512, or a smaller square if\n"
@@ -297,6 +305,10 @@ static void usage(FILE *f)
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
         "  -allow-fallback    Permit non-DGA/software/single-buffer devices\n"
         "  -help              Show this help\n"
+        "An option that is a switch may be followed by on or 1, or by off or 0,\n"
+        "and alone it is on: -shadows is -shadows on is -shadows 1. Each has a\n"
+        "-no form, which is the switch with 0: -noshadows is -shadows 0, and so\n"
+        "with -animate, -sound, -trans, -flash, -fps; and -no-allow-fallback.\n"
         "Escape or closing the window stops it.\n", xb_version);
 }
 
@@ -321,21 +333,21 @@ int main(int argc, char **argv)
     o.demo = 1;
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) { usage(stdout); return 0; }
-        else if (!strcmp(argv[i], "-demo")) {}
-        else if (!strcmp(argv[i], "-animate")) o.noanimate = 0;
+        else if (!strcmp(argv[i], "-demo")) xb_option_switch(argc, argv, &i, 1);
+        else if (!strcmp(argv[i], "-animate")) o.noanimate = !xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-noanimate")) o.noanimate = 1;
-        else if (!strcmp(argv[i], "-sound")) o.nosound = 0;
+        else if (!strcmp(argv[i], "-sound")) o.nosound = !xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-nosound")) o.nosound = 1;
-        else if (!strcmp(argv[i], "-trans")) { o.trans = 1; o.notrans = 0; }
+        else if (!strcmp(argv[i], "-trans")) { o.trans = xb_option_switch(argc, argv, &i, 1); o.notrans = !o.trans; }
         else if (!strcmp(argv[i], "-notrans")) { o.notrans = 1; o.trans = 0; }
-        else if (!strcmp(argv[i], "-shadows")) o.shadows = 1;
-        else if (!strcmp(argv[i], "-flash")) {
-            if (i + 1 >= argc || !whole(argv[i + 1], 0, 2, &o.flash)) break;
-            ++i;
-        }
+        else if (!strcmp(argv[i], "-shadows")) o.shadows = xb_option_switch(argc, argv, &i, 1);
+        else if (!strcmp(argv[i], "-noshadows")) o.shadows = 0;
+        else if (!strcmp(argv[i], "-nofps")) o.fps = 0;
+        else if (!strcmp(argv[i], "-no-allow-fallback")) o.allow_fallback = 0;
+        else if (!strcmp(argv[i], "-flash")) o.flash = xb_option_switch(argc, argv, &i, 2);
         else if (!strcmp(argv[i], "-noflash")) o.flash = 0;
-        else if (!strcmp(argv[i], "-fps")) o.fps = 1;
-        else if (!strcmp(argv[i], "-allow-fallback")) o.allow_fallback = 1;
+        else if (!strcmp(argv[i], "-fps")) o.fps = xb_option_switch(argc, argv, &i, 1);
+        else if (!strcmp(argv[i], "-allow-fallback")) o.allow_fallback = xb_option_switch(argc, argv, &i, 1);
         else if (!strcmp(argv[i], "-detail")) {
             if (i + 1 >= argc || !whole(argv[i + 1], 1, 3, &o.detail)) break;
             ++i;

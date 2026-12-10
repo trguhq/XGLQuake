@@ -316,6 +316,11 @@ extern int xb_quit, xb_budget_reached, xb_summary_only;
 extern double xb_deadline;
 int xb_budget_expired(void);
 void xb_options_default(xb_options *o);
+/* What follows an option that is a switch, argv[*i]: "off" or 0, "on" or 1,
+ * or a number up to `most` where it has more settings than two. It is then
+ * passed over. With none of those after it the option is on, 1: -shadows
+ * is -shadows on is -shadows 1. Every -noX option is its -X with 0. */
+int xb_option_switch(int argc, char **argv, int *i, int most);
 /* The opening picture, shown for `limit` seconds and timed into r, or until
  * Escape with no limit; and all of cgsixdemo and xglbench -demo. */
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r);

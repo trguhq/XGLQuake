@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.47`). Its last
+The version is the first line of every report (`xglbench 0.9.48`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -303,6 +303,20 @@ Options:
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
 | `-list` | List selected case names without opening a display. |
 | `-help` | Print usage without opening a display. |
+
+Options that are switches follow one rule, here and in `cgsixdemo`:
+
+- Alone, a switch is on: `-shadows` is `-shadows on` is `-shadows 1`.
+- `off` or `0` after it turns it off: `-shadows off` is `-shadows 0`.
+- Every switch has a `-no` form, which is the switch with 0: `-noshadows`,
+  `-nologo` for `-logo 0`, `-noanimate`, `-notrans`, `-nosound`,
+  `-noflash`, `-nofps`, `-nodemo`, `-nosummary`, `-nolist`,
+  `-no-error-detection` and `-no-allow-fallback`.
+- `-flash` has three settings, 0, 1 and 2; alone or with `on` it is 1.
+- `-norest` is `-rest 0`, and asks its question either way.
+- Where one switch is given more than once, the last counts. `-rest` is the
+  exception: `-norest` or `-rest 0` together with another `-rest` is
+  refused, as it was.
 
 The graphics window shows test geometry; the launching terminal receives the
 report. Progress goes to standard error. CSV output is optional and its name
@@ -1402,7 +1416,8 @@ longer. Most of a run's minutes are these rests. `-norest` leaves them out
 altogether and changes nothing else: the same cases, the same trials of the
 same length, the same time limit. `-rest N` changes only the minimum and
 takes 1 second or more; from 0.9.14 anything shorter is refused, which
-leaves `-norest` and its question as the only way to rest less.
+leaves `-norest` and its question as the only way to rest less. `-rest 0`
+is `-norest` by another name, question and all.
 
 ```sh
 ./xglbench -medium -norest -summary

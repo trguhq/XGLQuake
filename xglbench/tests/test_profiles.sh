@@ -33,7 +33,7 @@ expect_fail -rest 1garbage
 
 # A minimum rest under one second is refused and -norest named instead, so
 # that running the board nearly nonstop always passes the question.
-for short in 0 .5 .999 0.0; do
+for short in .5 .999 0.5; do
     expect_fail -rest "$short" -list
     grep -- '-rest takes 1 second or more' "$test_dir/output" >/dev/null &&
         grep -- '-norest' "$test_dir/output" >/dev/null ||
@@ -605,6 +605,22 @@ XB_TEST_CLOCK_STEP=.000001 "$bench" -long -summary -seconds .001 -warmup 0 -repe
 test "$(grep -c '^Summary for ' "$test_dir/output")" = 2 || fail "two sizes did not give two summaries"
 grep -x 'Summary for 640x480 on Test:double (synthetic tests, not Quake FPS)' "$test_dir/output" \
     >/dev/null || fail "second size has no summary"
+
+# -rest 0 is -norest: the same cases, the same question first, and no run
+# on any answer but yes; and with another -rest it is refused as -norest is.
+"$bench" -quick -list >"$test_dir/with.list" || fail "quick list"
+for none in 0 0.0; do
+    "$bench" -quick -rest "$none" -list >"$test_dir/norest.list" || fail "-rest $none list"
+    cmp -s "$test_dir/with.list" "$test_dir/norest.list" || fail "-rest $none changed the cases"
+    if echo n | "$bench" -quick -rest "$none" -winsize 320 240 -test overhead/swap \
+        >"$test_dir/output" 2>"$test_dir/progress"; then
+        fail "-rest $none ran after the answer n"
+    fi
+    grep '^-norest: the board will draw nonstop' "$test_dir/progress" >/dev/null &&
+        grep '^Continue? \[y/N\] ' "$test_dir/progress" >/dev/null || fail "-rest $none did not warn and ask as -norest does"
+done
+expect_fail -rest 0 -rest 2 -list
+expect_fail -rest 2 -rest 0 -list
 
 # -norest does not rest at all, after setup or after a case, whatever the
 # profile's rest and however long a case took; cases and trials are the

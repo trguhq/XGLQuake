@@ -107,6 +107,54 @@ XB_TEST_LOGO=0 run -nologo || fail "-nologo failed the run"
 test "$(count logo)" = 0 || fail "-nologo drew a picture"
 grep 'logo/\|Opening picture' "$out" >/dev/null && fail "-nologo reported a picture"
 
+# Each -no option is its option with 0, and 1 or no number is on: the later counts.
+XB_TEST_LOGO=0 run -logo 0 || fail "-logo 0 failed the run"
+test "$(count logo)" = 0 || fail "-logo 0 drew a picture"
+XB_TEST_LOGO=0 run -nologo -logo 1 || fail "-logo 1 failed the run"
+test "$(count logo)" -gt 0 || fail "-logo 1 did not undo -nologo"
+XB_TEST_LOGO=0 run -nologo -logo || fail "-logo failed the run"
+test "$(count logo)" -gt 0 || fail "-logo did not undo -nologo"
+XB_TEST_LOGO=0 run -animate 0 || fail "-animate 0 failed"
+grep '^logo/still ' "$out" >/dev/null || fail "-animate 0 is not -noanimate"
+XB_TEST_LOGO=0 run -noanimate -animate 1 || fail "-animate 1 failed"
+grep '^logo/animated ' "$out" >/dev/null || fail "-animate 1 did not undo -noanimate"
+XB_TEST_LOGO=0 run -trans 0 || fail "-trans 0 failed"
+test "$(count 'clear ')" = 0 || fail "-trans 0 is not -notrans"
+XB_TEST_LOGO=0 run -notrans -trans 1 || fail "-trans 1 failed"
+test "$(count 'clear 25 ')" -ge 40 || fail "-trans 1 did not undo -notrans"
+for program in "$bench -demo" "$demo"; do
+    rm -f "$log"
+    XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -nosound -trans 0 >"$out" 2>&1 || fail "$program -trans 0 failed"
+    test "$(count 'clear ')" = 0 || fail "$program -trans 0 left the solids transparent"
+    rm -f "$log"
+    XB_TEST_LOGO=2 XB_TEST_LOG="$log" $program -animate 0 >"$out" 2>&1 || fail "$program -animate 0 failed"
+    test "$(count logo-at)" -le 2 || fail "$program -animate 0 moved"
+done
+
+# A switch alone is on, as with "on" or 1; "off" is 0.
+XB_TEST_LOGO=0 run -logo off || fail "-logo off failed the run"
+test "$(count logo)" = 0 || fail "-logo off drew a picture"
+XB_TEST_LOGO=0 run -trans off || fail "-trans off failed"
+test "$(count 'clear ')" = 0 || fail "-trans off is not -notrans"
+XB_TEST_LOGO=0 run -notrans -trans on || fail "-trans on failed"
+test "$(count 'clear 25 ')" -ge 40 || fail "-trans on did not undo -notrans"
+XB_TEST_LOGO=0 run -animate off || fail "-animate off failed"
+grep '^logo/still ' "$out" >/dev/null || fail "-animate off is not -noanimate"
+for same in '-shadows' '-shadows on' '-shadows 1' '-shadows off -shadows'; do
+    XB_TEST_LOGO=0 run $same || fail "$same failed"
+    test "$(count 'shade ')" -ge 40 || fail "$same drew no shadows"
+done
+for same in '-shadows off' '-shadows 0' '-shadows -shadows off' '-shadows -noshadows' '-noshadows -fps -nofps'; do
+    XB_TEST_LOGO=0 run $same || fail "$same failed"
+    test "$(count 'shade ')" = 0 || fail "$same drew shadows"
+done
+rm -f "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -shadows -noshadows -nofps >"$out" 2>&1 || fail "cgsixdemo -noshadows failed"
+test "$(count 'shade ')" = 0 || fail "cgsixdemo -noshadows drew shadows"
+rm -f "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -shadows on -fps 1 -trans off >"$out" 2>&1 || fail "cgsixdemo failed with switches set by word"
+test "$(count 'shade ')" -ge 40 && test "$(count 'clear ')" = 0 || fail "cgsixdemo did not take on and off"
+
 # -summary keeps the picture's line and says nothing of it meanwhile.
 XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
@@ -171,7 +219,7 @@ grep -e '-nosound' "$out" >/dev/null || fail "cgsixdemo's help omits -nosound"
 grep -e '-trans' "$out" >/dev/null && grep -e '-notrans' "$out" >/dev/null || fail "cgsixdemo's help omits -trans"
 grep '75% opaque' "$out" >/dev/null || fail "cgsixdemo's help does not say how opaque"
 grep -e '-shadows' "$out" >/dev/null || fail "cgsixdemo's help omits -shadows"
-grep -e '-flash N' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
+grep -e '-flash \[N\]' "$out" >/dev/null && grep -e '-noflash' "$out" >/dev/null || fail "cgsixdemo's help omits -flash"
 "$bench" -help >"$out" 2>&1
 grep '75% opaque' "$out" >/dev/null || fail "help does not say how opaque"
 for option in -nologo -animate -detail -demo -noanimate -fps -sound -nosound -trans -notrans -shadows -flash -noflash; do
@@ -200,12 +248,19 @@ for program in "$bench -demo" "$demo"; do
     XB_TEST_SOUND="$sound" XB_TEST_LOGO=2 XB_TEST_LOG="$log" $program -noanimate >"$out" 2>&1 || fail "$program -noanimate failed"
     test "$(frames)" = none || fail "$program -noanimate made sound"
 done
-for options in '' '-animate' '-nosound' '-noanimate' '-noanimate -sound'; do
+for options in '' '-animate' '-nosound' '-noanimate' '-noanimate -sound' '-sound 0' '-sound -nosound' '-sound 1 -sound 0'; do
     rm -f "$sound"
     XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run $options || fail "the picture failed with $options"
     test "$(frames)" = none || fail "the benchmark's picture made sound with '$options'"
     grep 'making its sound' "$out" >/dev/null && fail "'$options' reported sound"
 done
+XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run -sound -csv "$test_dir/sound.csv" || fail "-sound failed"
+for options in '-sound 1' '-nosound -sound' '-sound 0 -sound 1'; do
+    rm -f "$sound"
+    XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run $options || fail "the picture failed with $options"
+    test "$(frames)" != none || fail "the benchmark's picture made no sound with '$options'"
+done
+rm -f "$sound"
 XB_TEST_SOUND="$sound" XB_TEST_LOGO=0 run -sound -csv "$test_dir/sound.csv" || fail "-sound failed"
 # Five seconds of it at 11025 a second, and what is kept ahead of the device.
 test "$(frames)" != none && test "$(frames)" -ge 55000 && test "$(frames)" -le 62000 || fail "-sound made $(frames) frames of sound"
@@ -288,12 +343,18 @@ XB_TEST_LOGO=0 run -flash 0 || fail "-flash 0 failed"
 test "$(count 'flash ')" = 0 || fail "-flash 0 left the solids flashing"
 XB_TEST_LOGO=0 run -noflash || fail "-noflash failed"
 test "$(count 'flash ')" = 0 || fail "-noflash left the solids flashing"
+for same in '-flash' '-flash on' '-noflash -flash'; do
+    XB_TEST_LOGO=0 run $same || fail "$same failed"
+    test "$(count 'flash ')" = "$few" || fail "$same is not -flash 1"
+done
+XB_TEST_LOGO=0 run -flash 2 -flash off || fail "-flash off failed"
+test "$(count 'flash ')" = 0 || fail "-flash off left the solids flashing"
 XB_TEST_LOGO=0 run -flash 2 -noflash || fail "-flash 2 -noflash failed"
 test "$(count 'flash ')" = 0 || fail "-noflash did not undo -flash 2"
 XB_TEST_LOGO=0 run -noflash -flash 2 || fail "-noflash -flash 2 failed"
 test "$(count 'flash ')" -gt "$few" || fail "-flash 2 did not undo -noflash"
 for program in "$bench" "$demo"; do
-    for bad in "-flash" "-flash 3" "-flash x"; do
+    for bad in "-flash 3" "-flash x" "-shadows 2" "-trans maybe"; do
         XB_TEST_LOGO=40 $program $bad >"$out" 2>&1 && fail "$program took $bad"
     done
     rm -f "$log"

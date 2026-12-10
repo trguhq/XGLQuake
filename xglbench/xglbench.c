@@ -72,7 +72,7 @@ static void usage(FILE *f)
         "                     (default: seen through, wherever XGL blends)\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
         "                     their edges, XGL lights them. More work: its own result\n"
-        "  -flash N           When a solid of its flashes for an instant: 0 never, 1 when\n"
+        "  -flash [N]         When a solid of its flashes for an instant: 0 never, 1 when\n"
         "                     two solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
         "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
@@ -81,6 +81,12 @@ static void usage(FILE *f)
         "                     \"gmake demo\" builds it alone as cgsixdemo\n"
         "  -list              List selected cases without opening XGL\n"
         "  -help              Show this help\n"
+        "An option that is a switch may be followed by on or 1, or by off or 0,\n"
+        "and alone it is on: -shadows is -shadows on is -shadows 1. Each\n"
+        "switch has a -no form, which is the switch with 0: -noshadows is\n"
+        "-shadows 0, -nologo is -logo 0, -norest is -rest 0, and so with\n"
+        "-animate, -trans, -sound, -flash, -fps, -demo, -summary and -list;\n"
+        "-no-error-detection is -error-detection 0, -no-allow-fallback likewise.\n"
         "Choose one profile. Explicit timing/repeat/rest options override its\n"
         "defaults regardless of argument order; the profile time limit still applies.\n"
         "Rests are outside measurements. A watchdog forces exit after 10 seconds\n"
@@ -115,6 +121,7 @@ static int parse_double(const char *s, double lo, double hi, double *result)
 static int options(int argc, char **argv, xb_options *o)
 {
     int i, profile_seen;
+    double asked;
     enum xb_profile profile;
     static const double seconds[] = {.2, .25, .4, .5};
     static const double warmup[] = {.02, .03, .05, .1};
@@ -138,38 +145,54 @@ static int options(int argc, char **argv, xb_options *o)
             o->norest = 1;
         } else if (!strcmp(argv[i], "-nologo")) {
             o->nologo = 1;
+        } else if (!strcmp(argv[i], "-logo")) {
+            o->nologo = !xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-animate")) {
-            o->animate = 1; o->noanimate = 0;
+            o->animate = xb_option_switch(argc, argv, &i, 1); o->noanimate = !o->animate;
         } else if (!strcmp(argv[i], "-noanimate")) {
             o->noanimate = 1; o->animate = 0;
         } else if (!strcmp(argv[i], "-trans")) {
-            o->trans = 1; o->notrans = 0;
+            o->trans = xb_option_switch(argc, argv, &i, 1); o->notrans = !o->trans;
         } else if (!strcmp(argv[i], "-notrans")) {
             o->notrans = 1; o->trans = 0;
         } else if (!strcmp(argv[i], "-sound")) {
-            o->sound = 1;
+            o->sound = xb_option_switch(argc, argv, &i, 1); o->nosound = !o->sound;
         } else if (!strcmp(argv[i], "-nosound")) {
-            o->nosound = 1;
+            o->nosound = 1; o->sound = 0;
+        } else if (!strcmp(argv[i], "-noshadows")) {
+            o->shadows = 0;
+        } else if (!strcmp(argv[i], "-nofps")) {
+            o->fps = 0;
+        } else if (!strcmp(argv[i], "-nodemo")) {
+            o->demo = 0;
+        } else if (!strcmp(argv[i], "-nosummary")) {
+            o->summary_only = 0;
+        } else if (!strcmp(argv[i], "-nolist")) {
+            o->list_only = 0;
+        } else if (!strcmp(argv[i], "-no-allow-fallback")) {
+            o->allow_fallback = 0;
         } else if (!strcmp(argv[i], "-demo")) {
-            o->demo = 1;
+            o->demo = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-shadows")) {
-            o->shadows = 1;
+            o->shadows = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-flash")) {
-            if (++i >= argc || !parse_long(argv[i], 0, 2, &o->flash)) goto invalid;
+            o->flash = xb_option_switch(argc, argv, &i, 2);
         } else if (!strcmp(argv[i], "-noflash")) {
             o->flash = 0;
         } else if (!strcmp(argv[i], "-fps")) {
-            o->fps = 1;
+            o->fps = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-detail")) {
             if (++i >= argc || !parse_long(argv[i], 1, 3, &o->detail)) goto invalid;
         } else if (!strcmp(argv[i], "-summary")) {
-            o->summary_only = 1;
+            o->summary_only = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-list")) {
-            o->list_only = 1;
+            o->list_only = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-allow-fallback")) {
-            o->allow_fallback = 1;
+            o->allow_fallback = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-no-error-detection")) {
             o->no_error_detection = 1;
+        } else if (!strcmp(argv[i], "-error-detection")) {
+            o->no_error_detection = !xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-winsize")) {
             if (i + 2 >= argc || !parse_long(argv[i + 1], 128, 4096, &o->width) ||
                 !parse_long(argv[i + 2], 64, 4096, &o->height)) goto invalid;
@@ -184,11 +207,18 @@ static int options(int argc, char **argv, xb_options *o)
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_REPEATS, &o->repeats)) goto invalid;
             o->custom_timing = 1;
         } else if (!strcmp(argv[i], "-rest")) {
-            if (++i >= argc || !parse_double(argv[i], 0, 3600, &o->rest)) goto invalid;
-            /* A shorter rest is next to none: that takes -norest, which asks. */
+            if (++i >= argc || !parse_double(argv[i], 0, 3600, &asked)) goto invalid;
+            /* -rest 0 is -norest, question and all, and no more to be given
+             * with another -rest than -norest is. A shorter rest than the
+             * least is next to none: that takes -norest, which asks. */
+            if (asked == 0) {
+                o->norest = 1;
+                continue;
+            }
+            o->rest = asked;
             if (o->rest < XB_MIN_REST) {
                 fprintf(stderr, "-rest takes %g second or more. To run without rests "
-                        "use -norest, which warns and asks first.\n", XB_MIN_REST);
+                        "use -norest or -rest 0, which warns and asks first.\n", XB_MIN_REST);
                 return 0;
             }
             o->custom_timing = 1;
