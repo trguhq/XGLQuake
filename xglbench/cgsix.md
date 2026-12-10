@@ -1,24 +1,24 @@
-# Opening picture and cgsixdemo
+# Opening image and cgsixdemo
 
-Part of [xglbench](README.md) is an XGL demo: an animation of the picture a
+Part of [xglbench](README.md) is an XGL demo: an animation of the image a
 Sun GX (cgsix) board showed at boot. xglbench opens every run with it and
 times it as a test; `./xglbench -demo`, or the separate program `cgsixdemo`,
 shows it for as long as you like. It has been run on a Sun ZX and an
 Elite3D.
 
-Contents: [Picture](#picture), [Transparent solids](#transparent-solids),
+Contents: [Image](#image), [Transparent solids](#transparent-solids),
 [Wall shadows](#wall-shadows), [Motion](#motion), [Sound](#sound),
 [cgsixdemo](#cgsixdemo)
 
-## Picture
+## Image
 
-For its first 5 seconds xglbench shows the picture a Sun GX (cg6) board was
+For its first 5 seconds xglbench shows the image a Sun GX (cg6) board was
 known by: a room, the Sun logo floating in it and four solids, a cube, a
 bowl, a rod and a four-cornered solid, each lit and each a lamp of its own
 color. It is a test like the others, and of the kind this program is for:
 everything in it is XGL's work.
 
-- The picture is lit triangles with a color and a normal at each corner,
+- The render is lit triangles with a color and a normal at each corner,
   sent by `xgl_multi_simple_polygon` in batches of 256, as the game sends
   its lit geometry.
 - XGL lights them at each corner: one ambient light, one directional light
@@ -37,7 +37,7 @@ everything in it is XGL's work.
   `build/test_logo` checks. A side that looks dark is one turned from the
   directional light and far from a lamp.
 - XGL's view transform is the perspective, and its model transform puts the
-  logo and each solid where it is. A picture in motion costs the processor
+  logo and each solid where it is. A frame in motion costs the processor
   five small matrices and four light positions, and nothing for each point.
 - XGL's Z buffer sorts it. There are no shadows: XGL has none to give.
 - Every edge of the logo is rounded the same way: front and back, and the
@@ -49,7 +49,7 @@ window's shape: in a 640x480 window it is wider than it is high, and the
 logo and the solids are the size they are in a square one, with more room
 round them. Nothing is stretched.
 
-The picture [moves](#motion) for those 5 seconds, without sound, and
+The render [moves](#motion) for those 5 seconds, without sound, and
 every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
 be set against another's. With `-noanimate` it is still, for 3 seconds.
@@ -70,16 +70,16 @@ logo/animated                           ...
 
 | Result | What is timed |
 |---|---|
-| `logo/animated` | Every picture drawn in the 5 seconds, one as soon as the last is shown. `total_ms` is from one picture shown to the next, so `done/sec` divided by the triangle count is the pictures a second. |
-| `logo/still` | With `-noanimate`. The picture is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The picture then stays up for the rest of the 3 seconds. |
+| `logo/animated` | Every frame drawn in the 5 seconds, one as soon as the last is shown. `total_ms` is from one frame shown to the next, so `done/sec` divided by the triangle count is the frames a second. |
+| `logo/still` | With `-noanimate`. The render is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The render then stays up for the rest of the 3 seconds. |
 
 `prep_ms` is the motion, `render_ms` the clear and the drawing, and
 `swap_ms` the buffer switch. The result is also in the CSV, as a trial row
 and a summary row, and in [the summary sheet](README.md#the-summary-sheet) as `Logo
 picture` or `Logo moving`. It is not one of the planned cases and is in none
-of their counts. If the window is exposed or covered meanwhile, the picture
-is reported as not timed. A device whose XGL cannot light shows no picture,
-says so, and runs its cases as before. The seconds a still picture stays up
+of their counts. If the window is exposed or covered meanwhile, the render
+is reported as not timed. A device whose XGL cannot light shows no image,
+says so, and runs its cases as before. The seconds a still image stays up
 are not counted as work when the first rest is reckoned.
 
 `-detail` sets how finely the round things are made. The default is 1 on
@@ -104,7 +104,7 @@ work:
 - Only a solid's faces toward the eye are drawn (`XGL_CULL_BACK`), so that
   a face is never blended over the one in front of it. XGL tells the two
   apart by the way a triangle's corners go round; every triangle of the
-  picture goes round the way its normals point. The bowl's dish can still
+  render goes round the way its normals point. The bowl's dish can still
   be seen through its side, red over red.
 - XGL is asked whether the device blends at all. Where it says not, the
   solids are drawn solid, and `-trans` says so once.
@@ -147,14 +147,14 @@ XGL does the rest:
   XGL light in the same place, half as bright and switched off; a patch
   the lamp does not reach has the lamp switched off and that one switched
   on in its stead. The far light's shadow takes all of the far light.
-  Only switches change while a picture is drawn, never a light's color:
+  Only switches change while a frame is drawn, never a light's color:
   turning the lamps themselves down and up made the shadows flicker. XGL
   holds ten lights so, of which six are on at once
   as before.
 - All of such a square is drawn again, its lit patches too, so that XGL
   lights both sides of a shadow's edge at the same places and the two
   differ only by the lights that are off.
-- They are found again for every picture, so they move with what throws
+- They are found again for every frame, so they move with what throws
   them.
 
 What it does not do: nothing but the walls is shadowed, so no solid
@@ -164,13 +164,13 @@ between the points found round its outline, most plainly a lamp's shadow
 of something round at `-detail 1`.
 
 It is more work for both sides. In a 4:3 window it adds about 1,140 lit triangles
-a picture at detail 1, 1,880 at detail 2 and 2,820 at detail 3, to the
-picture's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
-Finding them took about 0.9, 1.4 and 1.8 million instructions a picture on
+a frame at detail 1, 1,880 at detail 2 and 2,820 at detail 3, to the
+render's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
+Finding them took about 0.9, 1.4 and 1.8 million instructions a frame on
 the host these checks run on, against about 0.02 million for the motion
 itself; on a 60 MHz SPARC that is a guess of 30 to 60 milliseconds a
-picture, not a measurement. The `done` count of a `logo/*` result is
-still the picture's own triangles and not the shadows', and the note says
+render, not a measurement. The `done` count of a `logo/*` result is
+still the render's own triangles and not the shadows', and the note says
 `shadows`: compare two boards with both at `-shadows` or both without.
 
 It is off by default because it is costly. It has been run on an Elite3D
@@ -178,7 +178,7 @@ and on a ZX, where it draws as intended. On the ZX, in a SPARCstation 10
 with two 60 MHz SM61s, `-demo` at 512x512 and detail 2 (4,072 lit
 triangles, xglbench 0.9.51) gave:
 
-| | Pictures a second | To draw one |
+| | Frames a second | To draw one |
 | --- | ---: | ---: |
 | Without `-shadows` | 9.3 | 88 ms |
 | With `-shadows` | 4.7 | 150 ms |
@@ -191,10 +191,10 @@ measured.
 The motion is controlled by the pseudo-physics simulation's clock, decoupled from the speed at which
 images are generated.
 
-- Everything starts where the still picture has it. Each solid sets off at a
+- Everything starts where the still image has it. Each solid sets off at a
   slow pace, turning slowly about each axis. In `cgsixdemo` and `-demo` the
   direction and the turning are chosen by chance, and each run starts
-  differently. The benchmark's picture sets off the same way every run, from
+  differently. The benchmark's render sets off the same way every run, from
   the table `logo_set` in `logo.c`, and things meet in its 5
   seconds, so the work of their meeting is in its time.
 - Chance is a small generator of the program's own, started from the time of
@@ -222,10 +222,10 @@ images are generated.
   seconds.
 - Two solids that bump into each other flash, both of them, very briefly.
   `-flash 2` has a solid flash when it bumps into anything, a wall or the
-  logo as well, and `-flash 0` or `-noflash` turns it off. The picture
+  logo as well, and `-flash 0` or `-noflash` turns it off. The render
   drawn straight after the bump has all of the flash, it is a third of
   that 0.06 seconds later and gone within a sixth of a second, so on a
-  slow board it is one picture long. A touch too gentle to be heard does
+  slow board it is one frame long. A touch too gentle to be heard does
   not flash. The flash is in proportion to how fast the two surfaces met,
   as the sound's loudness is: twice the speed is twice the flash, up to
   2.5 times the usual pace, where both are at their most. At the most its
@@ -239,8 +239,8 @@ images are generated.
   its corners' colors, and lights that as it lights everything; and a
   solid that is seen through is seen through the less by as much as it
   flashes, fully solid from a little over half the fullest flash. Each is
-  set once before the picture, or the solid, is drawn.
-- The still picture has the four-cornered solid leaning out of the open
+  set once before the render, or the solid, is drawn.
+- The still image has the four-cornered solid leaning out of the open
   side and into the logo's edge, and the logo's corner in a side wall, as
   the original has them. In motion they are eased apart over the first
   second.
@@ -248,20 +248,20 @@ images are generated.
 How near two things are is found by Gilbert, Johnson and Keerthi's method
 (1988), which asks of each shape only which of its points lies furthest a
 given way. It is run for the pairs that are near each other, 30 times a
-second or once a picture if that is oftener, and starts from its last
+second or once a frame if that is oftener, and starts from its last
 answer. Counted on the development host, a second of motion is about
 300,000 instructions, twice what it cost when every solid was a ball; on
 the machine itself it is the `prep_ms` of `logo/animated`.
 
 ## Sound
 
-What meets in a moving picture is heard. The solids are glass, the logo is
+What meets in the moving render is heard. The solids are glass, the logo is
 metal and the walls are wood, and both things that meet are struck: a solid
 on the logo is a clink and a ring together. How loud it is goes by how fast
 the two met: twice the speed is twice as loud. A faster meeting is brighter
 too, a meeting on the left is heard on the left, and the room answers
 with a short echo. `cgsixdemo` and `-demo` have sound unless given
-`-nosound`; the benchmark's picture has it only with `-sound`.
+`-nosound`; the benchmark's render has it only with `-sound`.
 
 - **FM synthesis, on the processor.** Each struck thing is one two-operator
   FM voice (Chowning, 1973): a sine wave whose phase is pushed by a second
@@ -289,11 +289,11 @@ with a short echo. `cgsixdemo` and `-demo` have sound unless given
   missing or has no 16-bit sound (the 8 kHz chip of a SPARCstation 1 or 2)
   is one line on standard error and a silent demo. The volume and output
   port are left as they are; `audiocontrol` or `audiotool` sets them.
-- **Timing.** Sound is made once before and once after each picture, and
-  kept ahead of the device by twice the longest recent picture time plus
+- **Timing.** Sound is made once before and once after each frame, and
+  kept ahead of the device by twice the longest recent frame time plus
   30 ms (50 ms at least, half a second at most). A meeting is therefore
   heard about that long after it happens: under a tenth of a second at 30
-  pictures a second, about a quarter of a second at 8.
+  frames a second, about a quarter of a second at 8.
 - **What it costs.** Counted on a development host, a ringing voice is about
   54 instructions a sample and the echo about 150, at 11025 samples a second:
   0.6 million instructions a second for each voice and 1.6 million for the
@@ -301,10 +301,10 @@ with a short echo. `cgsixdemo` and `-demo` have sound unless given
   or three voices at a typical moment, so that is 3 to 4 million a second,
   and nothing in the silences. On a 60 MHz processor this is an estimate of
   5 to 10 percent, which a board that lights on the processor (an SX) gives
-  up in pictures a second, and a ZX hardly notices. It has not been measured
+  up in frames a second, and a ZX hardly notices. It has not been measured
   on a SPARC; `-nosound` gives it back.
 
-The sound has been heard on real hardware, with the picture, and suits it.
+The sound has been heard on real hardware, with the render, and suits it.
 Its notes, overtones, ring times, loudness and echo are also measured by the
 [portable checks](README.md#portable-checks).
 
@@ -320,25 +320,25 @@ gmake demo
 ```
 
 `xglbench -demo` is the same thing from the benchmark's executable. Both
-show the picture in motion until Escape is pressed or the window is closed,
-run no case, write no report, and on leaving print how many pictures a
+show the render in motion until Escape is pressed or the window is closed,
+run no case, write no report, and on leaving print how many frames a
 second were drawn. The window is 512x512, or the largest square the display
 has room for, and can be resized to any shape: the room follows it and the
 motion goes on. `-winsize W H` asks for another size to start with.
 
 | Option | Purpose |
 |---|---|
-| `-noanimate` | A still picture, and so a silent one. |
+| `-noanimate` | A still image, and so a silent one. |
 | `-nosound` | No [sound](#sound). |
-| `-fps` | Pictures a second in the top left corner, in XGL stroke text, renewed twice a second. For a still picture, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
+| `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second. For a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
 | `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
 | `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
 | `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
 
-The picture and the demo have been run on a Sun ZX and an Elite3D, where
+The render and the demo have been run on a Sun ZX and an Elite3D, where
 they look and sound as intended. An SX has not been tried. The
-[portable checks](README.md#portable-checks) also draw the picture with a renderer
+[portable checks](README.md#portable-checks) also draw the image with a renderer
 that applies XGL's documented lighting equations to exactly what is handed
 to XGL.
