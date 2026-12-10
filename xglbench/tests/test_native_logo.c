@@ -281,7 +281,7 @@ int main(void)
         for (i = 0; i < 2; ++i) assert(part_method[i] == XGL_TRANSP_NONE && part_cull[i] == XGL_CULL_OFF);
         for (i = 2; i < XB_LOGO_PARTS; ++i) {
             assert(part_drawn[i] >= 2 && part_method[i] == XGL_TRANSP_BLENDED && part_eq[i] == XGL_BLEND_ARBITRARY_BG);
-            assert(part_transp[i] == .25 * (1.0 - logo.parts[i].flashing) && part_freeze[i] == TRUE && part_cull[i] == XGL_CULL_BACK);
+            assert(part_transp[i] == .25 * (1.0 - logo.parts[i].flashing) && part_freeze[i] == FALSE && part_cull[i] == XGL_CULL_BACK);
             for (before = 2; before < XB_LOGO_PARTS; ++before)
                 if (part_drawn[before] < part_drawn[i])
                     assert(logo.parts[before].place[3][2] >= logo.parts[i].place[3][2]);

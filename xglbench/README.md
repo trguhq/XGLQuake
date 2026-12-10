@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.45`). Its last
+The version is the first line of every report (`xglbench 0.9.46`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -396,8 +396,11 @@ work:
 
 - The room and the logo are drawn first, solid. The solids follow, the
   furthest from the eye first, with `XGL_TRANSP_BLENDED` and
-  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25, depth tested and not
-  written, as the benchmark's own blended cases are drawn.
+  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25, depth tested and
+  written. Which solid is furthest goes by their middles, and where two
+  nearly touch that can be wrong for a part of one: with depth written,
+  what is behind a solid already drawn is left out there, and not
+  blended over it as it was before 0.9.46.
 - Only a solid's faces toward the eye are drawn (`XGL_CULL_BACK`), so that
   a face is never blended over the one in front of it. XGL tells the two
   apart by the way a triangle's corners go round; every triangle of the

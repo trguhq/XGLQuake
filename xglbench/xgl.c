@@ -2640,7 +2640,12 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     /* Solids that are seen through are drawn after all that is not, and the
      * furthest of them first, so that each is blended over what is behind
      * it. Only their faces toward the eye are drawn: XGL leaves out the
-     * rest, and blends without writing depth. */
+     * rest. They write their depth as they are blended. Which solid is the
+     * furthest goes by their middles, and where two are close that can be
+     * wrong for a part of one: the rod's end behind the bowl's lip, say,
+     * with the rod's middle the nearer. Without depth written the rod,
+     * drawn last, was blended over the bowl there; with it, what is behind
+     * something already drawn is left out. */
     clear = logo->clear > 0 && logo->clear < 1 && b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED;
     for (i = solid = 0; i < XB_LOGO_PARTS; ++i) {
         part = &logo->parts[i];
@@ -2662,7 +2667,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         part = &logo->parts[order[j]];
         if (j == solid) {
             xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_BACK, 0);
-            if (!set_transparency(1, 1.0 - logo->clear, 0)) break;
+            if (!set_transparency(1, 1.0 - logo->clear, 1)) break;
             blended = 1;
         }
         /* A part that lies as the one before it needs no new transform. */
