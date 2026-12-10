@@ -429,7 +429,7 @@ static void logo_sun(int detail)
  * third color has a row of pins along each long side when there is detail.
  * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head
  * or, with no depth, a hole, made by logo_dsub; 16 is a PC's bracket for two
- * slots, made by logo_bracket. Their box is only how far they reach. */
+ * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus. Their box is only how far they reach. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
@@ -500,14 +500,13 @@ static const short logo_pgc[][11] = {
     {-123, -185,  22,  -44, -160,  37,  2, 4, 1, 103, 0}
 };
 static const short logo_gx[][11] = {
-    /* the board; under its back edge the two SBus connectors, and over
-     * them their pins and the two handles */
+    /* the board; under its back edge the two SBus connectors where SBus
+     * puts them, and over each connector a handle */
     {-335, -289,  -3,  335,  289,   3,  1, 1, 1, 0, 0},
-    {-315, -281,   3,  -30, -236,  39,  3 + LOGO_WHOLE, 2, 1, 350, 0},
-    {-300, -280,  -4,  -45, -242,  -4,  4, 2, 1, 350, 0},
-    {-328, -289, -88,  -10, -266, -68,  9 + LOGO_WHOLE, 2, 1, 338, 0},
-    {-318, -289, -68, -298, -272,  -3,  9, 2, 1, 338, 0},
-    { -40, -289, -68,  -20, -272,  -3,  9, 2, 1, 338, 0},
+    {-312, -277,   3,  -33, -248,  40, 17, 2, 1, 340, 0},
+    {-331, -289, -88,  -13, -266, -68,  9 + LOGO_WHOLE, 2, 1, 340, 0},
+    {-321, -289, -68, -301, -272,  -3,  9, 2, 1, 340, 0},
+    { -43, -289, -68,  -23, -272,  -3,  9, 2, 1, 340, 0},
     /* the backplate SBus specifies for two slots, its edge by the board
      * reaching further along two stretches; the 13W3 socket; the plate's
      * holes, three countersunk along its far edge and four tapped; the two
@@ -746,6 +745,96 @@ static void logo_bracket(const double *a, const double *b, int detail)
     }
 }
 
+/* An SBus card's connector, from its row: the board's face away from its
+ * parts at the row's low z and the connector's middle at the row's middle
+ * the other two ways. SBus gives it 71 mm long and 7.3 wide, its face 9.3
+ * off the board and its underside 1.5, on a foot 2.7 long at its -x end
+ * and 3.1 at its +x, its pins showing between them. Its slot is 5 deep and
+ * 5.7 across, 64.06 long on the side toward the board's edge, its ends 8
+ * degrees in and its corners rounded; standing in it 96 contacts, 0.62 by
+ * 0.38 and 3.7 high, in two rows 2.54 apart, 1.27 apart along them. Through
+ * the board their pins come out in four rows 1.905 apart, each of 24 every
+ * 2.54, every other row moved along 1.27. At the least detail the slot's
+ * corners are square and its contacts two bars; the pins through the board
+ * are one patch unless there is the most detail, and none at the least. */
+static void logo_sbus(const double *a, const double *b, int detail)
+{
+    static const double sides[5] = {-8, 90, 188, 270, 352};
+    static const double block[4][6] = {
+        {-35.5, -3.65, 1.5, 35.5, 3.65, 9.3}, {-35.5, -3.65, 0, -32.8, 3.65, 1.5},
+        {32.4, -3.65, 0, 35.5, 3.65, 1.5}, {-30.2, -3.05, 0, 30.2, 3.05, 1.5}
+    };
+    double d[4][2], c[3], p[3], q[3], u[3], v[3], n[3], s = 100 / 25.4;
+    double t = tan(8 * LOGO_PI / 180), r = detail < 2 ? 0 : .5, x, y, w, h;
+    const double *e;
+    int i, j, m, k = detail < 2 ? 1 : 2, at, many;
+    for (i = 0; i < 3; ++i) c[i] = (a[i] + b[i]) / 2;
+    c[2] = a[2];
+    for (i = 0; i < 4; ++i) {
+        logo_paint = logo_paints[i < 3 ? 3 : 4];
+        for (j = 0; j < 3; ++j) { p[j] = c[j] + block[i][j] * s; q[j] = c[j] + block[i][j + 3] * s; }
+        logo_box(p, q, 1, 1, 0);
+    }
+    d[0][0] = 32.03 - r * (t + 1 / cos(8 * LOGO_PI / 180));
+    d[3][0] = d[0][0] - (5.7 - 2 * r) * t;
+    d[1][0] = -d[0][0]; d[2][0] = -d[3][0];
+    d[0][1] = d[1][1] = 2.85 - r; d[2][1] = d[3][1] = r - 2.85;
+    m = logo_jack_shape(4, sides, (const double (*)[2])d, 0, r, k);
+    logo_paint = logo_paints[3];
+    for (i = 0; i < 2; ++i)                     /* the slot's walls */
+        for (j = 0; j <= m; ++j) {
+            e = logo_jack_line[j % m];
+            logo_corner(c[0] + e[0] * s, c[1] - e[1] * s, c[2] + (i ? 9.3 : 4.3) * s,
+                        -e[2], e[3], 0);
+        }
+    logo_sheet(1, m);
+    for (i = 0; i < 2; ++i)                     /* the face round the slot */
+        for (j = 0; j <= m; ++j) {
+            e = logo_jack_line[j % m];
+            at = j % m / (k + 1);
+            logo_corner(c[0] + (i ? (at == 0 || at == 3 ? 35.5 : -35.5) : e[0]) * s,
+                        c[1] - (i ? (at < 2 ? 3.65 : -3.65) : e[1]) * s, c[2] + 9.3 * s, 0, 0, 1);
+        }
+    logo_sheet(1, m);
+    logo_paint = logo_paints[12];
+    for (i = 0; i < 2; ++i)                     /* its floor */
+        for (j = 0; j < m / 2; ++j) {
+            e = logo_jack_line[i ? m - 1 - j : j];
+            logo_corner(c[0] + e[0] * s, c[1] - e[1] * s, c[2] + 4.3 * s, 0, 0, 1);
+        }
+    logo_sheet(1, m / 2 - 1);
+    logo_paint = logo_paints[5];                /* the contacts: tip, then sides */
+    many = detail < 2 ? 2 : 96;
+    for (i = 0; i < many; ++i) {
+        x = many < 96 ? 0 : (i % 48 - 23.5) * 1.27;
+        y = i < many / 2 ? -1.27 : 1.27;
+        w = many < 96 ? 30.16 : .31;
+        for (j = 0; j < 3; ++j) {
+            p[0] = c[0] + (x - w) * s;
+            p[1] = c[1] + (y + (j == 2 ? .19 : -.19)) * s;
+            p[2] = c[2] + (j ? 4.3 : 8) * s;
+            u[0] = 2 * w * s; u[1] = u[2] = 0;
+            v[0] = 0; v[1] = j ? 0 : .38 * s; v[2] = j ? 3.7 * s : 0;
+            n[0] = 0; n[1] = j ? (j == 1 ? -1 : 1) : 0; n[2] = !j;
+            logo_flat(p, u, v, n, 1, 1);
+        }
+    }
+    if (detail < 2) return;
+    logo_paint = logo_paints[4];                /* the pins through the board */
+    many = detail < 3 ? 1 : 96;
+    for (i = 0; i < many; ++i) {
+        x = many < 96 ? 0 : (i % 24 * 2 + i / 24 % 2) * 1.27 - 29.845;
+        y = many < 96 ? 0 : (i / 24 - 1.5) * 1.905;
+        w = many < 96 ? 30.4 : .5;
+        h = many < 96 ? 3.4 : .5;
+        p[0] = c[0] + (x - w) * s; p[1] = c[1] + (y - h) * s; p[2] = c[2] - 7;
+        u[0] = 2 * w * s; u[1] = u[2] = 0;
+        v[0] = v[2] = 0; v[1] = 2 * h * s;
+        n[0] = n[1] = 0; n[2] = -1;
+        logo_flat(p, u, v, n, 1, 1);
+    }
+}
+
 static void logo_card(int which, int detail)
 {
     const short (*row)[11] = logo_cards[which].row;
@@ -766,6 +855,7 @@ static void logo_card(int which, int detail)
                 if (!pass || (row[i][2] == row[i][5] && detail < 2)) continue;
                 paint = row[i][6] % LOGO_WHOLE;
                 if (paint == 16) { logo_bracket(a, b, detail); continue; }
+                if (paint == 17) { logo_sbus(a, b, detail); continue; }
                 if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
