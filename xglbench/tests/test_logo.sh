@@ -1,5 +1,5 @@
 #!/bin/sh
-# The opening picture's options and reports, and cgsixdemo, against the test
+# The opening image's options and reports, and cgsixdemo, against the test
 # double and the simulated clock. Never draws and never measures XGL.
 # GPL-2.0-or-later; see COPYING.
 set -eu
@@ -47,13 +47,13 @@ done
 # With no picture drawn, a run is as it was before there was one.
 run || fail "a run without a picture failed"
 grep 'logo/' "$out" >/dev/null && fail "a picture that was not drawn was reported"
-grep 'Opening picture' "$out" >/dev/null && fail "a picture that was not drawn was announced"
+grep 'Opening image' "$out" >/dev/null && fail "a picture that was not drawn was announced"
 test "$(count logo)" = 0 || fail "the log has a picture"
 
 # Moving, by default: drawn again and again for its five seconds, set off
 # the same way every run, and silent.
 XB_TEST_LOGO=0 run -csv "$test_dir/moving.csv" || fail "the moving picture failed the run"
-grep '^Opening picture: 5 seconds' "$out" >/dev/null || fail "the picture was not announced"
+grep '^Opening image: 5 seconds' "$out" >/dev/null || fail "the picture was not announced"
 grep '^\[[0-9]*x[0-9]*\] logo/animated$' "$out" >/dev/null || fail "the first picture was not named as a case is"
 grep '^logo/animated  *[0-9.]* ' "$out" >/dev/null || fail "no logo/animated result"
 grep 'logo/still' "$out" >/dev/null && fail "the moving picture was reported as still"
@@ -84,17 +84,17 @@ cmp -s "$test_dir/first" "$test_dir/second" || fail "two runs' pictures did not 
 # -noanimate: still, drawn twice, the second time for its time, and left up
 # for three seconds.
 XB_TEST_LOGO=0 run -noanimate -csv "$test_dir/still.csv" || fail "the still picture failed the run"
-grep '^Opening picture: 3 seconds' "$out" >/dev/null || fail "the still picture was not announced"
+grep '^Opening image: 3 seconds' "$out" >/dev/null || fail "the still picture was not announced"
 grep '^\[[0-9]*x[0-9]*\] logo/still$' "$out" >/dev/null || fail "the still picture was not named as a case is"
 grep '^logo/still  *[0-9.]* ' "$out" >/dev/null || fail "no logo/still result"
 grep 'logo/animated' "$out" >/dev/null && fail "the still picture was reported as moving"
 test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still picture was not drawn twice"
 test "$(places)" = 1 || fail "the still picture moved"
 grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || fail "no CSV row for the still picture"
-grep 'Logo picture, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
-awk '/^Logo picture, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
+grep 'Logo still, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
+awk '/^Logo still, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the still picture's summary row does not fit 80 columns"
-grep '^Logo picture, 4,072 lit triangles .* not measured$' "$out" >/dev/null ||
+grep '^Logo still, 4,072 lit triangles .* not measured$' "$out" >/dev/null ||
     fail "the still picture was set beside the ZX's moving one"
 # Three seconds of it, nearly all waiting: 0.1 second at a time.
 test "$(grep -c '^clock-sleep 0.100000000' "$log")" -ge 25 || fail "the still picture was not left up"
@@ -107,7 +107,7 @@ grep '^logo/still ' "$out" >/dev/null || fail "-noanimate did not undo -animate"
 # -nologo: none, though one could be drawn.
 XB_TEST_LOGO=0 run -nologo || fail "-nologo failed the run"
 test "$(count logo)" = 0 || fail "-nologo drew a picture"
-grep 'logo/\|Opening picture' "$out" >/dev/null && fail "-nologo reported a picture"
+grep 'logo/\|Opening image' "$out" >/dev/null && fail "-nologo reported a picture"
 
 # Each -no option is its option with 0, and 1 or no number is on: the later counts.
 XB_TEST_LOGO=0 run -logo 0 || fail "-logo 0 failed the run"
@@ -164,7 +164,7 @@ rm -f "$log"
 XB_TEST_LOGO=0 XB_TEST_LOG="$log" "$bench" -long -test overhead/swap -seconds .001 -warmup 0 -repeats 1 \
     -rest 1 -csv "$test_dir/two.csv" >"$out" 2>&1 || fail "the run at two sizes failed"
 test "$(grep -c '^logo/animated  *[0-9.]* ' "$out")" = 2 || fail "the picture was not timed at both sizes"
-test "$(grep -c '^Opening picture: 5 seconds' "$out")" = 1 || fail "the picture was announced twice"
+test "$(grep -c '^Opening image: 5 seconds' "$out")" = 1 || fail "the picture was announced twice"
 grep '^\[320x240\] logo/animated$' "$out" >/dev/null || fail "the first picture was not named as it began"
 grep '^\[640x480\] logo/animated$' "$out" >/dev/null || fail "the second picture was not named as it began"
 awk '/^Drawable: 640x480/ { second = 1 } second && /^logo\/animated / { found = 1 } END { exit !found }' "$out" ||
@@ -185,7 +185,7 @@ grep -i 'logo' "$out" >/dev/null && fail "-nologo showed a picture at the second
 # -summary keeps the picture's line and says nothing of it meanwhile.
 XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
-grep 'Opening picture' "$out" >/dev/null && fail "-summary announced the picture"
+grep 'Opening image' "$out" >/dev/null && fail "-summary announced the picture"
 
 # -detail: coarser is fewer triangles.
 XB_TEST_LOGO=0 run -detail 1 || fail "-detail 1 failed"
@@ -200,8 +200,8 @@ for program in "$bench -demo" "$bench -quick -demo -test overhead/swap" "$demo";
     rm -f "$log"
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed"
     grep '^cgsixdemo (xglbench ' "$out" >/dev/null || fail "$program did not say what it is"
-    grep 'pictures a second' "$out" >/dev/null || fail "$program did not say how fast it drew"
-    grep 'Profile:\|planned cases\|total_ms\|Opening picture' "$out" >/dev/null && fail "$program ran the benchmark"
+    grep 'frames a second' "$out" >/dev/null || fail "$program did not say how fast it drew"
+    grep 'Profile:\|planned cases\|total_ms\|Opening image' "$out" >/dev/null && fail "$program ran the benchmark"
     grep '^open 512 512' "$log" >/dev/null || fail "$program did not open 512x512"
     test "$(count logo)" = 80 || fail "$program did not draw until its window closed"
     test "$(places)" -ge 10 || fail "$program did not move"
@@ -211,7 +211,7 @@ done
 for program in "$bench -demo -noanimate" "$demo -noanimate"; do
     rm -f "$log"
     XB_TEST_LOGO=2 XB_TEST_LOG="$log" $program -winsize 640 480 >"$out" 2>&1 || fail "$program failed"
-    grep 'a still picture' "$out" >/dev/null || fail "$program did not say it was still"
+    grep 'a still image' "$out" >/dev/null || fail "$program did not say it was still"
     grep '^open 640 480' "$log" >/dev/null || fail "$program ignored -winsize"
     test "$(places)" = 1 || fail "$program moved"
 done
@@ -232,7 +232,7 @@ for program in "$bench -demo -fps" "$demo -fps"; do
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program >"$out" 2>&1 || fail "$program failed"
     grep '^text [0-9][0-9.]* FPS$' "$log" >/dev/null || fail "$program showed no rate"
 done
-# A still picture is drawn a third time, to carry what its drawing took.
+# A still image is drawn a third time, to carry what its drawing took.
 rm -f "$log"
 XB_TEST_LOGO=3 XB_TEST_LOG="$log" "$demo" -fps -noanimate >"$out" 2>&1 || fail "the still demo with -fps failed"
 test "$(count "text ")" = 1 || fail "the still demo showed no rate"
@@ -359,9 +359,9 @@ test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no s
 grep 'logo/animated.*highlights, solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
 # Flashes: by default when two solids meet, with -flash 2 when one bumps into
 # anything, and never with -flash 0 or -noflash; the later of them counts.
-XB_TEST_LOGO=0 run || fail "the opening picture failed"
+XB_TEST_LOGO=0 run || fail "the opening image failed"
 few=$(count 'flash ')
-test "$few" -ge 1 || fail "no solid flashed in the opening picture"
+test "$few" -ge 1 || fail "no solid flashed in the opening image"
 XB_TEST_LOGO=0 run -flash 1 || fail "-flash 1 failed"
 test "$(count 'flash ')" = "$few" || fail "-flash 1 is not the default"
 XB_TEST_LOGO=0 run -flash 2 || fail "-flash 2 failed"

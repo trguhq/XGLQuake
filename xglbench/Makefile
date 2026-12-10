@@ -60,7 +60,7 @@ NATIVE_OBJS = build/xglbench.o build/demo.o build/scene.o \
 all: native
 native: sdk-check
 	$(MAKE) xglbench
-# cgsixdemo is xglbench's opening picture alone, in motion: what "xglbench
+# cgsixdemo is xglbench's opening image alone, in motion: what "xglbench
 # -demo" shows, as a program of its own.
 demo: sdk-check
 	$(MAKE) cgsixdemo
@@ -94,7 +94,7 @@ build/%.o: %.c xglbench.h
 xglbench: $(NATIVE_OBJS)
 	$(CC) $(LDFLAGS) $(XGL_LDFLAGS) $(XGL_RPATH) -o $@ $(NATIVE_OBJS) $(XGL_LIBS) $(THREAD_LIBS)
 
-# demo.c is the opening picture and -demo; with XB_DEMO it has a
+# demo.c is the opening image and -demo; with XB_DEMO it has a
 # main of its own, and cgsixdemo is linked without the benchmark's driver,
 # xglbench.c, which is about a third of xglbench's code.
 DEMO_OBJS = $(filter-out build/xglbench.o build/demo.o,$(NATIVE_OBJS))

@@ -188,7 +188,7 @@ int main(void)
 
     /* With somewhere to play it, the sound is kept a little ahead of what
      * has been played: here a file stands for the device, and takes at the
-     * rate a device plays. Thirty pictures a second for two seconds. */
+     * rate a device plays. Thirty frames a second for two seconds. */
     sprintf(name, "build/test_sound_%ld.raw", (long)getpid());
     setenv("XB_TEST_SOUND", name, 1);
     assert(xb_sound_open(512, 512));

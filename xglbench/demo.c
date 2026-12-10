@@ -1,7 +1,7 @@
-/* XGLQuake standalone benchmark: the opening picture, shown and timed, and
+/* XGLQuake standalone benchmark: the opening image, shown and timed, and
  * cgsixdemo. GPL-2.0-or-later; see COPYING.
  *
- * xglbench links this for its opening picture and for -demo. cgsixdemo is
+ * xglbench links this for its opening image and for -demo. cgsixdemo is
  * this file with XB_DEMO, which gives it a main of its own, and none of the
  * benchmark's cases, profiles or reports. What the two share of a run's
  * state is here too. */
@@ -50,7 +50,7 @@ void xb_options_default(xb_options *o)
     o->flash = 1;
 }
 
-/* How finely the opening picture is made: as asked, or by what the device is
+/* How finely the opening image is made: as asked, or by what the device is
  * known to manage. An SX draws a triangle in about four times a ZX's time;
  * a Creator3D or an Elite3D has time for more of them. */
 static int logo_detail(const xb_options *o)
@@ -81,7 +81,7 @@ static float logo_clear(const xb_options *o)
     return 0;
 }
 
-/* The opening picture and cgsixdemo are this one loop. With a limit the
+/* The opening image and cgsixdemo are this one loop. With a limit the
  * picture is shown for that many seconds and its drawing is timed into r;
  * with none it is shown until Escape or the window closes. A picture in
  * motion is drawn again as soon as XGL has finished the last, and what is in
@@ -115,7 +115,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     xb_backend_clear(1, 1);
     calls = xb_backend_logo(&logo, 1);
     if (!calls) {
-        if (*xb_backend_error()) fprintf(stderr, "Opening picture not shown: %s\n", xb_backend_error());
+        if (*xb_backend_error()) fprintf(stderr, "Opening image not shown: %s\n", xb_backend_error());
         return 0;
     }
     xb_backend_swap();
@@ -123,7 +123,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     /* Named as a case is, once it is known it can be drawn; the rest said once. */
     if (limit > 0 && !xb_summary_only) {
         fprintf(stderr, "[%dx%d] %s\n", width, height, animate ? "logo/animated" : "logo/still");
-        if (!told++) fprintf(stderr, "Opening picture: %g seconds (-nologo for none)\n", limit);
+        if (!told++) fprintf(stderr, "Opening image: %g seconds (-nologo for none)\n", limit);
     }
     start = since = last = xb_now();
     memset(sum, 0, sizeof(sum));
@@ -185,7 +185,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
             shown = xb_now();
             if (sound) xb_sound_run(shown);
             if (!calls) {
-                fprintf(stderr, "Opening picture stopped: %s\n",
+                fprintf(stderr, "Opening image stopped: %s\n",
                         *xb_backend_error() ? xb_backend_error() : "it could not be drawn");
                 xb_quit = 1;
                 break;
@@ -203,7 +203,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
             last = shown;
             ++counted;
             if (!animate) {
-                /* A still picture's rate is what its one drawing took; it
+                /* A still image's rate is what its one drawing took; it
                  * is drawn once more to say so. */
                 if (text && !(rate > 0)) draw = 1;
                 rate = 1 / (shown - begun);
@@ -216,7 +216,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
             left = limit > 0 ? limit - (xb_now() - start) : .1;
             if (left > .1) left = .1;
             if (left > 0) {
-                if (!xb_sleep(left) && errno != EINTR) { perror("opening picture"); break; }
+                if (!xb_sleep(left) && errno != EINTR) { perror("opening image"); break; }
                 idle += left;
             }
         }
@@ -234,8 +234,8 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->bytes = r->input_bytes = r->triangles * 3 * sizeof(xb_logo_corner);
     if (!timed || spoiled) {
         r->failure = XB_FAILURE_ERROR;
-        strcpy(r->reason, timed ? "window exposed, covered or resized during the opening picture; not timed" :
-                                  "the opening picture was stopped before it was timed");
+        strcpy(r->reason, timed ? "window exposed, covered or resized during the opening image; not timed" :
+                                  "the opening image was stopped before it was timed");
         return idle;
     }
     r->passed = r->samples = 1;
@@ -245,7 +245,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     r->render[0] = r->render_median = sum[2] / timed;
     r->present[0] = r->present_median = sum[3] / timed;
     r->cpu[0] = sum[4] / timed;
-    sprintf(r->reason, "the opening picture at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s; %s",
+    sprintf(r->reason, "the opening image at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s; %s",
             logo_detail(o), logo.clear > 0 ? ", solids 75% opaque" : "", o->shadows ? ", shadows" : "",
             sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
@@ -273,12 +273,12 @@ int xb_demo(xb_options *o)
     clear = strstr(r->reason, "75% opaque") ? ", solids 75% opaque" : "";
     shade = strstr(r->reason, ", shadows") ? ", wall shadows" : "";
     if (r->passed && !o->noanimate)
-        printf("%lu lit triangles a picture at detail %d%s%s, %dx%d: %.1f pictures a second "
+        printf("%lu lit triangles a frame at detail %d%s%s, %dx%d: %.1f frames a second "
                "(%.2f ms to draw, %.2f ms to show), over the last %lu.\n",
                (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height, 1 / r->median,
                r->render_median * 1000, r->present_median * 1000, r->frames);
     else if (r->passed)
-        printf("%lu lit triangles at detail %d%s%s, %dx%d: a still picture, %.2f ms to draw and %.2f ms to show.\n",
+        printf("%lu lit triangles at detail %d%s%s, %dx%d: a still image, %.2f ms to draw and %.2f ms to show.\n",
                (unsigned long)r->triangles, logo_detail(o), clear, shade, r->width, r->height,
                r->render_median * 1000, r->present_median * 1000);
     xb_backend_close();
@@ -289,13 +289,13 @@ int xb_demo(xb_options *o)
 static void usage(FILE *f)
 {
     fprintf(f,
-        "cgsixdemo (xglbench %s) - the picture a Sun GX board was known by, drawn,\n"
+        "cgsixdemo (xglbench %s) - the image a Sun GX board was known by, drawn,\n"
         "lit and moved by XGL; the same as xglbench -demo\n"
         "Usage: cgsixdemo [options]\n"
-        "  -noanimate         A still picture\n"
+        "  -noanimate         A still image\n"
         "  -nosound           No sound: glass, metal and wood as they meet, made by FM\n"
         "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
-        "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
+        "  -fps               Frames a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
         "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
         "  -notrans           the default wherever XGL blends; or not\n"

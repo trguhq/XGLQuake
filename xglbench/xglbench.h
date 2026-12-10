@@ -19,9 +19,9 @@ extern const char xb_version[];
 #define XB_MAX_REPEATS 31
 #define XB_METHODS 4
 #define XB_TEXTURE_WIDTH 64
-/* The opening picture: how long it stays, the most triangles it has, and its
+/* The opening image: how long it stays, the most triangles it has, and its
  * parts, which are the room, the Sun logo and four solids. */
-#define XB_LOGO_SECONDS 5.0        /* the opening picture, in motion */
+#define XB_LOGO_SECONDS 5.0        /* the opening image, in motion */
 #define XB_LOGO_STILL_SECONDS 3.0  /* and kept still */
 #define XB_LOGO_TRIANGLES 6400
 #define XB_LOGO_PARTS 6
@@ -114,7 +114,7 @@ typedef struct {
     int norest;
     /* Print the summary sheet and nothing else; the CSV is as ever. */
     int summary_only;
-    /* The opening picture: not shown; shown moving; shown alone, as cgsixdemo
+    /* The opening image: not shown; shown moving; shown alone, as cgsixdemo
      * shows it, with no tests; that one shown still, or with its pictures a
      * second in a corner; and how finely it is made, 1..3, or 0 for what
      * suits the device. */
@@ -309,7 +309,7 @@ void xb_watchdog_stop(void);
 int xb_watchdog_expired(void);
 /* Cheap cancellation query for native submission boundaries; no clock read. */
 int xb_cancel_requested(void);
-/* What a run shares with its opening picture, in demo.c: whether it
+/* What a run shares with its opening image, in demo.c: whether it
  * has been told to stop, its time limit and whether that has been reached,
  * and -summary's quiet. */
 extern int xb_quit, xb_budget_reached, xb_summary_only;
@@ -321,7 +321,7 @@ void xb_options_default(xb_options *o);
  * passed over. With none of those after it the option is on, 1: -shadows
  * is -shadows on is -shadows 1. Every -noX option is its -X with 0. */
 int xb_option_switch(int argc, char **argv, int *i, int most);
-/* The opening picture, shown for `limit` seconds and timed into r, or until
+/* The opening image, shown for `limit` seconds and timed into r, or until
  * Escape with no limit; and all of cgsixdemo and xglbench -demo. */
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r);
 int xb_demo(xb_options *o);
@@ -351,7 +351,7 @@ void xb_backend_swap(void);
 /* Native text/geometry UI. Formatting, layout and submission are included in
  * this call and measured as render time; failure rejects the work item. */
 int xb_backend_ui(enum xb_ui kind, unsigned long sequence);
-/* Draw the opening picture into the cleared drawing buffer with XGL's own
+/* Draw the opening image into the cleared drawing buffer with XGL's own
  * lights and transforms; `fresh` says its triangles or its view are new.
  * Returns the drawing calls made, zero when it could not be drawn. The next
  * xb_backend_configure puts back all it changed. */

@@ -212,7 +212,7 @@ whose trials differed in it.
 | Four large blended layers | 1.24 times the opaque time | not measured |
 | 2,048 small blended triangles | 0.97 times the opaque time | not measured |
 | Frame of 2,048 triangles and HUD, drawing | 13.2 ms; 15.6 ms at 640x480 | not measured |
-| Opening picture in motion, 4,072 lit triangles | 92.9 ms, 10.8 a second | not measured |
+| Opening image in motion, 4,072 lit triangles | 92.9 ms, 10.8 a second | not measured |
 
 What it adds to the November runs:
 

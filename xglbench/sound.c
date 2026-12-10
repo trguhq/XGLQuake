@@ -1,4 +1,4 @@
-/* What the opening picture sounds like in motion: cgsixdemo's sound.
+/* What the opening image sounds like in motion: cgsixdemo's sound.
  * GPL-2.0-or-later; see COPYING.
  *
  * Two things that meet in the picture are both struck, and each rings as

@@ -1,4 +1,4 @@
-/* What the opening picture asks of XGL, GPL-2.0-or-later.
+/* What the opening image asks of XGL, GPL-2.0-or-later.
  * Mock calls record the state, the lights, the transforms and the triangles
  * submitted. It is not an XGL implementation and lights nothing: it checks
  * that XGL is handed the whole picture and is the one asked to light it.

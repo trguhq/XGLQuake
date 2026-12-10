@@ -2535,7 +2535,7 @@ int xb_backend_ui(enum xb_ui kind, unsigned long sequence)
     return !b.errors && !xb_cancel_requested();
 }
 
-/* The opening picture, and cgsixdemo's. XGL does all of it: its own lights
+/* The opening image, and cgsixdemo's. XGL does all of it: its own lights
  * (one all round, one from far off and one inside each solid, the six the
  * game gives it) with highlights, its view transform for the perspective
  * and its model transform to put each solid in the room. The triangles are
@@ -2566,15 +2566,15 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended;
     if (b.errors || b.fatal || xb_cancel_requested()) return 0;
     if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
-        fail("the opening picture has no triangles, or too many");
+        fail("the opening image has no triangles, or too many");
         return 0;
     }
     if (sizeof(Xgl_pt_color_normal_f3d) != sizeof(xb_logo_corner) ||
         b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED) {
-        fail_kind(XB_FAILURE_UNSUPPORTED, "the opening picture needs XGL lighting and its lit points of nine floats");
+        fail_kind(XB_FAILURE_UNSUPPORTED, "the opening image needs XGL lighting and its lit points of nine floats");
         return 0;
     }
-    b.stage = "opening picture";
+    b.stage = "opening image";
     memset(&color, 0, sizeof(color));
     if (fresh) {
         for (i = 0; i < logo->triangles; ++i) {
@@ -2639,7 +2639,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
     for (lamp = 2, i = 0; i < XB_LOGO_PARTS && !b.errors; ++i) {
         part = &logo->parts[i];
         if (!(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
-        if (!b.lights[lamp]) { fail("the opening picture's lights were not made"); return 0; }
+        if (!b.lights[lamp]) { fail("the opening image's lights were not made"); return 0; }
         position.x = part->lamp_at[0]; position.y = part->lamp_at[1];
         position.z = part->lamp_at[2];
         /* A lamp that is brighter for a moment fades less with distance:
@@ -2650,7 +2650,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         lamp_bright[lamp] = bright;
         if (dim_first) {
             dim = b.lights[dim_first + lamp - 2];
-            if (!dim) { fail("the opening picture's lights were not made"); return 0; }
+            if (!dim) { fail("the opening image's lights were not made"); return 0; }
             if (fresh) {
                 color.rgb.r = part->lamp.r * (1 - logo->lamp_shade);
                 color.rgb.g = part->lamp.g * (1 - logo->lamp_shade);

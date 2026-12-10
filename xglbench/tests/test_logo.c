@@ -1,4 +1,4 @@
-/* Portable tests of the opening picture: what it is made of, and how it
+/* Portable tests of the opening image: what it is made of, and how it
  * moves. Never draws and never measures XGL. GPL-2.0-or-later; see COPYING.
  * The picture's source is included, not linked, so that a test can say how
  * the motion starts and look at what moves.
@@ -670,7 +670,7 @@ int main(void)
                      (logo.parts[i].place[3][k] - other.parts[i].place[3][k]);
         if (sqrt(apart) > far) far = sqrt(apart);
     }
-    check(far < .03, "76 pictures a second and 8 show the same motion");
+    check(far < .03, "76 frames a second and 8 show the same motion");
     seen = 0;
     for (i = 0; i < LOGO_SOLIDS; ++i)
         if (fabs(logo.parts[2 + i].place[3][0] - logo_start[i][0]) > .02 ||

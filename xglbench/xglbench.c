@@ -19,9 +19,9 @@
 #if XB_MAX_RESULTS < 2 * XB_MAX_CASES
 #error Result capacity must cover both default resolutions
 #endif
-/* How fast the opening picture was drawn: a result beside the cases', not
+/* How fast the opening image was drawn: a result beside the cases', not
  * one of them. */
-/* The opening picture's time at each window size of the run. */
+/* The opening image's time at each window size of the run. */
 static xb_result xb_logo_result[2];
 
 static const char *profile_name(enum xb_profile profile)
@@ -64,12 +64,12 @@ static void usage(FILE *f)
         "  -allow-fallback    Permit non-DGA/software/single-buffer investigation\n"
         "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
     fprintf(f,
-        "  -nologo            No opening picture (it moves for 5 seconds, the same way\n"
+        "  -nologo            No opening image (it moves for 5 seconds, the same way\n"
         "                     every run and at each window size: logo/animated)\n"
-        "  -noanimate         The opening picture kept still for 3 seconds (logo/still);\n"
+        "  -noanimate         The opening image kept still for 3 seconds (logo/still);\n"
         "                     -animate, the default, undoes it\n"
-        "  -sound             The moving picture's sound too, which the processor makes:\n"
-        "                     the time is then not the picture's alone\n"
+        "  -sound             The moving render's sound too, which the processor makes:\n"
+        "                     the time is then not the render's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -trans, -notrans   Its four solids seen through, 75%% opaque, or not\n"
         "                     (default: seen through, wherever XGL blends)\n"
@@ -78,9 +78,9 @@ static void usage(FILE *f)
         "  -flash [N]         When a solid of its flashes for an instant: 0 never, 1 when\n"
         "                     two solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
-        "  -demo              Only the picture, moving, in a 512x512 window, until Escape:\n"
+        "  -demo              Only the render, moving, in a 512x512 window, until Escape:\n"
         "                     no tests. With it, -noanimate keeps it still, -nosound keeps\n"
-        "                     it quiet and -fps shows pictures a second in XGL text.\n"
+        "                     it quiet and -fps shows frames a second in XGL text.\n"
         "                     \"gmake demo\" builds it alone as cgsixdemo\n"
         "  -list              List selected cases without opening XGL\n"
         "  -help              Show this help\n"
@@ -1489,7 +1489,7 @@ static void print_result(FILE *csv, const xb_result *r)
             r->render_median, r->present_median, xb_median(r->cpu, r->samples));
 }
 
-/* The opening picture's time, as a row like a case's and in the CSV. */
+/* The opening image's time, as a row like a case's and in the CSV. */
 static void print_logo(FILE *csv, const xb_result *r)
 {
     if (!r->passed) {
@@ -1501,7 +1501,7 @@ static void print_logo(FILE *csv, const xb_result *r)
            r->prep_median * 1000, r->render_median * 1000, r->present_median * 1000,
            (double)r->triangles / r->median, (unsigned long)r->calls);
     printf("  note: %s\n", r->reason);
-    printf("  %lu picture(s), %.1f a second; %lu triangles each in %lu calls; CPU %.3f ms each;\n"
+    printf("  %lu frame(s), %.1f a second; %lu triangles each in %lu calls; CPU %.3f ms each;\n"
            "  prep_ms is the motion (none when still), render_ms clear and draw, swap_ms the\n"
            "  buffer switch. Timed as a case is, at each window size, but not one of the\n"
            "  planned cases: it is in none of the totals below.\n",
@@ -1953,7 +1953,7 @@ static int norest_agreed(double drawing)
 #define XB_ZX_BLEND_TIMES 1.24     /* four large layers, 7.93 ms blended against 6.42 opaque */
 #define XB_ZX_FRAME_MS 13.16       /* frame/cached/depth-1 with 2,048 triangles */
 #define XB_ZX_FRAME_TRIANGLES 2048
-#define XB_ZX_LOGO_MS 92.85        /* the moving opening picture, 4,072 triangles */
+#define XB_ZX_LOGO_MS 92.85        /* the moving opening image, 4,072 triangles */
 #define XB_ZX_LOGO_TRIANGLES 4072
 #define XB_ZX_SWITCH_MS 15.06      /* of 0.9.48: this run's two trials gave 15.05 and 20.33 */
 /* A cost under this many microseconds is within the scatter of the trials
@@ -2174,7 +2174,7 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = &xb_logo_result[0];
     if (!(a->passed && a->width == width && a->height == height)) a = &xb_logo_result[1];
     if (a->passed && a->width == width && a->height == height) {
-        sprintf(measure, "Logo %s, %s lit triangles", a->test.moving ? "moving" : "picture",
+        sprintf(measure, "Logo %s, %s lit triangles", a->test.moving ? "moving" : "still",
                 summary_number((double)a->triangles, 1, n1));
         sprintf(here, "%s/s, %.1f ms",
                 summary_number((double)a->triangles / a->median, 0, n2), a->median * 1000);
@@ -2294,7 +2294,7 @@ int main(int argc, char **argv)
     }
     device[0] = '\0';
     strncat(device, xb_backend_device(), sizeof(device) - 1);
-    /* The opening picture: five seconds of the run's time in motion, set
+    /* The opening image: five seconds of the run's time in motion, set
      * off the same way every run so that its time can be compared; or
      * three seconds still, which are also three of the device's rest. */
     logo_idle = 0;

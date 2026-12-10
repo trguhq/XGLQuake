@@ -634,7 +634,7 @@ int xb_backend_ui(enum xb_ui ui, unsigned long sequence)
     }
     return 1;
 }
-/* The opening picture. The test double draws none, and the tests of
+/* The opening image. The test double draws none, and the tests of
  * scheduling and reports are as they were without one, unless XB_TEST_LOGO
  * is set: to how many pictures are drawn before the window is closed, or to
  * 0 for a window that stays open. */
