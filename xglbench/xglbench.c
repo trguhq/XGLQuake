@@ -19,7 +19,8 @@
 #endif
 /* How fast the opening picture was drawn: a result beside the cases', not
  * one of them. */
-static xb_result xb_logo_result;
+/* The opening picture's time at each window size of the run. */
+static xb_result xb_logo_result[2];
 
 static const char *profile_name(enum xb_profile profile)
 {
@@ -62,7 +63,7 @@ static void usage(FILE *f)
         "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
     fprintf(f,
         "  -nologo            No opening picture (it moves for 5 seconds, the same way\n"
-        "                     every run, and is timed as logo/animated)\n"
+        "                     every run and at each window size: logo/animated)\n"
         "  -noanimate         The opening picture kept still for 3 seconds (logo/still);\n"
         "                     -animate, the default, undoes it\n"
         "  -sound             The moving picture's sound too, which the processor makes:\n"
@@ -1500,7 +1501,8 @@ static void print_logo(FILE *csv, const xb_result *r)
     printf("  note: %s\n", r->reason);
     printf("  %lu picture(s), %.1f a second; %lu triangles each in %lu calls; CPU %.3f ms each;\n"
            "  prep_ms is the motion (none when still), render_ms clear and draw, swap_ms the\n"
-           "  buffer switch. Not one of the planned cases: it is in none of the totals below.\n",
+           "  buffer switch. Timed as a case is, at each window size, but not one of the\n"
+           "  planned cases: it is in none of the totals below.\n",
            r->frames, 1 / r->median, (unsigned long)r->triangles, (unsigned long)r->calls,
            r->cpu[0] * 1000);
     csv_row(csv, r, "trial", 1, r->total[0], r->prepare[0], r->render[0], r->present[0], r->cpu[0]);
@@ -1881,6 +1883,11 @@ static void compare_sizes(const xb_result *r, int count)
     int i;
     const xb_result *large;
     printf("\nResolution comparison: 640x480 / 320x240 (4x window area)\n");
+    if (xb_logo_result[0].passed && xb_logo_result[1].passed && xb_logo_result[0].median > 0 &&
+        xb_logo_result[0].render_median > 0 && xb_logo_result[1].width == 640)
+        printf("  %-38s render %6.2fx; total %6.2fx\n", xb_logo_result[0].test.name,
+               xb_logo_result[1].render_median / xb_logo_result[0].render_median,
+               xb_logo_result[1].median / xb_logo_result[0].median);
     for (i = 0; i < count; ++i) {
         if (!r[i].passed || r[i].width != 320 || r[i].height != 240) continue;
         large = find_result(r, count, 640, 480, r[i].test.name);
@@ -2139,7 +2146,8 @@ static void summary(const xb_result *r, int count, int width, int height, const 
                         summary_times(XB_ZX_FRAME_MS, a->render_median * 1000, beside));
         } else summary_row(&rows, measure, here, NULL, "");
     }
-    a = &xb_logo_result;
+    a = &xb_logo_result[0];
+    if (!(a->passed && a->width == width && a->height == height)) a = &xb_logo_result[1];
     if (a->passed && a->width == width && a->height == height) {
         sprintf(measure, "Logo %s, %s lit triangles", a->test.moving ? "moving" : "picture",
                 summary_number((double)a->triangles, 1, n1));
@@ -2268,7 +2276,7 @@ int main(int argc, char **argv)
     if (!o.nologo) {
         xb_logo_chance(0);
         logo_idle = xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
-                              &xb_logo_result);
+                              &xb_logo_result[0]);
     }
     printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
     if (uname(&host) == 0)
@@ -2339,6 +2347,15 @@ int main(int argc, char **argv)
             fprintf(stderr, "Resize failed: %s\n", xb_backend_error()); xb_quit = 1; break;
         }
         xb_backend_dimensions(&w, &h);
+        /* The picture again at a further size, as it opened the run: the
+         * same motion from its start. A still one's seconds are rest. */
+        if (s && s < 2 && !o.nologo) {
+            if (!xb_summary_only)
+                fprintf(stderr, "[%dx%d] %s\n", w, h, o.noanimate ? "logo/still" : "logo/animated");
+            xb_logo_chance(0);
+            active_start += xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS,
+                                         !o.noanimate, &xb_logo_result[s]);
+        }
         printf("\nDrawable: %dx%d\n", w, h);
         for (m = 0; m < XB_METHODS && !xb_budget_expired(); ++m) {
             validation[m][0] = '\0';
@@ -2352,7 +2369,7 @@ int main(int argc, char **argv)
         rest_after_work(&o, xb_now() - active_start, w, h);
         printf("%-38s %9s %9s %9s %9s %10s %6s\n", "Test", "total_ms", "prep_ms",
             "render_ms", "swap_ms", "done/sec", "calls");
-        if (!s && xb_logo_result.triangles) print_logo(csv, &xb_logo_result);
+        if (s < 2 && xb_logo_result[s].triangles) print_logo(csv, &xb_logo_result[s]);
         for (i = 0; i < selected && !xb_quit && !xb_budget_expired(); ++i) {
             r = &results[nresult++]; r->test = cases[order[i]]; r->width = w; r->height = h;
             if (!xb_summary_only) fprintf(stderr, "[%dx%d] %s\n", w, h, r->test.name);

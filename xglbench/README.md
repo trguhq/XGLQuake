@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.49`). Its last
+The version is the first line of every report (`xglbench 0.9.50`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -374,7 +374,13 @@ every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
 be set against another's. With `-noanimate` it is still, for 3 seconds.
 Either way its drawing is timed, and reported at the head of the first
-size's table:
+size's table. From 0.9.50 a run at two window sizes, such as `-long`, shows
+it again when the window has grown: the same 5 seconds from the start of
+the motion (or 3 seconds still), named on the console as the cases are
+(`[640x480] logo/animated`) and reported at the head of that size's table,
+in the CSV, in that size's summary sheet and in the comparison of the two
+sizes. It is timed as a case is but is not one of the planned cases, so the
+counts of cases completed do not include it:
 
 ```text
 Test                                    total_ms   prep_ms render_ms   swap_ms   done/sec  calls

@@ -155,6 +155,30 @@ rm -f "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -shadows on -fps 1 -trans off >"$out" 2>&1 || fail "cgsixdemo failed with switches set by word"
 test "$(count 'shade ')" -ge 40 && test "$(count 'clear ')" = 0 || fail "cgsixdemo did not take on and off"
 
+# A run at two window sizes shows the picture again at the second, from the
+# start of its motion, and times it there as at the first: a row in that
+# size's table and in the CSV, a line in each summary and in the comparison.
+rm -f "$log"
+XB_TEST_LOGO=0 XB_TEST_LOG="$log" "$bench" -long -test overhead/swap -seconds .001 -warmup 0 -repeats 1 \
+    -rest 1 -csv "$test_dir/two.csv" >"$out" 2>&1 || fail "the run at two sizes failed"
+test "$(grep -c '^logo/animated  *[0-9.]* ' "$out")" = 2 || fail "the picture was not timed at both sizes"
+test "$(grep -c '^Opening picture: 5 seconds' "$out")" = 1 || fail "the picture was announced twice"
+grep '^\[640x480\] logo/animated$' "$out" >/dev/null || fail "the second picture was not named as it began"
+awk '/^Drawable: 640x480/ { second = 1 } second && /^logo\/animated / { found = 1 } END { exit !found }' "$out" ||
+    fail "the second picture is not in the second size's table"
+grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/two.csv" >/dev/null &&
+    grep '^summary,640,480,"logo/animated",ok,-1,' "$test_dir/two.csv" >/dev/null ||
+    fail "the CSV lacks the picture at one of the sizes"
+test "$(grep -c '^Logo moving, 4,072 lit triangles ' "$out")" = 2 || fail "a summary sheet omits the picture"
+grep '^  logo/animated  *render  *[0-9.]*x; total  *[0-9.]*x$' "$out" >/dev/null ||
+    fail "the size comparison omits the picture"
+grep '^logo-fresh 4072 3200240' "$log" >/dev/null && grep '^logo-fresh 4072 6400480' "$log" >/dev/null ||
+    fail "the picture was not made again for the larger window"
+grep 'Completed 2 cases' "$out" >/dev/null || fail "the pictures were counted as cases"
+XB_TEST_LOGO=0 "$bench" -long -nologo -test overhead/swap -seconds .001 -warmup 0 -repeats 1 -rest 1 \
+    >"$out" 2>&1 || fail "-nologo at two sizes failed"
+grep -i 'logo' "$out" >/dev/null && fail "-nologo showed a picture at the second size"
+
 # -summary keeps the picture's line and says nothing of it meanwhile.
 XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"

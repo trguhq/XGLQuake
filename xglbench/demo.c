@@ -97,6 +97,7 @@ static float logo_clear(const xb_options *o)
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r)
 {
     static xb_logo logo;
+    static int told;
     double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5];
     unsigned long timed, counted;
     size_t calls;
@@ -119,7 +120,8 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     }
     xb_backend_swap();
     xb_backend_sync();
-    if (limit > 0 && !xb_summary_only)
+    /* Said once: at a further window size the caller names it as a case. */
+    if (limit > 0 && !xb_summary_only && !told++)
         fprintf(stderr, "Opening picture: %g seconds (-nologo for none)\n", limit);
     start = since = last = xb_now();
     memset(sum, 0, sizeof(sum));
