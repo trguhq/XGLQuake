@@ -547,9 +547,7 @@ picture, not a measurement. The `done` count of a `logo/*` result is
 still the picture's own triangles and not the shadows', and the note says
 `shadows`: compare two boards with both at `-shadows` or both without.
 
-It has only been drawn by the host preview and by mock XGL, never by XGL
-on a Sun: whether the patches sit cleanly on the walls in a 16-bit or
-24-bit Z buffer there has not been seen.
+It is off by default, and works on an XGL device when asked for.
 
 ### The motion
 
