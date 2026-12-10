@@ -48,6 +48,7 @@ void xb_options_default(xb_options *o)
     o->base_triangles = 512;
     o->queue = 2; o->sim_fps = 15;
     o->flash = 1;
+    o->glass = 1;
 }
 
 /* How finely the opening image is made: as asked, or by what the device is
@@ -66,10 +67,10 @@ static int logo_detail(const xb_options *o)
 /* How much shows through the picture's solids: a quarter, which leaves them
  * 75% opaque, on every device unless it is refused: a ZX, a Creator3D and
  * an Elite3D have all been seen to blend them rightly. Nothing shows
- * through where XGL says the device cannot blend. With -glass each solid is
- * drawn twice, its far side and then its near, and each time it is 55%
- * opaque: with the two together about a fifth of what is behind it shows
- * through, near the quarter without, and a quarter of its far side. */
+ * through where XGL says the device cannot blend. With -glass, the default,
+ * each solid is drawn twice, its far side and then its near, and each time
+ * it is 55% opaque: with the two together about a fifth of what is behind it
+ * shows through, near the quarter without, and a quarter of its far side. */
 static float logo_clear(const xb_options *o)
 {
     static int said;
@@ -320,11 +321,11 @@ static void usage(FILE *f)
         "                     synthesis and played through /dev/audio (or AUDIODEV)\n"
         "  -fps               Frames a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
-        "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
+        "  -trans             The four solids seen through, blended by XGL:\n"
         "  -notrans           the default wherever XGL blends; or not\n"
         "  -glass             Each solid seen through shows its far side through its\n"
         "                     near side, as glass would: XGL draws it twice, each\n"
-        "                     time 55%% opaque\n"
+        "                     time 55%% opaque (the default; -noglass: once, 75%% opaque)\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
         "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"

@@ -63,11 +63,12 @@ grep '^open 320 240' "$log" >/dev/null || fail "the picture was not in the test'
 grep '^logo-fresh 4072 3200240' "$log" >/dev/null || fail "the picture was not made for the window, at detail 2"
 grep '^trial,320,240,"logo/animated",ok,1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV trial row"
 grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null || fail "no CSV summary row"
-grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
+grep 'Logo moving, 4,808 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
 awk '/^Logo moving, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the moving picture's summary row does not fit 80 columns"
-grep '^Logo moving, 4,072 lit triangles .* 43,900/s, 92.8 ms  *[0-9.>]*x*$' "$out" >/dev/null ||
-    fail "the moving picture is not set beside the ZX's"
+# Glass, the default, sends the solids twice: the ZX's figure had no glass.
+grep '^Logo moving, 4,808 lit triangles .* not measured$' "$out" >/dev/null ||
+    fail "the moving picture as glass was set beside the ZX's, which had none"
 grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
 test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
 # Its line is after the table's heading and before the first case's.
@@ -80,6 +81,10 @@ sleep 2
 XB_TEST_LOGO=0 run -animate || fail "-animate failed the run"
 grep '^logo-at ' "$log" >"$test_dir/second"
 cmp -s "$test_dir/first" "$test_dir/second" || fail "two runs' pictures did not move the same way"
+# Without glass it is the ZX's own picture, and is set beside it.
+XB_TEST_LOGO=0 run -noglass || fail "-noglass failed the run"
+grep '^Logo moving, 4,072 lit triangles .* 43,900/s, 92.8 ms  *[0-9.>]*x*$' "$out" >/dev/null ||
+    fail "the moving picture is not set beside the ZX's"
 
 # -noanimate: still, drawn twice, the second time for its time, and left up
 # for three seconds.
@@ -91,10 +96,10 @@ grep 'logo/animated' "$out" >/dev/null && fail "the still picture was reported a
 test "$(count logo-fresh)" = 1 && test "$(count 'logo ')" = 1 || fail "the still picture was not drawn twice"
 test "$(places)" = 1 || fail "the still picture moved"
 grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || fail "no CSV row for the still picture"
-grep 'Logo still, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
+grep 'Logo still, 4,808 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
 awk '/^Logo still, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the still picture's summary row does not fit 80 columns"
-grep '^Logo still, 4,072 lit triangles .* not measured$' "$out" >/dev/null ||
+grep '^Logo still, 4,808 lit triangles .* not measured$' "$out" >/dev/null ||
     fail "the still picture was set beside the ZX's moving one"
 # Three seconds of it, nearly all waiting: 0.1 second at a time.
 test "$(grep -c '^clock-sleep 0.100000000' "$log")" -ge 25 || fail "the still picture was not left up"
@@ -123,7 +128,7 @@ grep '^logo/animated ' "$out" >/dev/null || fail "-animate 1 did not undo -noani
 XB_TEST_LOGO=0 run -trans 0 || fail "-trans 0 failed"
 test "$(count 'clear ')" = 0 || fail "-trans 0 is not -notrans"
 XB_TEST_LOGO=0 run -notrans -trans 1 || fail "-trans 1 failed"
-test "$(count 'clear 25 ')" -ge 40 || fail "-trans 1 did not undo -notrans"
+test "$(count 'clear 45 ')" -ge 40 || fail "-trans 1 did not undo -notrans"
 for program in "$bench -demo" "$demo"; do
     rm -f "$log"
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -nosound -trans 0 >"$out" 2>&1 || fail "$program -trans 0 failed"
@@ -139,7 +144,7 @@ test "$(count logo)" = 0 || fail "-logo off drew a picture"
 XB_TEST_LOGO=0 run -trans off || fail "-trans off failed"
 test "$(count 'clear ')" = 0 || fail "-trans off is not -notrans"
 XB_TEST_LOGO=0 run -notrans -trans on || fail "-trans on failed"
-test "$(count 'clear 25 ')" -ge 40 || fail "-trans on did not undo -notrans"
+test "$(count 'clear 45 ')" -ge 40 || fail "-trans on did not undo -notrans"
 XB_TEST_LOGO=0 run -animate off || fail "-animate off failed"
 grep '^logo/still ' "$out" >/dev/null || fail "-animate off is not -noanimate"
 for same in '-shadows' '-shadows on' '-shadows 1' '-shadows off -shadows'; do
@@ -172,7 +177,7 @@ awk '/^Drawable: 640x480/ { second = 1 } second && /^logo\/animated / { found = 
 grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/two.csv" >/dev/null &&
     grep '^summary,640,480,"logo/animated",ok,-1,' "$test_dir/two.csv" >/dev/null ||
     fail "the CSV lacks the picture at one of the sizes"
-test "$(grep -c '^Logo moving, 4,072 lit triangles ' "$out")" = 2 || fail "a summary sheet omits the picture"
+test "$(grep -c '^Logo moving, 4,808 lit triangles ' "$out")" = 2 || fail "a summary sheet omits the picture"
 grep '^  logo/animated  *render  *[0-9.]*x; total  *[0-9.]*x$' "$out" >/dev/null ||
     fail "the size comparison omits the picture"
 grep '^logo-fresh 4072 3200240' "$log" >/dev/null && grep '^logo-fresh 4072 6400480' "$log" >/dev/null ||
@@ -184,7 +189,7 @@ grep -i 'logo' "$out" >/dev/null && fail "-nologo showed a picture at the second
 
 # -summary keeps the picture's line and says nothing of it meanwhile.
 XB_TEST_LOGO=0 run -summary || fail "-summary failed with a picture"
-grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
+grep 'Logo moving, 4,808 lit triangles' "$out" >/dev/null || fail "-summary omits the picture"
 grep 'Opening image' "$out" >/dev/null && fail "-summary announced the picture"
 
 # -detail: coarser is fewer triangles.
@@ -299,27 +304,28 @@ rm -f "$sound" "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" >"$out" 2>&1 || fail "the demo failed with no sound device"
 test "$(count logo)" = 80 || fail "the demo did not draw with no sound device"
 
-# Solids seen through, 75% opaque. The test double logs "clear 25" for each picture
-# it is asked to draw so. XB_TEST_DEVICE gives it another device's name:
+# Solids seen through: by default as glass, 55% opaque. The test double logs
+# "clear 45" for each picture it is asked to draw so, and "clear 25" for one
+# drawn once, 75% opaque. XB_TEST_DEVICE gives it another device's name:
 # they are seen through on every device by default; the detail is by the device.
 for device in Sun:FFB Sun:AFB; do
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -noanimate -csv "$test_dir/clear.csv" || fail "the picture failed on $device"
-    test "$(count 'clear 25 ')" = 2 || fail "$device does not have transparent solids by default"
+    test "$(count 'clear 45 ')" = 2 || fail "$device does not have transparent solids by default"
     grep '^logo-fresh 6258 ' "$log" >/dev/null || fail "$device is not at detail 3 by default"
-    grep 'logo/still.*solids 75% opaque' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
+    grep 'logo/still.*solids 55% opaque, glass' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -csv "$test_dir/clear.csv" || fail "the moving picture failed on $device"
-    test "$(count 'clear 25 ')" -ge 40 || fail "$device does not have transparent solids in motion"
-    grep 'logo/animated.*solids 75% opaque' "$test_dir/clear.csv" >/dev/null || fail "the moving result on $device does not say the solids were transparent"
+    test "$(count 'clear 45 ')" -ge 40 || fail "$device does not have transparent solids in motion"
+    grep 'logo/animated.*solids 55% opaque, glass' "$test_dir/clear.csv" >/dev/null || fail "the moving result on $device does not say the solids were transparent"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -notrans -csv "$test_dir/clear.csv" || fail "-notrans failed on $device"
     test "$(count 'clear ')" = 0 || fail "-notrans left the solids transparent on $device"
-    grep 'solids 75% opaque' "$test_dir/clear.csv" >/dev/null && fail "-notrans was reported as transparent on $device"
+    grep 'solids [0-9]*% opaque' "$test_dir/clear.csv" >/dev/null && fail "-notrans was reported as transparent on $device"
 done
 for device in Sun:LEO Sun:SX Test:double; do
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -csv "$test_dir/clear.csv" || fail "the picture failed on $device"
-    test "$(count 'clear 25 ')" -ge 40 || fail "$device does not have transparent solids by default"
-    grep 'logo/animated.*solids 75% opaque' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
+    test "$(count 'clear 45 ')" -ge 40 || fail "$device does not have transparent solids by default"
+    grep 'logo/animated.*solids 55% opaque, glass' "$test_dir/clear.csv" >/dev/null || fail "the result on $device does not say the solids were transparent"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -trans || fail "-trans failed on $device"
-    test "$(count 'clear 25 ')" -ge 40 || fail "-trans did not make the solids transparent on $device"
+    test "$(count 'clear 45 ')" -ge 40 || fail "-trans did not make the solids transparent on $device"
     XB_TEST_DEVICE=$device XB_TEST_LOGO=0 run -notrans || fail "-notrans failed on $device"
     test "$(count 'clear ')" = 0 || fail "-notrans left the solids transparent on $device"
 done
@@ -329,7 +335,7 @@ grep '^logo-fresh 1850 ' "$log" >/dev/null || fail "an SX is not at detail 1 by 
 XB_TEST_LOGO=0 run -trans -notrans || fail "-trans -notrans failed"
 test "$(count 'clear ')" = 0 || fail "-notrans did not undo -trans"
 XB_TEST_LOGO=0 run -noanimate -notrans -trans || fail "-notrans -trans failed"
-test "$(count 'clear 25 ')" = 2 || fail "-trans did not undo -notrans"
+test "$(count 'clear 45 ')" = 2 || fail "-trans did not undo -notrans"
 # A device that cannot blend draws them solid, and -trans is told so once.
 XB_TEST_NO_BLEND=1 XB_TEST_LOGO=0 run -trans || fail "-trans failed where nothing blends"
 test "$(count 'clear ')" = 0 || fail "solids were blended where nothing blends"
@@ -341,12 +347,12 @@ grep 'XGL reports no transparency' "$out" >/dev/null && fail "a default that can
 for program in "$bench -demo" "$demo"; do
     rm -f "$log"
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -trans >"$out" 2>&1 || fail "$program -trans failed"
-    test "$(count 'clear 25 ')" = 40 || fail "$program -trans did not make the solids transparent"
-    grep 'solids 75% opaque' "$out" >/dev/null || fail "$program -trans did not say so"
+    test "$(count 'clear 45 ')" = 40 || fail "$program -trans did not make the solids transparent"
+    grep 'solids 55% opaque, glass' "$out" >/dev/null || fail "$program -trans did not say so"
     rm -f "$log"
     XB_TEST_DEVICE=Sun:AFB XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -notrans >"$out" 2>&1 || fail "$program -notrans failed"
     test "$(count 'clear ')" = 0 || fail "$program -notrans left the solids transparent"
-    grep 'solids 75% opaque' "$out" >/dev/null && fail "$program -notrans said the solids were transparent"
+    grep 'solids [0-9]*% opaque' "$out" >/dev/null && fail "$program -notrans said the solids were transparent"
 done
 
 # Shadows on the walls only when asked for: then every picture has them,
@@ -355,18 +361,18 @@ XB_TEST_LOGO=0 run -csv "$test_dir/shade.csv" || fail "the picture failed"
 test "$(count 'shade ')" = 0 || fail "shadows were drawn without -shadows"
 grep 'logo/animated.*shadows' "$test_dir/shade.csv" >/dev/null && fail "a result without shadows says it had them"
 XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
-test "$(count 'glass ')" = 0 || fail "the solids were drawn as glass without -glass"
+test "$(count 'glass 1 ')" = "$(count 'logo-at ')" || fail "the solids were not drawn as glass with -shadows"
 test "$(count 'shade ')" -ge 40 || fail "-shadows drew no shadows in motion"
 test "$(count 'shade ')" = "$(count 'logo-at ')" || fail "some pictures had no shadows with -shadows"
-grep 'logo/animated.*highlights, solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
-# Glass only when asked for: every picture then, seen through 55% opaque
-# where it is otherwise 75%, and the result says so; with nothing seen
-# through there is no glass to show.
-for same in '-glass' '-glass on' '-glass 1' '-noglass -glass'; do
-    XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
-    test "$(count 'glass 1 ')" -ge 40 && test "$(count 'glass 1 ')" = "$(count 'logo-at ')" || fail "$same did not draw every picture as glass"
-    test "$(count 'clear 45 ')" = "$(count 'logo-at ')" && test "$(count 'clear 25 ')" = 0 || fail "$same: the solids are not 55% opaque"
-    grep 'logo/animated.*highlights, solids 55% opaque, glass; in motion' "$test_dir/glass.csv" >/dev/null || fail "$same: the result does not say glass"
+grep 'logo/animated.*highlights, solids 55% opaque, glass, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the moving result does not say it had shadows"
+# Glass by default and with -glass: every picture then, seen through 55%
+# opaque where it is otherwise 75%, and the result says so; with nothing
+# seen through there is no glass to show.
+for same in '' '-glass' '-glass on' '-glass 1' '-noglass -glass'; do
+    XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "${same:-the default} failed"
+    test "$(count 'glass 1 ')" -ge 40 && test "$(count 'glass 1 ')" = "$(count 'logo-at ')" || fail "${same:-the default} did not draw every picture as glass"
+    test "$(count 'clear 45 ')" = "$(count 'logo-at ')" && test "$(count 'clear 25 ')" = 0 || fail "${same:-the default}: the solids are not 55% opaque"
+    grep 'logo/animated.*highlights, solids 55% opaque, glass; in motion' "$test_dir/glass.csv" >/dev/null || fail "${same:-the default}: the result does not say glass"
 done
 for same in '-glass off' '-glass 0' '-noglass' '-glass -noglass'; do
     XB_TEST_LOGO=0 run $same -csv "$test_dir/glass.csv" || fail "$same failed"
@@ -383,8 +389,12 @@ XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass >"$out" 2>&1 || fail 
 test "$(count 'glass 1 ')" -ge 40 || fail "cgsixdemo -glass drew no glass"
 grep 'solids 55% opaque, glass' "$out" >/dev/null || fail "cgsixdemo -glass does not say glass"
 rm -f "$log"
+XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound >"$out" 2>&1 || fail "cgsixdemo failed"
+test "$(count 'glass 1 ')" -ge 40 || fail "cgsixdemo drew no glass by default"
+rm -f "$log"
 XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound -glass -noglass >"$out" 2>&1 || fail "cgsixdemo -noglass failed"
 test "$(count 'glass ')" = 0 || fail "cgsixdemo -noglass drew glass"
+grep 'solids 75% opaque' "$out" >/dev/null || fail "cgsixdemo -noglass does not say 75% opaque"
 # Flashes: by default when two solids meet, with -flash 2 when one bumps into
 # anything, and never with -flash 0 or -noflash; the later of them counts.
 XB_TEST_LOGO=0 run || fail "the opening image failed"
@@ -424,9 +434,9 @@ XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed"
 test "$(grep '^shade ' "$log" | sort -u | wc -l | tr -d ' ')" -gt 1 || fail "the shadows did not change as things moved"
 XB_TEST_LOGO=0 run -noanimate -shadows -csv "$test_dir/shade.csv" || fail "-noanimate -shadows failed"
 test "$(count 'shade ')" = 2 || fail "the still picture had no shadows with -shadows"
-grep 'logo/still.*highlights, solids 75% opaque, shadows' "$test_dir/shade.csv" >/dev/null || fail "the still result does not say it had shadows"
+grep 'logo/still.*highlights, solids 55% opaque, glass, shadows' "$test_dir/shade.csv" >/dev/null || fail "the still result does not say it had shadows"
 XB_TEST_DEVICE=Sun:FFB XB_TEST_LOGO=0 run -shadows -csv "$test_dir/shade.csv" || fail "-shadows failed with transparent solids"
-grep 'logo/animated.*solids 75% opaque, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the result does not name both transparency and shadows"
+grep 'logo/animated.*solids 55% opaque, glass, shadows; in motion' "$test_dir/shade.csv" >/dev/null || fail "the result does not name both transparency and shadows"
 for program in "$bench -demo" "$demo"; do
     rm -f "$log"
     XB_TEST_LOGO=40 XB_TEST_LOG="$log" $program -shadows >"$out" 2>&1 || fail "$program -shadows failed"

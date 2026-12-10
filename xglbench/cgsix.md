@@ -99,14 +99,15 @@ two boards are compared at the same `-detail`.
 
 ## Transparent solids
 
-The four solids are 75% opaque on every device (55% with `-glass`, below): a
-quarter of the room, the logo and the other solids behind them shows through. `-notrans` draws
-them solid, and `-trans` asks for the default by name. This too is XGL's
-work:
+The four solids are seen through on every device: by default as glass,
+twice at 55% opaque (below), and with `-noglass` once at 75%, when a
+quarter of the room, the logo and the other solids behind them shows
+through. `-notrans` draws them solid, and `-trans` asks for the default by
+name. This too is XGL's work:
 
 - The room and the logo are drawn first, solid. The solids follow, the
   furthest from the eye first, with `XGL_TRANSP_BLENDED` and
-  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25, depth tested and
+  `XGL_BLEND_ARBITRARY_BG` at a transparency of 0.25 (0.45 as glass), depth tested and
   written. Which solid is furthest goes by their middles, and where two
   nearly touch that can be wrong for a part of one: with depth written,
   what is behind a solid already drawn is left out there.
@@ -118,10 +119,11 @@ work:
 - XGL is asked whether the device blends at all. Where it says not, the
   solids are drawn solid, and `-trans` says so once.
 
-The result's note says `solids 75% opaque` when they were, and the two
-ways are different work: half of each solid's triangles are left out and
-the rest are blended. Compare two boards with both at `-trans` or both at
-`-notrans`. It has been seen to draw rightly on a ZX, a Creator3D and an
+The result's note says how opaque they were (`solids 55% opaque, glass`,
+or `solids 75% opaque` with `-noglass`), and the ways are different work:
+drawn once, half of each solid's triangles are left out and the rest are
+blended. Compare two boards with the same `-trans`, `-notrans` and
+`-noglass`. It has been seen to draw rightly on a ZX, a Creator3D and an
 Elite3D, and is taken to be something every XGL device does. What an SX
 does with it has not been seen.
 
@@ -141,10 +143,19 @@ through, near the quarter without `-glass`, and a quarter of its far side.
 At 75% each time the room would show through only 6% and the far side
 19%, and the solids looked fuller rather than clearer.
 
-It is off by default, and does nothing where the solids are solid. It sends
-XGL every triangle of the solids twice, none left out: 4,808 a frame at
-detail 2 instead of 4,072. The result's note says `solids 55% opaque,
-glass`, and its triangle count includes the far sides. It has not yet been seen on a Sun.
+It is on by default since 0.9.62 (`-noglass` or `-glass 0` turns it off),
+and does nothing where the solids are solid. It sends XGL every triangle of
+the solids twice, none left out: 2,170, 4,808 and 7,578 a frame at detail
+1, 2 and 3 instead of 1,850, 4,072 and 6,258. The result's note says
+`solids 55% opaque, glass`, and its triangle count includes the far sides,
+so the summary sheet sets the moving image beside the ZX's, which was
+drawn without glass, only with `-noglass`.
+
+On a ZX it is estimated, not measured, to add about 15% to the drawing
+(10 to 25%): the far faces drawn and lit, the near ones rejected, and
+eight more changes of state a frame at about half a millisecond each. An
+Elite3D has drawn it with no change in frames a second: its estimated 2 or
+3 ms more fit within the wait for the display's refresh.
 
 ## Wall shadows
 
@@ -210,7 +221,8 @@ It is off by default because it is costly. `-demo` at 512x512 gave:
 | SPARCstation 10, two 60 MHz SM61s, ZX (0.9.51) | 2, 4,072 triangles | 9.3 a second, 88 ms to draw | 4.7 a second, 150 ms to draw |
 | Ultra 60, two 450 MHz UltraSPARC-IIs, Elite3D m6 (0.9.56) | 3, 6,258 triangles | 33.1 a second, 15.0 ms to draw | 22.0 a second, 23.1 ms to draw |
 
-Shadows halve the rate on the ZX and cost the Elite3D a third.
+Shadows halve the rate on the ZX and cost the Elite3D a third. Both rows
+are without glass, which was not yet the default.
 
 ## Motion
 
@@ -358,8 +370,8 @@ motion goes on. `-winsize W H` asks for another size to start with.
 | `-nosound` | No [sound](#sound). |
 | `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second. For a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
 | `-detail N` | As for xglbench. |
-| `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), 75% opaque, or not. |
-| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side, 55% opaque. |
+| `-trans`, `-notrans` | As for xglbench: the solids [seen through](#transparent-solids), or not. |
+| `-glass` | As for xglbench: each solid seen through shows [its far side](#transparent-solids) through its near side, 55% opaque. On by default; `-noglass` turns it off. |
 | `-shadows` | As for xglbench: [shadows on the walls](#wall-shadows) from every light. |
 | `-flash N`, `-noflash` | As for xglbench: when a solid flashes, `0` never, `1` when two solids meet (the default), `2` when one bumps into anything. |
 | `-winsize W H`, `-display DISPLAY`, `-allow-fallback` | As for xglbench. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |

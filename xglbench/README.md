@@ -95,7 +95,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.61`). Its last
+The version is the first line of every report (`xglbench 0.9.62`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -298,8 +298,8 @@ Options:
 | `-noanimate` | The opening image is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
 | `-sound` | The moving render's [sound](cgsix.md#sound) too. Off by default, because the processor makes the sound and the time is then not the render's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
-| `-trans`, `-notrans` | The opening image's four solids [seen through](cgsix.md#transparent-solids), 75% opaque, or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
-| `-glass` | Each of the opening image's solids that is seen through shows [its far side](cgsix.md#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. Off by default; the result's note says `solids 55% opaque, glass`. |
+| `-trans`, `-notrans` | The opening image's four solids [seen through](cgsix.md#transparent-solids), or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
+| `-glass` | Each of the opening image's solids that is seen through shows [its far side](cgsix.md#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
 | `-flash N`, `-noflash` | When a solid in the opening image flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`. `-noflash` is `-flash 0`. The later one given is the one that counts. |
 | `-shadows` | [Shadows on the opening image's walls](cgsix.md#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
 | `-demo` | Show only the opening image, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the image still, `-nosound` keeps it quiet and `-fps` shows frames a second in XGL stroke text. The same as the `cgsixdemo` program. |
@@ -1150,7 +1150,9 @@ it row by row: there is no single figure for a board, because a board may be
   has nothing in the last column: compare the two figures as they stand.
 - The frame is set beside the ZX's only when it has the ZX's 2,048
   triangles, and the opening image only when it is the moving one of
-  4,072; otherwise the row says "not measured".
+  4,072; otherwise the row says "not measured". The ZX's was drawn
+  without glass: with glass, the default, it is 4,808, and `-noglass`
+  gives the comparison.
 - The buffer switch has no figure in the last column: it is the display's
   rate, a setting, not the board's speed.
 - These are synthetic tests. They say what a triangle, a light or a pixel
@@ -1375,7 +1377,8 @@ the solid parts first, then the solids furthest first, blended 75% opaque,
 back faces left out, and is left as it was found. With `-glass` it checks
 that each solid's far side comes first, with its near faces culled and lit
 from within, then its near side, both at the transparency asked for; the
-logo script checks that `-glass` asks for 55% opaque. It also checks that
+logo script checks that glass, the default, asks for 55% opaque and
+`-noglass` for 75%. It also checks that
 the logo has its own diffuse share and highlight color, and that XGL is
 given back full diffuse light and white highlights afterwards.
 
