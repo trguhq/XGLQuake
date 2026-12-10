@@ -107,18 +107,21 @@ static size_t logo_triangles(const xb_logo *logo)
  * What meets in a moving picture is heard, in cgsixdemo unless it is told
  * not, and in the benchmark's picture only when asked, for the processor
  * makes the sound and the time would not be the picture's alone.
+ * In the demo, typing "priem" or "curtis", in either case, puts a graphics
+ * board of Curtis Priem's in the logo's place, and "sun" the logo back.
  * Returns the seconds spent waiting, not drawing; r->triangles says whether
  * any picture was shown. */
 double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r)
 {
     static xb_logo logo;
+    static const char *const words[3] = {"sun", "priem", "curtis"};   /* as XB_LOGO_PGC, XB_LOGO_GX */
     static int told;
     double start, begun, moved, drawn, shown, last, cpu, idle, since, rate, left, sum[5];
     unsigned long timed, counted;
     size_t calls;
-    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit;
+    int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit, key, card, swapped;
     xb_logo_hit hits[16];
-    char label[32], seen[32];
+    char label[32], seen[32], typed[8];
     memset(r, 0, sizeof(*r));
     xb_backend_dimensions(&width, &height);
     xb_logo_flash(o->flash);
@@ -150,14 +153,27 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     text = o->fps && !(limit > 0);
     sound = animate && (limit > 0 ? o->sound : !o->nosound) && xb_sound_open(width, height);
     r->triangles = (size_t)logo.triangles;
+    memset(typed, ' ', sizeof(typed) - 1);
+    typed[sizeof(typed) - 1] = 0;
     for (;;) {
         state = xb_backend_events();
         if (!state) { xb_quit = 1; break; }
+        /* The last letters typed, and whether they end in a word. The
+         * benchmark's picture is the same whatever is typed. */
+        swapped = 0;
+        while (!(limit > 0) && (key = xb_backend_key()) != 0) {
+            memmove(typed, typed + 1, sizeof(typed) - 2);
+            typed[sizeof(typed) - 2] = (char)key;
+            for (card = 0; card < 3; ++card)
+                if (!strcmp(typed + sizeof(typed) - 1 - strlen(words[card]), words[card]) &&
+                    xb_logo_card(card))
+                    swapped = 1;
+        }
         begun = xb_now();
         if (limit > 0 && (begun - start >= limit || xb_budget_expired())) break;
-        if (state < 0) {
+        if (state < 0 || swapped) {
             xb_backend_dimensions(&w, &h);
-            if (w != width || h != height) {
+            if (w != width || h != height || swapped) {
                 width = w; height = h;
                 if (!xb_logo_build(&logo, width, height, logo_detail(o))) break;
                 logo.clear = logo_clear(o);

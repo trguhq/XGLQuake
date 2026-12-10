@@ -275,6 +275,14 @@ void xb_logo_chance(int chance);
 /* When a solid flashes: 0 never, 1 when it bumps into another solid, which
  * flashes too, 2 when it bumps into anything. It is 1 until told. */
 void xb_logo_flash(int flash);
+/* What is in the logo's place from the next xb_logo_build: 0 the logo, or
+ * a graphics board, named in the demo by typing: IBM's PGC, or the Sun GX
+ * this picture belongs to. Either is inside the logo's slab, turned as the
+ * logo is and going on as it went; a solid in the way of whatever comes in
+ * is sent off from it. Says whether that changes what is there. */
+#define XB_LOGO_PGC 1
+#define XB_LOGO_GX 2
+int xb_logo_card(int card);
 /* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
  * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
  * wall; how fast they closed, by the second; and where, in the room. Copies
@@ -366,6 +374,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh);
 int xb_backend_text(const char *text);
 int xb_backend_blends(void);   /* 0 where XGL says the device cannot blend */
 int xb_backend_events(void); /* 0 requests exit; -1 means resized/exposed */
+int xb_backend_key(void);    /* the next letter typed, 'a' to 'z' whatever its case; 0 for none */
 void xb_backend_label(const char *name);
 int xb_backend_has_double_buffer(void);
 int xb_backend_has_hardware(void);

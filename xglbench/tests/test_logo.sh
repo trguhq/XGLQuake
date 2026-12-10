@@ -231,6 +231,22 @@ XB_TEST_LOGO=40 XB_TEST_LOG="$log" "$demo" -nosound >"$out" 2>&1 || fail "the de
 grep '^logo-at ' "$log" >"$test_dir/second"
 test "$(wc -l <"$test_dir/second")" = 40 || fail "the demo drew too little to compare"
 cmp -s "$test_dir/first" "$test_dir/second" && fail "two demos set off the same way"
+# Typing a word in the demo puts another board in the logo's place: "priem"
+# IBM's PGC, "curtis" the Sun GX, and "sun" the logo again, each lighter than
+# the logo. A word typed again changes nothing.
+for program in "$bench -demo" "$demo"; do
+    rm -f "$log"
+    XB_TEST_LOGO=50 XB_TEST_KEYS=..priem...priem..curtis..curtis..sun.. XB_TEST_LOG="$log" \
+        $program -nosound >"$out" 2>&1 || fail "$program failed with words typed"
+    made=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log" | tr '\n' ' ')
+    set -- $made
+    test $# = 4 || fail "$program did not change its picture three times ($made)"
+    test "$1" = 4072 && test "$4" = 4072 || fail "$program did not start and end with the logo ($made)"
+    test "$2" -lt 4072 && test "$3" -lt 4072 && test "$2" != "$3" || fail "$program did not show two boards ($made)"
+done
+# The benchmark's own picture is the logo whatever is typed.
+XB_TEST_LOGO=0 XB_TEST_KEYS=priem run || fail "a run with a word typed failed"
+test "$(count logo-fresh)" = 1 && grep '^logo-fresh 4072 ' "$log" >/dev/null || fail "typing changed the benchmark's picture"
 # -fps: the rate, in the picture, once there is a rate to show.
 for program in "$bench -demo -fps" "$demo -fps"; do
     rm -f "$log"

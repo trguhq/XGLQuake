@@ -65,9 +65,10 @@ static void made(int width, int height, int detail, int *triangles)
         sum += logo.parts[i].triangles;
     }
     /* The logo is steel: less of the lights than a painted thing, strong
-     * highlights, a little cool. */
-    check(logo.parts[1].matte < 1 && logo.parts[1].shine >= logo.parts[2].shine &&
-          logo.parts[1].sheen.b > logo.parts[1].sheen.r, "the logo is steel");
+     * highlights, a little cool. A board in its place is painted. */
+    check(logo_model ? logo.parts[1].matte == 1 && logo.parts[1].sheen.b == logo.parts[1].sheen.r :
+          logo.parts[1].matte < 1 && logo.parts[1].shine >= logo.parts[2].shine &&
+          logo.parts[1].sheen.b > logo.parts[1].sheen.r, "the logo is steel, and a board painted");
     check(sum == logo.triangles, "its parts are all of it");
     check(logo.clear == 0 && logo.glass == 0, "nothing shows through a solid unless the caller says");
     /* XGL's own normal for a triangle, the cross product of its first edge
@@ -104,9 +105,11 @@ static void made(int width, int height, int detail, int *triangles)
     check(colored, "every color is a color");
     check(inside, "the room fills the window and no more");
     check(logo.view[2][3] == 1 && logo.view[3][3] == 0, "depth divides: the view is in perspective");
-    /* Dark and light are XGL's lights' doing alone. */
+    /* Dark and light are XGL's lights' doing alone. A board's parts are of
+     * their own colors, but none is shaded either. */
     for (i = k = 0; i < logo.triangles * 3; ++i)
-        if (logo.corners[i].r != logo_color[i < logo.parts[1].first * 3 ? 0 : i < logo.parts[2].first * 3 ? 1 :
+        if ((!logo_model || i < logo.parts[1].first * 3 || i >= logo.parts[2].first * 3) &&
+            logo.corners[i].r != logo_color[i < logo.parts[1].first * 3 ? 0 : i < logo.parts[2].first * 3 ? 1 :
                                             i < logo.parts[3].first * 3 ? 2 : i < logo.parts[4].first * 3 ? 3 :
                                             i < logo.parts[5].first * 3 ? 4 : 5][0]) ++k;
     check(k == 0, "each part is one color: no shade is painted on");
@@ -126,13 +129,63 @@ static void made(int width, int height, int detail, int *triangles)
             for (k = 0; k < 3; ++k)
                 if (fabs(c[k].z) > logo_thick - logo_shapes[LOGO_SOLIDS].round + 1e-5) ++square;
     }
-    check(front > 0 && front == back && fabs(x) < 1e-3, "the logo is the same behind as in front");
-    check(fabs(deep - logo_thick) < 1e-5, "and as thick as it is taken to be");
-    check(square == 0, "the ends of the logo's legs are rounded too");
+    if (!logo_model) {
+        check(front > 0 && front == back && fabs(x) < 1e-3, "the logo is the same behind as in front");
+        check(fabs(deep - logo_thick) < 1e-5, "and as thick as it is taken to be");
+        check(square == 0, "the ends of the logo's legs are rounded too");
+    }
     check(fabs(logo.view[0][0] * w - logo.view[1][1] * h) < 1e-4, "the picture is not stretched");
     for (k = 0; k < 3; ++k)
         check(fabs(logo.parts[2].place[3][k] - (k == 2 ? LOGO_EYE : 0) - logo_start[0][k]) < 1e-5,
               "before it moves, a solid is where the picture has it");
+}
+
+/* The boards a word in the demo puts in the logo's place: each made inside
+ * the logo's slab, of no more triangles than the logo, as heavy and as hard
+ * to turn, and painted in more than one color; each made with the rest of
+ * the picture as the logo is. */
+static void cards(void)
+{
+    static xb_logo logo;
+    logo_shape slab;
+    const logo_shape *box = &logo_shapes[LOGO_SOLIDS];
+    const xb_logo_corner *c, *first;
+    double d, e;
+    int card, detail, i, sun, out, outside, colors, count;
+    for (detail = 1; detail <= 3; ++detail) {
+        xb_logo_card(0);
+        check(xb_logo_build(&logo, 512, 512, detail), "the logo is made");
+        sun = logo.parts[1].triangles;
+        slab = *box;
+        for (card = XB_LOGO_PGC; card <= XB_LOGO_GX; ++card) {
+            check(xb_logo_card(card) && !xb_logo_card(card), "a word puts a board in the logo's place, and again does nothing");
+            logo_clock = -1;
+            made(512, 512, detail, &count);
+            logo_clock = -1;
+            made(640, 480, detail, &count);
+            check(xb_logo_build(&logo, 512, 512, detail), "a board is made");
+            check(logo.parts[1].triangles > 0 && logo.parts[1].triangles <= sun,
+                  "a board has no more triangles than the logo");
+            out = outside = colors = 0;
+            first = &logo.corners[logo.parts[1].first * 3];
+            for (i = logo.parts[1].first * 3; i < logo.parts[2].first * 3; ++i) {
+                c = &logo.corners[i];
+                d = fabs(c->x) - slab.box[0]; e = fabs(c->y) - slab.box[1];
+                d = sqrt((d > 0 ? d * d : 0) + (e > 0 ? e * e : 0)) - slab.disc;
+                e = fabs(c->z) - slab.box[2];
+                if (d > 0 && e > 0 ? d * d + e * e > slab.round * slab.round + 1e-9 :
+                    d > slab.round + 1e-6 || e > slab.round + 1e-6) ++out;
+                if (fabs(c->x) > box->box[0] + box->round + 1e-6 || fabs(c->y) > box->box[1] + box->round + 1e-6 ||
+                    fabs(c->z) > box->box[2] + box->round + 1e-6) ++outside;
+                if (c->r != first->r || c->g != first->g || c->b != first->b) ++colors;
+            }
+            check(!out, "a board is inside the logo's slab");
+            check(!outside, "and inside what the solids meet of it");
+            check(colors > 0, "a board is of more than one color");
+            check(box->mass == slab.mass && box->turning == slab.turning, "and as heavy and hard to turn as the logo");
+        }
+    }
+    check(xb_logo_card(0) && !xb_logo_card(0), "and a word puts the logo back");
 }
 
 /* Run to `seconds`, a picture every `step`. */
@@ -154,6 +207,41 @@ static logo_body *rest(int i, double x, double y, double z)
     a->way[0] = a->way[4] = a->way[8] = 1;
     a->p[0] = x; a->p[1] = y; a->p[2] = z;
     return a;
+}
+
+/* A board comes in where the logo was, turned as it was, going and turning
+ * as it went; where nothing is in its way it moves nothing. The logo back
+ * from a board sends a solid in its way off, as fast as a solid goes, and
+ * it is heard, and it gets out. */
+static void swaps(void)
+{
+    static xb_logo logo;
+    logo_body before, *o = &logo_bodies[LOGO_SOLIDS], *a;
+    xb_logo_hit hits[16];
+    double n[3], c[3], along;
+    int k, got, found;
+    run(&logo, 3, .05, 11);
+    xb_logo_hits(hits, 16);
+    memcpy(&before, o, sizeof(before));
+    xb_logo_card(XB_LOGO_PGC);
+    check(xb_logo_build(&logo, 512, 512, 1), "the PGC comes in");
+    check(!memcmp(&before, o, sizeof(before)), "where the logo was, turned as it was, going as it went");
+    check(xb_logo_hits(hits, 16) == 0, "and with nothing in its way");
+    /* The cube across the logo from its middle, where the PGC is not. */
+    a = rest(0, 0, 0, 0);
+    for (k = 0; k < 3; ++k) { a->p[k] = o->p[k] + o->way[3 * k + 1] * .62; a->v[k] = o->v[k]; }
+    check(!(logo_touch(0, LOGO_SOLIDS, n, c) > 0), "the PGC does not reach a solid where the logo was");
+    xb_logo_card(0);
+    check(xb_logo_build(&logo, 512, 512, 1), "the logo comes back");
+    check(logo_touch(0, LOGO_SOLIDS, n, c) > 0, "and the solid is in its way");
+    along = 0;
+    for (k = 0; k < 3; ++k) along += (a->v[k] - o->v[k]) * n[k];
+    check(along > LOGO_MOST * LOGO_PACE * .99, "it is sent off from the logo as fast as a solid goes");
+    got = xb_logo_hits(hits, 16);
+    for (found = 0; got-- > 0;) if (hits[got].a == 0 && hits[got].b == XB_LOGO_SIGN) found = 1;
+    check(found, "and is heard to be");
+    for (k = 0; k < 150 && logo_touch(0, LOGO_SOLIDS, n, c) > 0; ++k) xb_logo_move(&logo, logo_clock + LOGO_STEP);
+    check(k < 150, "and is out of the logo's way within five seconds");
 }
 
 /* Some way to look, one long, by chance. */
@@ -649,6 +737,8 @@ int main(void)
     made(1152, 900, 2, &count[0]);
     check(!xb_logo_build(&logo, 0, 480, 2) && !xb_logo_build(NULL, 640, 480, 2), "nonsense is refused");
     shaped();
+    cards();
+    swaps();
 
     /* How it starts is by chance, and the same chance gives the same start. */
     run(&logo, 0, 1, 11);

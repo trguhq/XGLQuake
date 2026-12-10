@@ -10,7 +10,7 @@ typedef unsigned long Atom;
 typedef unsigned long VisualID;
 typedef unsigned long KeySym;
 typedef int Bool;
-typedef struct { int type; } XKeyEvent;
+typedef struct { int type; unsigned int keycode; } XKeyEvent;
 typedef union {
     int type;
     struct { int type; union { long l[5]; } data; } xclient;

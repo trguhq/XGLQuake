@@ -12,6 +12,10 @@
  *
  * How they move is worked out here as well: each is a body that drifts and
  * turns, and meets the walls and the others as it is shaped.
+ *
+ * In the demo the logo's place can also be taken by one of two graphics
+ * boards, built of boxes from a table: IBM's Professional Graphics
+ * Controller and the Sun GX, both of Curtis Priem's design.
  */
 #include "xglbench.h"
 #include <math.h>
@@ -138,6 +142,10 @@ static double logo_thick;                   /* half the logo's thickness */
 /* What has met what since anyone asked: more than these are not kept. */
 static xb_logo_hit logo_hits[16];
 static int logo_hit_count;
+/* What is in the logo's place, 0 for the logo, and what was when it was
+ * last made; and the color of a board's part, when one is being made. */
+static int logo_model, logo_built;
+static const float *logo_paint;
 
 /* Turn about x, then y, then z, then move; a corner is scaled first. */
 static void logo_rotation(double *m, double ax, double ay, double az)
@@ -204,9 +212,9 @@ static void logo_corner(double x, double y, double z, double nx, double ny, doub
     c->nx = (float)(m[0] * nx + m[1] * ny + m[2] * nz);
     c->ny = (float)(m[3] * nx + m[4] * ny + m[5] * nz);
     c->nz = (float)(m[6] * nx + m[7] * ny + m[8] * nz);
-    c->r = logo_color[logo_part][0];
-    c->g = logo_color[logo_part][1];
-    c->b = logo_color[logo_part][2];
+    c->r = logo_paint ? logo_paint[0] : logo_color[logo_part][0];
+    c->g = logo_paint ? logo_paint[1] : logo_color[logo_part][1];
+    c->b = logo_paint ? logo_paint[2] : logo_color[logo_part][2];
 }
 
 static int logo_apart(const xb_logo_corner *a, const xb_logo_corner *b)
@@ -405,6 +413,168 @@ static void logo_sun(int detail)
     shape->box[0] = shape->box[1] = LOGO_SIDE / 2 - (bar + gap / 2) * logo_size;
     shape->box[2] = logo_thick - shape->round;
     logo_weigh(shape, LOGO_MASS);
+}
+
+/* The two boards that can take the logo's place: IBM's Professional
+ * Graphics Controller of 1984, three boards deep with a 9-pin socket on its
+ * bracket, and the Sun GX this picture belongs to, the kind for two SBus
+ * slots with handles to pull it out by. In hundredths of an inch: a box
+ * from one corner to the other, its color, and how many of it there are
+ * across and down and how far apart. A board's parts are on its side toward
+ * -z, the side the logo shows first, and it is laid out as a photograph of
+ * that side is: x to the right and y down, as the room's y goes. A part that sits on a board has no
+ * face against it; one marked LOGO_WHOLE has all six; one with no depth is
+ * only its face toward -z. A board itself, of the first two colors, is cut
+ * into squares of about two inches for the lamps' light, and a chip of the
+ * third color has a row of pins along each long side when there is detail. */
+#define LOGO_WHOLE 16
+static const float logo_paints[][3] = {
+    {.52f, .50f, .41f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
+    {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
+    {.56f, .56f, .53f}, {.86f, .66f, .26f},             /* pins and solder; gold */
+    {.66f, .68f, .72f}, {.95f, .70f, .10f},             /* steel; yellow */
+    {.88f, .88f, .84f}, {.15f, .30f, .80f},             /* white; blue */
+    {.08f, .10f, .16f}, {.50f, .48f, .55f},             /* the handles; grey ceramic */
+    {.60f, .58f, .64f}                                  /* the SunGX's lid */
+};
+static const short logo_pgc[][11] = {
+    /* the front board, its edge fingers, the middle board and the back */
+    {-670, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
+    { 160,  195, -43,  490,  225, -37,  5 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-150, -195,  -3,  640,  195,   3,  0, 1, 1, 0, 0},
+    {-670, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
+    /* the bracket and its 9-pin socket */
+    { 640, -225, -60,  647,  225,  60,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 647,  -60, -20,  668,   60,  20,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 647,  -48, -13,  670,   48,  13,  3 + LOGO_WHOLE, 1, 1, 0, 0},
+    /* 320 KB of picture, its bus bars, and logic either side */
+    {-260,  137, -58, -185,  165, -43,  2, 5, 8, 105, -43},
+    {-265,  127, -44,  240,  132, -44,  7, 1, 4, 0, -86},
+    {-640,  132, -58, -565,  160, -43,  2, 4, 5, 85, -70},
+    { 300,  132, -58,  375,  160, -43,  2, 2, 5, 100, -70},
+    /* the headers between the boards */
+    {-140, -180, -37,  110, -155,  -3,  3, 1, 1, 0, 0},
+    { 300, -180,   3,  550, -155,  37,  3, 1, 1, 0, 0},
+    /* on the back board, where the middle one is not: the 8088, the
+     * firmware with its labels, and the DAC */
+    {-600, -120,  22, -395,  -60,  37,  2, 1, 1, 0, 0},
+    {-600,   90,  22, -455,  150,  37,  2, 1, 2, 0, -100},
+    {-585,   98,  21, -470,  142,  21,  8, 1, 2, 0, -100},
+    {-330, -100,  22, -210,  -40,  37,  2, 1, 1, 0, 0}
+};
+static const short logo_gx[][11] = {
+    /* the board, and under its back edge the two SBus connectors */
+    {-330, -290,  -3,  330,  290,   3,  1, 1, 1, 0, 0},
+    {-305, -275,   3,  -15, -240,  39,  3 + LOGO_WHOLE, 2, 1, 320, 0},
+    /* the bracket; the 13W3 socket with its three coaxial pins and its
+     * posts; the bracket's two screws; the socket's body behind it */
+    {-340,  290, -55,  340,  296,   5,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-262,  296, -42, -109,  322,  -8,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-250,  296, -37, -121,  326, -13,  3 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-247,  326, -30, -237,  330, -20,  5 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-158,  326, -30, -148,  330, -20,  5 + LOGO_WHOLE, 2, 1, 23, 0},
+    {-290,  296, -33, -274,  318, -17,  6 + LOGO_WHOLE, 2, 1, 192, 0},
+    {  77,  296, -33,   93,  300, -17,  6 + LOGO_WHOLE, 2, 1, 199, 0},
+    {-270,  255, -48, -100,  290,  -3,  3, 1, 1, 0, 0},
+    /* the SunGX: its socket, the ceramic chip and its lid */
+    {-205, -245, -10,  -15,  -55,  -3,  3, 1, 1, 0, 0},
+    {-195, -235, -17,  -25,  -65, -10,  11, 1, 1, 0, 0},
+    {-160, -200, -18,  -60, -100, -18,  12, 1, 1, 0, 0},
+    /* four oscillators; the RAMDAC; a small part with a lid */
+    {-300,  -30, -25, -215,   20,  -3,  6, 1, 4, 0, -55},
+    {-125,   80, -12,   -5,  200,  -3,  2, 1, 1, 0, 0},
+    {-175,   85, -10, -135,  125,  -3,  6, 1, 1, 0, 0},
+    /* small chips */
+    {-195,  -35,  -8, -155,  -10,  -3,  2, 3, 1, 80, 0},
+    {-305,  225,  -8, -240,  250,  -3,  2, 1, 4, 0, -42},
+    {  25, -255,  -8,   70, -225,  -3,  2, 5, 1, 58, 0},
+    /* the video memory, two packages high */
+    {  20,  230,  -9,  155,  270,  -3,  2, 2, 9, 152, -55},
+    {  25,  230, -16,  150,  256,  -9,  3, 2, 9, 152, -55},
+    /* capacitors and jumpers */
+    {-175,  185, -48, -145,  215,  -3,  9, 1, 1, 0, 0},
+    {-130,  240,  -9,  -85,  255,  -3,  9, 2, 1, 65, 0},
+    {-195, -262, -10, -180, -250,  -3,  7, 1, 1, 0, 0},
+    { -40,  268, -10,  -25,  280,  -3,  7, 1, 1, 0, 0},
+    /* the connectors' pins, and over them the handles */
+    {-300, -282,  -4,  -20, -262,  -4,  4, 2, 1, 320, 0},
+    {-205, -287, -52,  -10, -272, -44,  10, 2, 1, 215, 0},
+    {-205, -287, -44, -193, -272,  -3,  10, 2, 1, 183, 0},
+    {  10, -287, -44,   22, -272,  -3,  10, 2, 1, 183, 0}
+};
+/* How big an inch is: as much as fits inside the logo's slab. */
+static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[2] = {
+    {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1085},
+    {logo_gx, sizeof(logo_gx) / sizeof(logo_gx[0]), .205}
+};
+static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
+
+/* A box from corner a to corner b: every face, or all but the one toward
+ * +z, or for one with no depth its face toward -z; its faces across z cut
+ * `columns` by `rows`. */
+static void logo_box(const double *a, const double *b, int columns, int rows, int whole)
+{
+    double o[3], u[3], v[3], n[3];
+    int k, side;
+    for (k = 0; k < 3; ++k)
+        for (side = 0; side < 2; ++side) {
+            if (a[2] == b[2] ? k < 2 || side : k == 2 && side && !whole) continue;
+            memset(u, 0, sizeof(u)); memset(v, 0, sizeof(v)); memset(n, 0, sizeof(n));
+            memcpy(o, a, sizeof(o));
+            if (side) o[k] = b[k];
+            n[k] = side ? 1 : -1;
+            u[(k + 1) % 3] = b[(k + 1) % 3] - a[(k + 1) % 3];
+            v[(k + 2) % 3] = b[(k + 2) % 3] - a[(k + 2) % 3];
+            logo_flat(o, u, v, n, k == 2 ? columns : 1, k == 2 ? rows : 1);
+        }
+}
+
+/* Board `which` in the logo's place: about the middle of all of it, which
+ * is the logo's middle. What the solids meet is a box round all of it, as
+ * heavy and as hard to turn as the logo: it goes on as the logo went. */
+static void logo_card(int which, int detail)
+{
+    const short (*row)[11] = logo_cards[which].row;
+    logo_shape *shape = &logo_shapes[LOGO_SOLIDS];
+    double low[3], high[3], a[3], b[3], p[3], q[3], turning, inch = logo_cards[which].inch;
+    int i, k, n, pass, paint, along, side;
+    for (k = 0; k < 3; ++k) { low[k] = 1e9; high[k] = -1e9; }
+    logo_place(0, 0, 0, 0, 0, 0, inch / 100);
+    for (pass = 0; pass < 2; ++pass)
+        for (i = 0; i < logo_cards[which].rows; ++i)
+            for (n = 0; n < row[i][7] * row[i][8]; ++n) {
+                for (k = 0; k < 3; ++k) {
+                    a[k] = row[i][k] + (k == 0 ? n % row[i][7] * row[i][9] : k == 1 ? n / row[i][7] * row[i][10] : 0);
+                    b[k] = a[k] + row[i][k + 3] - row[i][k];
+                    if (pass) { a[k] -= (low[k] + high[k]) / 2; b[k] -= (low[k] + high[k]) / 2; }
+                    else { if (a[k] < low[k]) low[k] = a[k]; if (b[k] > high[k]) high[k] = b[k]; }
+                }
+                if (!pass) continue;
+                paint = row[i][6] % LOGO_WHOLE;
+                logo_paint = logo_paints[paint];
+                logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
+                         paint < 2 ? ((int)(b[1] - a[1]) / 200 + 1) * detail : 1,
+                         paint < 2 || row[i][6] >= LOGO_WHOLE);
+                if (paint != 2 || detail < 2) continue;
+                logo_paint = logo_paints[4];
+                along = b[1] - a[1] > b[0] - a[0];
+                for (side = 0; side < 2; ++side) {
+                    memcpy(p, a, sizeof(p)); memcpy(q, b, sizeof(q));
+                    p[along] += 3; q[along] -= 3;
+                    p[!along] = side ? b[!along] : a[!along] - 7;
+                    q[!along] = p[!along] + 7;
+                    p[2] = q[2] = b[2] - 2;
+                    logo_box(p, q, 1, 1, 0);
+                }
+            }
+    logo_paint = NULL;
+    turning = shape->turning;
+    memset(shape, 0, sizeof(*shape));
+    shape->kind = LOGO_BOX; shape->across = 2;
+    shape->round = .01;
+    for (k = 0; k < 3; ++k) shape->box[k] = (high[k] - low[k]) / 2 * inch / 100 - shape->round;
+    logo_weigh(shape, LOGO_MASS);
+    shape->turning = turning;
 }
 
 static void logo_walls(int detail)
@@ -852,37 +1022,37 @@ static void logo_wall(int i, double h)
         }
 }
 
-/* Bodies a and b against each other, a the lower numbered and b perhaps the
- * logo. They touch where their cores come within both their rounds of each
- * other. The logo is so much the heavier that a solid comes back from it
- * nearly as it went, and the logo is moved and turned a little. Two solids
- * part faster than they met: no physics says so. */
-static void logo_meet(int a, int b, double h)
+/* Whether bodies a and b, a the lower numbered and b perhaps the logo,
+ * touch: they do where their cores come within both their rounds of each
+ * other. If they do, n is the way from b to a and c where, and it says how
+ * far into each other they are; 0 if they do not touch. */
+static double logo_touch(int a, int b, double *n, double *c)
 {
-    logo_body *t = &logo_bodies[a], *o = &logo_bodies[b];
+    const logo_body *t = &logo_bodies[a], *o = &logo_bodies[b];
     const logo_shape *s = &logo_shapes[a], *r = &logo_shapes[b];
-    double at[2][3], d[3], n[3], c[3], limit, gap, depth, closing, share;
+    double at[2][3], d[3], limit, gap;
     int k;
     for (k = 0; k < 3; ++k) d[k] = t->p[k] - o->p[k];
     gap = s->reach + r->reach;
-    if (logo_dot(d, d) > gap * gap) return;
+    if (logo_dot(d, d) > gap * gap) return 0;
     if (b == LOGO_SOLIDS)
         /* The logo is wide and thin: a solid is seldom near all of it. */
         for (k = 0; k < 3; ++k) {
             gap = d[0] * o->way[k] + d[1] * o->way[3 + k] + d[2] * o->way[6 + k];
-            if (fabs(gap) > r->box[k] + (k == r->across ? 0 : r->disc) + r->round + s->reach) return;
+            if (fabs(gap) > r->box[k] + (k == r->across ? 0 : r->disc) + r->round + s->reach) return 0;
         }
     limit = s->round + r->round;
     gap = logo_gap(a, b, limit, at);
-    if (gap < 0 || gap >= limit) return;
+    if (gap < 0 || gap >= limit) return 0;
     if (gap > 0)
         for (k = 0; k < 3; ++k) {
             n[k] = (at[0][k] - at[1][k]) / gap;
             c[k] = (at[0][k] - s->round * n[k] + at[1][k] + r->round * n[k]) / 2;
         }
     else {
-        /* One is well inside the other, as nothing should come to be: they
-         * part along the line of their middles. */
+        /* One is well inside the other, as only the logo given back its
+         * place, or another board, brings about: they part along the line
+         * of their middles. */
         gap = sqrt(logo_dot(d, d));
         for (k = 0; k < 3; ++k) {
             n[k] = gap > 0 ? d[k] / gap : k == 0;
@@ -890,15 +1060,60 @@ static void logo_meet(int a, int b, double h)
         }
         gap = 0;
     }
+    return limit - gap;
+}
+
+/* Bodies a and b against each other, a the lower numbered and b perhaps the
+ * logo. The logo is so much the heavier that a solid comes back from it
+ * nearly as it went, and the logo is moved and turned a little. Two solids
+ * part faster than they met: no physics says so. */
+static void logo_meet(int a, int b, double h)
+{
+    logo_body *t = &logo_bodies[a], *o = &logo_bodies[b];
+    double n[3], c[3], depth, closing, share;
+    int k;
+    depth = logo_touch(a, b, n, c);
+    if (!(depth > 0)) return;
     closing = logo_strike(a, b, c, n, b == LOGO_SOLIDS ? 1 : LOGO_KICK);
     if (closing > 0) logo_met(a, b == LOGO_SOLIDS ? XB_LOGO_SIGN : b, closing, c);
-    depth = limit - gap;
     if (depth > LOGO_EASE * h) depth = LOGO_EASE * h;
-    share = r->mass / (s->mass + r->mass);
+    share = logo_shapes[b].mass / (logo_shapes[a].mass + logo_shapes[b].mass);
     for (k = 0; k < 3; ++k) {
         t->p[k] += n[k] * depth * share;
         o->p[k] -= n[k] * depth * (1 - share);
     }
+}
+
+/* What has just come into the logo's place may be where a solid is: the
+ * logo is broader and thicker than either board. A solid in its way is sent
+ * off from it as fast as a solid ever goes, and heard to be; the logo gives
+ * a little, as heavy as it is. */
+static void logo_oust(void)
+{
+    logo_body *t, *o = &logo_bodies[LOGO_SOLIDS];
+    double n[3], c[3], along, push;
+    int i, k;
+    for (i = 0; i < LOGO_SOLIDS; ++i) {
+        if (!(logo_touch(i, LOGO_SOLIDS, n, c) > 0)) continue;
+        t = &logo_bodies[i];
+        along = 0;
+        for (k = 0; k < 3; ++k) along += (t->v[k] - o->v[k]) * n[k];
+        push = LOGO_MOST * LOGO_PACE - along;
+        if (push <= 0) continue;
+        for (k = 0; k < 3; ++k) {
+            t->v[k] += push * n[k];
+            o->v[k] -= push * n[k] * logo_shapes[i].mass / logo_shapes[LOGO_SOLIDS].mass;
+        }
+        logo_met(i, XB_LOGO_SIGN, push, c);
+    }
+}
+
+int xb_logo_card(int card)
+{
+    if (card != XB_LOGO_PGC && card != XB_LOGO_GX) card = 0;
+    if (card == logo_model) return 0;
+    logo_model = card;
+    return 1;
 }
 
 /* Everything drifts and turns for h seconds, and comes back from the walls,
@@ -1428,6 +1643,7 @@ void xb_logo_shadows(xb_logo *logo)
 
 int xb_logo_build(xb_logo *logo, int width, int height, int detail)
 {
+    const float *gloss;
     double near, far;
     int i, k;
     if (!logo || width < 1 || height < 1) return 0;
@@ -1441,16 +1657,24 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
         logo->parts[i].first = logo_count / 3;
         if (i == 0) logo_walls(detail);
-        else if (i == 1) logo_sun(detail);
-        else logo_solid(i - 2, detail);
+        else if (i == 1) {
+            /* The logo is always made: it says how thick its slab is, and
+             * a board in its place is made over it. */
+            logo_sun(detail);
+            if (logo_model) {
+                logo_count = logo->parts[1].first * 3;
+                logo_card(logo_model - 1, detail);
+            }
+        } else logo_solid(i - 2, detail);
         logo->parts[i].triangles = logo_count / 3 - logo->parts[i].first;
-        logo->parts[i].shine = logo_gloss[i][0];
-        logo->parts[i].power = logo_gloss[i][1];
-        logo->parts[i].glow = logo_gloss[i][2];
-        logo->parts[i].matte = logo_gloss[i][3];
-        logo->parts[i].sheen.r = i == 1 ? logo_steel[0] : 1;
-        logo->parts[i].sheen.g = i == 1 ? logo_steel[1] : 1;
-        logo->parts[i].sheen.b = i == 1 ? logo_steel[2] : 1;
+        gloss = i == 1 && logo_model ? logo_card_gloss : logo_gloss[i];
+        logo->parts[i].shine = gloss[0];
+        logo->parts[i].power = gloss[1];
+        logo->parts[i].glow = gloss[2];
+        logo->parts[i].matte = gloss[3];
+        logo->parts[i].sheen.r = i == 1 && !logo_model ? logo_steel[0] : 1;
+        logo->parts[i].sheen.g = i == 1 && !logo_model ? logo_steel[1] : 1;
+        logo->parts[i].sheen.b = i == 1 && !logo_model ? logo_steel[2] : 1;
         logo->parts[i].bright = 1;
         logo->parts[i].flash.r = logo->parts[i].flash.g = logo->parts[i].flash.b = 0;
         logo->parts[i].flashing = 0;
@@ -1482,7 +1706,10 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
     logo->fade[0] = .36f; logo->fade[1] = 1.77f;
     logo->lamp_shade = .5f;
     /* Everything goes on from where it is: a wall that has moved inside a
-     * solid brings it in at its next step. */
+     * solid brings it in at its next step, and what has come into the
+     * logo's place sends off a solid in its way. */
+    if (logo_clock >= 0 && logo_model != logo_built) logo_oust();
+    logo_built = logo_model;
     xb_logo_move(logo, logo_clock < 0 ? 0 : logo_clock);
     return 1;
 }

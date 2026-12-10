@@ -55,6 +55,8 @@ typedef struct {
     Xgl_sfont ui_font;
     int ui_ready, ui_pending, ui_checked[3];
     int demo;                    /* cgsixdemo: a covered window is no error */
+    char keys[16];               /* letters typed and not yet asked for */
+    int keys_typed;
     float ui_scale, ui_x, ui_char_height;
     char ui_font_name[80], ui_font_directory[160];
     Xgl_bounds_f2d ui_hud_bounds[3][101], ui_menu_bounds[8];
@@ -2849,9 +2851,19 @@ int xb_backend_text(const char *text)
     return !b.errors;
 }
 
+int xb_backend_key(void)
+{
+    int key;
+    if (b.keys_typed <= 0) return 0;
+    key = b.keys[0];
+    memmove(b.keys, b.keys + 1, (size_t)--b.keys_typed);
+    return key;
+}
+
 int xb_backend_events(void)
 {
     XEvent event;
+    KeySym key;
     int changed;
     changed = 0;
     while (b.display && XPending(b.display)) {
@@ -2878,6 +2890,11 @@ int xb_backend_events(void)
                 b.error[0] = '\0';
                 b.failure = XB_FAILURE_NONE;
             }
+        }
+        /* A letter, as its key's first symbol: the same with Shift or not. */
+        if (event.type == KeyPress && b.keys_typed < (int)sizeof(b.keys)) {
+            key = XLookupKeysym(&event.xkey, 0);
+            if (key >= XK_a && key <= XK_z) b.keys[b.keys_typed++] = (char)('a' + (key - XK_a));
         }
         if (b.quit) break;
         if (event.type == ConfigureNotify &&

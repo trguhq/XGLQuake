@@ -46,7 +46,8 @@ int XRaiseWindow(Display *display, Window window)
     }
     return 1;
 }
-KeySym XLookupKeysym(XKeyEvent *event, int index) { (void)event; (void)index; return 0; }
+/* Here a key's code is its symbol. */
+KeySym XLookupKeysym(XKeyEvent *event, int index) { (void)index; return (KeySym)event->keycode; }
 /* A resize would reach XGL; none of these events is one. */
 void xgl_object_set(Xgl_object object, ...) { (void)object; assert(!"no XGL state is set here"); }
 void xgl_object_get(Xgl_object object, int attribute, void *value)
@@ -73,6 +74,12 @@ static void reset(void)
     now = 0;
 }
 
+static void keyed(KeySym key)
+{
+    queue[queued].type = KeyPress;
+    queue[queued].xkey.keycode = (unsigned int)key;
+    ++queued;
+}
 static void destroyed(Window window)
 {
     queue[queued].type = DestroyNotify;
@@ -124,6 +131,11 @@ int main(void)
     destroyed(9);
     (void)xb_backend_events();
     assert(b.quit && !b.window);
+    /* Letters typed wait for the demo, in order; other keys are not kept. */
+    reset();
+    keyed(XK_a + ('p' - 'a')); keyed(0x31); keyed(XK_z);
+    (void)xb_backend_events();
+    assert(taken == 3 && !b.quit && xb_backend_key() == 'p' && xb_backend_key() == 'z' && !xb_backend_key());
     puts("native window event tests passed (mock X queue; no X server or graphics)");
     return 0;
 }

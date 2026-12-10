@@ -672,6 +672,16 @@ int xb_backend_text(const char *text)
     }
     return 1;
 }
+/* Letters typed: XB_TEST_KEYS has one for each picture, '.' for none. */
+int xb_backend_key(void)
+{
+    static long given = -1;
+    const char *keys = getenv("XB_TEST_KEYS");
+    if (!keys || given == test_logo_pictures || test_logo_pictures >= (long)strlen(keys)) return 0;
+    given = test_logo_pictures;
+    return keys[given] >= 'a' && keys[given] <= 'z' ? keys[given] : 0;
+}
+
 int xb_backend_events(void)
 {
     const char *pictures;
