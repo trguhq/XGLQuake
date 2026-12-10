@@ -75,8 +75,13 @@ typedef struct {
 /* Red, green and blue of the room, the logo and the solids. The room is
  * dim, that the solids' own lights show on it. */
 static const float logo_color[XB_LOGO_PARTS][3] = {
-    {.505f, .49f, .435f}, {.55f, .55f, .56f}, {.12f, .58f, 1.0f},
-    {1.0f, .08f, .04f}, {.06f, .90f, .10f}, {.98f, .78f, .03f}
+    {.505f, .49f, .435f}, {.55f, .55f, .56f}, {0, .62f, 1.0f},
+    {1.0f, 0, 0}, {0, .78f, 0}, {1.0f, .80f, 0}
+};
+/* The lights inside the solids. The solids' own colors have none of their
+ * lesser channels, so that another solid's light cannot mix them in. */
+static const float logo_lamp_color[LOGO_SOLIDS][3] = {
+    {.12f, .58f, 1.0f}, {1.0f, .08f, .04f}, {.06f, .90f, .10f}, {.98f, .78f, .03f}
 };
 /* How bright and how tight each one's highlights are, and its share of the
  * ambient light: the solids, which are lamps, take most of it, and the room
@@ -1438,9 +1443,9 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
         logo->parts[i].flashing = 0;
         for (k = 0; k < 4; ++k) logo->parts[i].place[k][k] = 1;
         if (i >= 2) {
-            logo->parts[i].lamp.r = logo_color[i][0];
-            logo->parts[i].lamp.g = logo_color[i][1];
-            logo->parts[i].lamp.b = logo_color[i][2];
+            logo->parts[i].lamp.r = logo_lamp_color[i - 2][0];
+            logo->parts[i].lamp.g = logo_lamp_color[i - 2][1];
+            logo->parts[i].lamp.b = logo_lamp_color[i - 2][2];
         }
     }
     if (logo_full) return 0;
