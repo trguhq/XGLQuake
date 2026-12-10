@@ -173,18 +173,14 @@ frame, not a measurement. The `done` count of a `logo/*` result is
 still the render's own triangles and not the shadows', and the note says
 `shadows`: compare two boards with both at `-shadows` or both without.
 
-It is off by default because it is costly. It has been run on an Elite3D
-and on a ZX, where it draws as intended. On the ZX, in a SPARCstation 10
-with two 60 MHz SM61s, `-demo` at 512x512 and detail 2 (4,072 lit
-triangles, xglbench 0.9.51) gave:
+It is off by default because it is costly. `-demo` at 512x512 gave:
 
-| | Frames a second | To draw one |
-| --- | ---: | ---: |
-| Without `-shadows` | 9.3 | 88 ms |
-| With `-shadows` | 4.7 | 150 ms |
+| Machine | Detail | Without `-shadows` | With `-shadows` |
+| --- | ---: | ---: | ---: |
+| SPARCstation 10, two 60 MHz SM61s, ZX (0.9.51) | 2, 4,072 triangles | 9.3 a second, 88 ms to draw | 4.7 a second, 150 ms to draw |
+| Ultra 60, two 450 MHz UltraSPARC-IIs, Elite3D m6 (0.9.56) | 3, 6,258 triangles | 33.1 a second, 15.0 ms to draw | 22.0 a second, 23.1 ms to draw |
 
-So shadows halve the rate there. The slowdown on the Elite3D has not been
-measured.
+Shadows halve the rate on the ZX and cost the Elite3D a third.
 
 ## Motion
 
