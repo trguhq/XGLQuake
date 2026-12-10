@@ -169,7 +169,7 @@ render's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
 Finding them took about 0.9, 1.4 and 1.8 million instructions a frame on
 the host these checks run on, against about 0.02 million for the motion
 itself; on a 60 MHz SPARC that is a guess of 30 to 60 milliseconds a
-render, not a measurement. The `done` count of a `logo/*` result is
+frame, not a measurement. The `done` count of a `logo/*` result is
 still the render's own triangles and not the shadows', and the note says
 `shadows`: compare two boards with both at `-shadows` or both without.
 
