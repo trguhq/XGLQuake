@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.50`). Its last
+The version is the first line of every report (`xglbench 0.9.51`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -329,6 +329,14 @@ and window-system activity can materially affect a 60 MHz machine. There is
 no randomized test order, so rerun close comparisons and control changes in
 background load. The quick profile's single trial is an initial comparison,
 not an assessment of run-to-run variation.
+
+A run at two sizes grows the window to 640x480 partway through. From 0.9.51,
+if it grows under another window, such as the terminal the run was started
+from, xglbench brings it to the front once. If it still is not whole within
+5 seconds the run stops with `Resize failed`, and the message says what was
+seen: the size the window has, whether it is shown, and whether it is still
+partly covered. Leave room for a 640x480 window before a `-long` or
+`-extralong` run.
 
 ## The opening picture and cgsixdemo
 

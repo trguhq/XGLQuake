@@ -32,6 +32,20 @@ int XGetWindowAttributes(Display *display, Window window, XWindowAttributes *att
     return 1;
 }
 int XSync(Display *display, Bool discard) { (void)display; (void)discard; ++syncs; return 0; }
+/* Raising the window uncovers it when the test says it can be uncovered. */
+static int raises, raise_uncovers;
+int XRaiseWindow(Display *display, Window window)
+{
+    (void)display;
+    assert(window == b.window && window);
+    ++raises;
+    if (raise_uncovers) {
+        queue[queued].type = VisibilityNotify;
+        queue[queued].xvisibility.state = VisibilityUnobscured;
+        ++queued;
+    }
+    return 1;
+}
 KeySym XLookupKeysym(XKeyEvent *event, int index) { (void)event; (void)index; return 0; }
 /* A resize would reach XGL; none of these events is one. */
 void xgl_object_set(Xgl_object object, ...) { (void)object; assert(!"no XGL state is set here"); }
@@ -54,6 +68,7 @@ static void reset(void)
     b.window = 9; b.wm_delete = 77;
     memset(queue, 0, sizeof(queue));
     queued = taken = syncs = 0;
+    raises = raise_uncovers = 0;
     shown_width = 320; shown_height = 240;
     now = 0;
 }
@@ -89,6 +104,18 @@ int main(void)
     shown_width = 300;
     assert(!wait_window(320, 240));
     assert(!b.quit && strstr(b.error, "not visible and unobscured within 5 seconds"));
+    assert(strstr(b.error, "asked for 320x240, the window is 300x240, shown, not covered") && !raises);
+    /* A window that grew under another is raised, once, and then serves. */
+    reset();
+    queue[0].type = VisibilityNotify; queue[0].xvisibility.state = VisibilityPartiallyObscured; queued = 1;
+    raise_uncovers = 1;
+    assert(wait_window(320, 240));
+    assert(raises == 1 && !b.obscured && !b.errors && !b.error[0]);
+    /* One that stays covered is given up on, and the message says so. */
+    reset();
+    queue[0].type = VisibilityNotify; queue[0].xvisibility.state = VisibilityPartiallyObscured; queued = 1;
+    assert(!wait_window(320, 240));
+    assert(raises == 1 && strstr(b.error, "the window is 320x240, shown, partly covered by another window"));
     /* The same holds once the run is under way. */
     reset();
     destroyed(6);

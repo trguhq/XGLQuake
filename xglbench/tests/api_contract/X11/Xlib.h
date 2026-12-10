@@ -31,7 +31,7 @@ enum {
     ExposureMask, StructureNotifyMask, KeyPressMask, VisibilityChangeMask,
     InputOutput, CWColormap, CWBackPixel, CWBorderPixel, CWBackingStore,
     CWEventMask, ClientMessage, DestroyNotify, ConfigureNotify, Expose,
-    VisibilityNotify, VisibilityUnobscured, KeyPress, IsViewable
+    VisibilityNotify, VisibilityUnobscured, VisibilityPartiallyObscured, KeyPress, IsViewable
 };
 Display *XOpenDisplay(const char *);
 int XCloseDisplay(Display *);
@@ -54,6 +54,7 @@ int XNextEvent(Display *, XEvent *);
 int XGetWindowAttributes(Display *, Window, XWindowAttributes *);
 int XResizeWindow(Display *, Window, unsigned int, unsigned int);
 int XMapRaised(Display *, Window);
+int XRaiseWindow(Display *, Window);
 int XStoreName(Display *, Window, const char *);
 Atom XInternAtom(Display *, const char *, Bool);
 int XSetWMProtocols(Display *, Window, Atom *, int);

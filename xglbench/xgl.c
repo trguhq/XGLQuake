@@ -769,9 +769,11 @@ static int wait_window(int width, int height)
     XEvent event;
     fd_set readfds;
     struct timeval timeout;
-    int fd;
+    char seen[192];
+    int fd, raised;
     deadline = xb_now() + 5.0;
     fd = ConnectionNumber(b.display);
+    raised = 0;
     do {
         if (xb_cancel_requested()) return 0;
         while (!xb_cancel_requested() && XPending(b.display)) {
@@ -803,13 +805,26 @@ static int wait_window(int width, int height)
             XSync(b.display, False);
             return 1;
         }
+        /* A window that grew under another, such as the terminal the run
+         * was started from, is brought to the front, once. */
+        if (b.obscured && !raised) {
+            XRaiseWindow(b.display, b.window);
+            XSync(b.display, False);
+            raised = 1;
+        }
         FD_ZERO(&readfds);
         FD_SET(fd, &readfds);
         timeout.tv_sec = 0;
         timeout.tv_usec = 20000;
         (void)select(fd + 1, &readfds, NULL, NULL, &timeout);
     } while (xb_now() < deadline);
-    fail("requested drawable size was not visible and unobscured within 5 seconds");
+    /* Which of the three it was says what to do about it. */
+    sprintf(seen, "requested drawable size was not visible and unobscured within 5 seconds: "
+            "asked for %dx%d, the window is %dx%d, %s, %s", width, height,
+            attributes.width, attributes.height,
+            attributes.map_state == IsViewable ? "shown" : "not shown",
+            b.obscured ? "partly covered by another window even after being raised" : "not covered");
+    fail(seen);
     return 0;
 }
 
