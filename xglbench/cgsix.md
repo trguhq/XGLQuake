@@ -186,9 +186,9 @@ triangles, xglbench 0.9.51) gave:
 So shadows halve the rate there. The slowdown on the Elite3D has not been
 measured.
 
-## The motion
+## Pseudo-physical simulation
 
-The motion goes by the "simulation's" clock, decoupled from the speed at which
+The motion is controlled by the pseudo-physics simulation's clock, decoupled from the speed at which
 images are generated.
 
 - Everything starts where the still picture has it. Each solid sets off at a
