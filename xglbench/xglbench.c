@@ -69,7 +69,7 @@ static void usage(FILE *f)
         "                     the time is then not the picture's alone\n"
         "  -detail N          How finely it is made: 1 coarse, 2 or 3 (default: by device)\n"
         "  -trans, -notrans   Its four solids seen through, 75%% opaque, or not\n"
-        "                     (default: only on a Creator3D or an Elite3D)\n"
+        "                     (default: seen through, wherever XGL blends)\n"
         "  -shadows           Shadows on its walls from every light: the processor finds\n"
         "                     their edges, XGL lights them. More work: its own result\n"
         "  -flash, -noflash   A solid of its that bumps into anything flashes for an\n"

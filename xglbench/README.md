@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.43`). Its last
+The version is the first line of every report (`xglbench 0.9.44`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -294,7 +294,7 @@ Options:
 | `-noanimate` | The opening picture is kept still for 3 seconds instead, and timed as `logo/still`. `-animate`, the default, undoes it: the later of the two given is the one that counts. |
 | `-sound` | The moving picture's [sound](#the-sound) too. Off by default, because the processor makes the sound and the time is then not the picture's alone; the result's note says when it was on. |
 | `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
-| `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. The default is transparent on `Sun:FFB` and `Sun:AFB` (Creator3D, Elite3D) and solid on everything else. The later of the two given is the one that counts. |
+| `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
 | `-flash`, `-noflash` | Whether a solid in the opening picture that bumps into anything flashes for an instant. It does not unless `-flash` is given. The later of the two given is the one that counts. |
 | `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every picture and XGL lights them, so this is more work for both: the result's note says `shadows`. Off by default. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
@@ -389,9 +389,10 @@ two boards are compared at the same `-detail`.
 
 ### Transparent solids
 
-On a Creator3D or an Elite3D the four solids are 75% opaque: a quarter of
-the room, the logo and the other solids behind them shows through. `-trans` asks for the same
-on any device and `-notrans` refuses it on any. This too is XGL's work:
+The four solids are 75% opaque on every device: a quarter of the room, the
+logo and the other solids behind them shows through. `-notrans` draws
+them solid, and `-trans` asks for the default by name. This too is XGL's
+work:
 
 - The room and the logo are drawn first, solid. The solids follow, the
   furthest from the eye first, with `XGL_TRANSP_BLENDED` and
@@ -408,8 +409,10 @@ on any device and `-notrans` refuses it on any. This too is XGL's work:
 The result's note says `solids 75% opaque` when they were, and the two
 ways are different work: half of each solid's triangles are left out and
 the rest are blended. Compare two boards with both at `-trans` or both at
-`-notrans`. XGL reports blending in hardware on a Creator3D and an Elite3D;
-what a ZX or an SX does with `-trans` has not been seen.
+`-notrans`. It has been seen to draw rightly on a ZX, a Creator3D and an
+Elite3D, and is taken to be something every XGL device does; before
+0.9.44 it was the default only on the last two. What an SX does with it
+has not been seen.
 
 ### Wall shadows
 

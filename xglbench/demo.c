@@ -55,16 +55,15 @@ static int logo_detail(const xb_options *o)
 }
 
 /* How much shows through the picture's solids: a quarter, which leaves them
- * 75% opaque, where it is asked for or the device is a Creator3D or an
- * Elite3D, which blend in hardware; and nothing where it is refused or XGL
- * says the device cannot blend. */
+ * 75% opaque, on every device unless it is refused: a ZX, a Creator3D and
+ * an Elite3D have all been seen to blend them rightly. Nothing shows
+ * through where XGL says the device cannot blend. */
 static float logo_clear(const xb_options *o)
 {
     static int said;
     const char *device;
     device = xb_backend_device();
     if (o->notrans) return 0;
-    if (!o->trans && strncmp(device, "Sun:FFB", 7) && strncmp(device, "Sun:AFB", 7)) return 0;
     if (xb_backend_blends()) return .25f;
     if (o->trans && !said) {
         fprintf(stderr, "-trans: XGL reports no transparency on %s; the solids are not seen through.\n", device);
@@ -286,7 +285,7 @@ static void usage(FILE *f)
         "  -fps               Pictures a second, in a corner, in XGL stroke text\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n"
         "  -trans             The four solids seen through, 75%% opaque, blended by XGL:\n"
-        "  -notrans           the default on a Creator3D or an Elite3D; or not, anywhere\n"
+        "  -notrans           the default wherever XGL blends; or not\n"
         "  -shadows           Shadows on the walls from every light: the processor finds\n"
         "                     their edges, XGL lights them\n"
         "  -flash, -noflash   A solid that bumps into anything flashes for an instant,\n"
