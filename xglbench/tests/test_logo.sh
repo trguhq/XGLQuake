@@ -65,6 +65,8 @@ grep '^summary,320,240,"logo/animated",ok,-1,' "$test_dir/moving.csv" >/dev/null
 grep 'Logo moving, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the moving picture"
 awk '/^Logo moving, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the moving picture's summary row does not fit 80 columns"
+grep '^Logo moving, 4,072 lit triangles .* 44,500/s, 91.4 ms  *[0-9.>]*x*$' "$out" >/dev/null ||
+    fail "the moving picture is not set beside the ZX's"
 grep '^1 of 1 planned cases completed' "$out" >/dev/null || fail "the picture was counted as a case"
 test "$(count "text ")" = 0 || fail "the benchmark's picture has text on it"
 # Its line is after the table's heading and before the first case's.
@@ -90,6 +92,8 @@ grep '^summary,320,240,"logo/still",ok,-1,' "$test_dir/still.csv" >/dev/null || 
 grep 'Logo picture, 4,072 lit triangles' "$out" >/dev/null || fail "the summary sheet omits the still picture"
 awk '/^Logo picture, / { seen = 1; if (length($0) > 79) bad = 1 } END { exit bad || !seen }' "$out" ||
     fail "the still picture's summary row does not fit 80 columns"
+grep '^Logo picture, 4,072 lit triangles .* not measured$' "$out" >/dev/null ||
+    fail "the still picture was set beside the ZX's moving one"
 # Three seconds of it, nearly all waiting: 0.1 second at a time.
 test "$(grep -c '^clock-sleep 0.100000000' "$log")" -ge 25 || fail "the still picture was not left up"
 # The later of the two is the one that counts.

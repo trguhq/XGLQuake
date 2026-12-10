@@ -89,7 +89,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.43`). Its last
+The version is the first line of every report (`xglbench 0.9.44`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -1315,28 +1315,30 @@ two runs in [hardware](../docs/hardware.md#creator3d):
 
 ```
 Summary for 320x240 on Sun:FFB (synthetic tests, not Quake FPS)
-Sun ZX: in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.
+Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.
 ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.
 /s: in one second. us: microseconds. Mpixel: a million pixels.
 Measure                           This board           Sun ZX             ZX=1x
-Small smooth triangles, unlit     566,000/s, 1.77 us   236,000/s, 4.24 us  2.4x
-The same in strips of 32          1,470,000/s, 0.68 us not measured
-One drawing call                  4.9 us               33 us               6.7x
-Illumination, no light on         +1.18 us a triangle  +2.3 us             1.9x
+Small smooth triangles, unlit     566,000/s, 1.77 us   231,000/s, 4.32 us  2.4x
+The same in strips of 32          1,470,000/s, 0.68 us 316,000/s, 3.17 us  4.7x
+One drawing call                  4.9 us               0.2 us
+Illumination, no light on         +1.18 us a triangle  +1.77 us            1.5x
 Each point light                  +1.45 us a triangle  +1.84 us            1.3x
-Change between lit and unlit      16 us                540 us               34x
-Filling, 1,086-pixel triangles    68.5 Mpixel/s        not measured
-Clear, color and depth            0.06 ms              0.42 ms             6.6x
-Clear, depth only                 0.06 ms              2.80 ms              44x
-Blending, four large layers       1.01x opaque time    not measured
-Frame: 2,048 triangles and HUD    6.3 ms to draw       not measured
-Buffer switches (display's rate)  60.1/s, 16.63 ms     76.2/s, 13.12 ms
+Change between lit and unlit      16 us                513 us               32x
+Filling, 1,086-pixel triangles    68.5 Mpixel/s        26.4 Mpixel/s       2.6x
+Clear, color and depth            0.06 ms              1.58 ms, varies      26x
+Clear, depth only                 0.06 ms              2.89 ms              48x
+Blending, four large layers       1.01x opaque time    1.24x opaque time
+Frame: 2,048 triangles and HUD    6.3 ms to draw       13.2 ms to draw     2.1x
+Buffer switches (display's rate)  60.1/s, 16.63 ms     66.4/s, 15.05 ms
 ```
 
 From 0.9.29 the sheet is laid out for an 80-column terminal: no line is
 longer than 79 characters. To fit, a rate is written `566,000/s`, a cost
 added to each triangle `+1.18 us`, and the depth-only clear gives its time
-alone, without the pixels a second it works out to.
+alone, without the pixels a second it works out to. From 0.9.44 every row
+has a ZX figure, from one run on the ZX; before that five rows said "not
+measured".
 
 | Row | From the cases | What it says |
 | --- | --- | --- |
@@ -1347,7 +1349,7 @@ alone, without the pixels a second it works out to.
 | Each point light | `lit-point-1` to the most lights run | What each further point light adds to a lit triangle. |
 | Change between lit and unlit | `probe/state/lit-unlit-grouped`, `-alternating` | The cost of one change of state. |
 | Filling | `fill/large/z-on` | Million pixels a second, from triangles large enough that pixels set the time. |
-| Clear, color and depth; depth only | `overhead/color-depth-clear`, `overhead/depth-clear` | The time of one clear. The ZX's depth-only time is worked out for this window from its 27 million pixels a second. |
+| Clear, color and depth; depth only | `overhead/color-depth-clear`, `overhead/depth-clear` | The time of one clear. The ZX's depth-only time is worked out for this window from its 26.6 million pixels a second. |
 | Blending, four large layers | the two `transparency/*/far-to-near` cases | Blended time over opaque time. |
 | Frame | `frame/cached/depth-1` | Drawing time of a whole frame, clear and HUD included, without the buffer switch. |
 | Buffer switches | `overhead/swap` | How many a second: the display's rate, which no frame rate can pass. |
@@ -1356,19 +1358,31 @@ A row appears when its cases ran and passed, so the quick profile gives a
 shorter sheet than medium: it has no state change, no depth-only clear and
 no strips of 32.
 
-The ZX column is what xglbench measured in November 2026 on a SPARCstation
-10 with one 60 MHz SM61 and a Sun ZX in a 320x240 window, as
-[hardware](../docs/hardware.md#sun-zx) records it: measurements of one
-machine, not specifications. "Not measured" means that run did not include
-the case. The last column is the ZX's time over this board's, so 2.4x is
-2.4 times as fast as the ZX and 0.50x half as fast. Read it row by row:
-there is no single figure for a board, because a board may be 2 times the
-ZX at triangles and 30 times at changes of state.
+The ZX column is one run: the medium profile of xglbench 0.9.42 in
+December 2026 on a SPARCstation 10 with two 60 MHz SM61s (xglbench draws
+from one of them) and a Sun ZX in a 320x240 window, as
+[hardware](../docs/hardware.md#the-december-2026-run) records it. They are
+measurements of one machine, not specifications, and each is worked out the
+way the sheet works out the board's own figure, so that the same run on that
+machine gives 1.0x in every row. The last column is the ZX's time over this
+board's, so 2.4x is 2.4 times as fast as the ZX and 0.50x half as fast. Read
+it row by row: there is no single figure for a board, because a board may be
+2 times the ZX at triangles and 30 times at changes of state.
 
 - In a window other than 320x240 the triangles are larger than the ZX's
   were, and the sheet says so. The depth-only clear is set beside what the
-  ZX would take for that many pixels; the ZX's combined clear is a fast
-  path that takes the same at any size.
+  ZX would take for that many pixels.
+- The ZX's combined clear reads `1.58 ms, varies`: the two trials of that
+  run gave 0.66 and 2.50 ms, and November's runs 0.42 ms. Take the last
+  column of that row as rough.
+- A drawing call cost the ZX 0.2 us in that run, which is less than the
+  trials differ by. A cost under half a microsecond, the ZX's or the
+  board's, is shown with nothing in the last column.
+- Blending is each board's blended time over its own opaque time, so it too
+  has nothing in the last column: compare the two figures as they stand.
+- The frame is set beside the ZX's only when it has the ZX's 2,048
+  triangles, and the opening picture only when it is the moving one of
+  4,072; otherwise the row says "not measured".
 - The buffer switch has no figure in the last column: it is the display's
   rate, a setting, not the board's speed.
 - These are synthetic tests. They say what a triangle, a light or a pixel

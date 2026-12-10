@@ -177,10 +177,60 @@ run on the device.
 Each call costs about 33 µs on top of its triangles, so batching matters far
 more than the choice of batched primitive.
 
-Those are flat triangles. Whether strips or triangle lists pay for the
-smooth-shaded triangles the renderer draws has not been measured; the
-`probe/mesh` cases of [xglbench](../xglbench/README.md#hardware-probes) are
-there to find out.
+Those are flat triangles, and the 33 µs is what a call of `xgl_polygon`
+for each triangle costs. For the smooth-shaded triangles the renderer
+draws, [the December 2026 run](#the-december-2026-run) measured strips,
+triangle lists and batched polygon calls.
+
+### The December 2026 run
+
+One further run, the medium profile of xglbench 0.9.42, was made in
+December 2026 with the second SM61 fitted (xglbench draws from one
+processor) and the display at 66.4 switches a second. Its figures are the
+"Sun ZX" column of xglbench's
+[summary sheet](../xglbench/README.md#the-summary-sheet). All 34 cases
+passed their picture checks.
+
+| 320x240 | December 2026 | November 2026 |
+| --- | ---: | ---: |
+| Buffer switch period | 15.05 ms, 66.4 a second | 13.12 ms, 76.2 a second |
+| Unlit smooth triangle, three points | 4.32 µs | 4.2 µs |
+| The same in strips of 8 or of 32 | 3.17 µs | not measured |
+| The same in strips of 2 | 5.05 µs | not measured |
+| The same as a triangle list | 4.1 to 4.2 µs | not measured |
+| Illumination with no light on, added | 1.77 µs | 2.3 µs |
+| Each point light, added | 1.84 µs, up to sixteen | 1.8 µs, up to four |
+| Change between lit and unlit | 0.51 ms | 0.54 ms |
+| Filling, triangles of 1,086 pixels | 26.4 million pixels a second | not measured |
+| Clear, color and depth | 0.66 and 2.50 ms in its two trials | 0.42 ms |
+| Clear, depth only | 2.89 ms | 2.8 ms |
+| Clear within 80% of the window | 2.31 ms | 2.3 ms |
+| Four large blended layers | 1.24 times the opaque time | not measured |
+| 2,048 small blended triangles | 0.97 times the opaque time | not measured |
+| Frame of 2,048 triangles and HUD, drawing | 13.2 ms | not measured |
+| Opening picture in motion, 4,072 lit triangles | 91.4 ms | not measured |
+
+What it adds to the November runs:
+
+- **Strips pay for smooth triangles.** From three triangles a strip they
+  take 3.17 µs a triangle against 4.42 as polygons, 28% less, and a longer
+  strip gains nothing more. Strips of two are slower than polygons. This
+  answers the question left open under
+  [Submission calls](#submission-calls).
+- **A batched call costs next to nothing.** 256 `xgl_multi_simple_polygon`
+  calls of 8 triangles took 0.04 ms longer than 8 calls of 256, about
+  0.2 µs a call and less than the trials differ by. The 33 µs above is the
+  cost of sending each triangle with its own `xgl_polygon` call.
+- **Pixels: 26.4 million a second**, the same rate as the slow clears.
+  Triangles of 16 pixels take 6.1 µs each (512 at a time), of 100 pixels
+  7.3 µs and of 1,024 pixels 39 µs.
+- **Blending costs pixels only.** Small blended triangles take no longer
+  than opaque ones; four layers that each cover more than half the window
+  take 24% longer.
+- **The combined clear was not steady.** Its two trials averaged 0.66 and
+  2.50 ms, where November's gave 0.42 ms throughout. Whether the fast
+  path was lost for part of this run is not known; the opening picture
+  xglbench now draws first is one thing that differs.
 
 ### Native stroke text
 
@@ -598,8 +648,10 @@ of the band, not the row where they meet.
   call to the board here. The renderer does not use it: walls and sprites
   go out with `xgl_multi_simple_polygon` and models as strips.
 - A call costs 3 to 5 µs on top of its triangles (4.9 for a polygon call,
-  3.3 to 4.1 for a strip), where the ZX's costs 33. Batching matters far
-  less here.
+  3.3 to 4.1 for a strip). Measured the same way, a polygon call on the ZX
+  costs too little to tell (see
+  [the December 2026 run](#the-december-2026-run)); the ZX's 33 µs is what
+  one `xgl_polygon` call for each triangle costs, which is another thing.
 - What costs is the points. Three points a triangle as polygons take
   1.75 µs; a strip of 32, with little more than one point a triangle, takes
   0.68 µs, 2.6 times as fast. Strips beat polygons from four triangles a
