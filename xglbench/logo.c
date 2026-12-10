@@ -431,7 +431,8 @@ static void logo_sun(int detail)
  * or, with no depth, a hole, made by logo_dsub; 16 is a PC's bracket for two
  * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus;
  * 18 an oscillator's can, 19 an electrolytic capacitor and 20 a ceramic one,
- * by logo_can, logo_tin and logo_ceramic. Their box is only how far they reach. */
+ * by logo_can, logo_tin and logo_ceramic; 21 a PC board's edge fingers, by
+ * logo_fingers. Their box is only how far they reach. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
@@ -450,8 +451,8 @@ static const short logo_pgc[][11] = {
     {-666, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
     {-666, -195,  -3,  170,  195,   3,  0, 1, 1, 0, 0},
     {-666, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
-    { 210,  195, -43,  520,  225, -37,  5 + LOGO_WHOLE, 1, 1, 0, 0},
-    { 210,  195,  37,  520,  225,  43,  5 + LOGO_WHOLE, 1, 1, 0, 0},
+    { 210,  195, -43,  520,  225, -37, 21, 1, 1, 0, 0},
+    { 210,  195,  37,  520,  225,  43, 21, 1, 1, 0, 0},
     { 644, -225, -122, 689,  247,  43, 16, 1, 1, 0, 0},
     { 647, -170, -15,  682,  -50,  35, 13, 1, 1, 0, 0},
     { 600, -170, -15,  644,  -50,  37,  3, 1, 1, 0, 0},
@@ -1006,6 +1007,35 @@ static int logo_metal(int first, int count)
     return last - end;
 }
 
+/* A PC board's edge fingers, from its row: the tab along its edge in the
+ * board's color, 0.01 inch thinner each side than the row, and over both
+ * its faces, at the row's, a gold finger 0.06 inch wide every tenth of an
+ * inch, from 0.02 inch off the tab's root to 0.03 short of the edge. At
+ * the least detail the tab is the row, gold all over. */
+static void logo_fingers(const double *a, const double *b, int detail)
+{
+    double x, z, p[3], q[3];
+    int i, side, n = (int)((b[0] - a[0]) / 10 + .5);
+    logo_paint = logo_paints[5];
+    if (detail < 2) { logo_box(a, b, 1, 1, 1); return; }
+    for (i = 0; i < 3; ++i) { p[i] = a[i]; q[i] = b[i]; }
+    p[2] += 1; q[2] -= 1;
+    logo_paint = logo_paints[0];
+    logo_box(p, q, 1, 1, 1);
+    logo_paint = logo_paints[5];
+    for (side = -1; side < 2; side += 2) {
+        z = side < 0 ? a[2] : b[2];
+        for (i = 0; i < n; ++i) {
+            x = a[0] + 10 * i + 2;
+            logo_corner(x, a[1] + 2, z, 0, 0, side);
+            logo_corner(x + 6, a[1] + 2, z, 0, 0, side);
+            logo_corner(x, b[1] - 3, z, 0, 0, side);
+            logo_corner(x + 6, b[1] - 3, z, 0, 0, side);
+            logo_sheet(1, 1);
+        }
+    }
+}
+
 static void logo_card(int which, int detail)
 {
     const short (*row)[11] = logo_cards[which].row;
@@ -1030,6 +1060,7 @@ static void logo_card(int which, int detail)
                 if (paint == 18) { logo_can(a, b, detail); continue; }
                 if (paint == 19) { logo_tin(a, b, detail); continue; }
                 if (paint == 20) { logo_ceramic(a, b, detail); continue; }
+                if (paint == 21) { logo_fingers(a, b, detail); continue; }
                 if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
