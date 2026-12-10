@@ -2703,7 +2703,7 @@ size_t xb_backend_logo(const xb_logo *logo, int fresh)
         ++count;
     }
     /* A board in the logo's place has its bare metal drawn straight after
-     * the rest of it, placed as it is and polished as the logo is. */
+     * the rest of it, placed as it is and polished as metal. */
     for (i = pieces = 0; i < XB_LOGO_PARTS; ++i) {
         piece[pieces++] = &logo->parts[order[i]];
         if (order[i] == 1 && logo->metal.triangles > 0) { piece[pieces++] = &logo->metal; ++solid; }

@@ -231,7 +231,7 @@ static void draw(const xb_logo *logo, int fresh)
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
     /* A board's bare metal: all of it, straight after the board, placed as
-     * it is and polished as the logo is. The logo has none. */
+     * it is and polished as metal. The logo has none. */
     assert(part_triangles[XB_LOGO_PARTS] == (unsigned int)logo->metal.triangles);
     if (logo->metal.triangles) {
         i = XB_LOGO_PARTS;
@@ -433,8 +433,8 @@ int main(void)
     assert(shade_triangles == 0);
 
     /* A board in the logo's place, moved: its bare metal drawn straight
-     * after the rest of it, in the same place, shining as the logo does,
-     * the rest of it painted. */
+     * after the rest of it, in the same place, shining more and more
+     * broadly than the rest of it, which is painted. */
     xb_logo_card(XB_LOGO_GX);
     assert(xb_logo_build(&logo, 640, 480, 2) && logo.metal.triangles > 0);
     xb_logo_move(&logo, 2.5);
@@ -442,7 +442,7 @@ int main(void)
     draw(&logo, 1);
     assert(model_writes == before + XB_LOGO_PARTS && part_drawn[XB_LOGO_PARTS] == 2);
     assert(part_shine[1] < part_shine[XB_LOGO_PARTS] && part_matte[1] == 1 && part_matte[XB_LOGO_PARTS] < 1);
-    assert(part_sheen[XB_LOGO_PARTS].rgb.b > part_sheen[XB_LOGO_PARTS].rgb.r);
+    assert(part_power[XB_LOGO_PARTS] < part_power[1] && part_sheen[XB_LOGO_PARTS].rgb.r == 1);
     xb_logo_card(0);
     xb_logo_build(&logo, 640, 480, 2);
 

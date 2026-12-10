@@ -436,10 +436,10 @@ static void logo_sun(int detail)
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
     {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
-    {.56f, .56f, .53f}, {.86f, .66f, .26f},             /* pins and solder; gold */
-    {.66f, .68f, .72f}, {.95f, .70f, .10f},             /* steel; yellow */
+    {.68f, .68f, .65f}, {.86f, .66f, .26f},             /* pins and solder; gold */
+    {.78f, .80f, .85f}, {.95f, .70f, .10f},             /* steel; yellow */
     {.15f, .30f, .80f}, {.08f, .10f, .16f},             /* blue; the handles */
-    {.50f, .48f, .55f}, {.60f, .58f, .64f},             /* grey ceramic; the SunGX's lid */
+    {.50f, .48f, .55f}, {.72f, .70f, .76f},             /* grey ceramic; the SunGX's lid */
     {.17f, .17f, .18f}, {.10f, .13f, .42f}              /* a socket's face; navy */
 };
 static const short logo_pgc[][11] = {
@@ -564,6 +564,10 @@ static const struct { const short (*row)[11]; int rows; double inch; } logo_card
     {logo_gx, sizeof(logo_gx) / sizeof(logo_gx[0]), .205}
 };
 static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
+/* A board's bare metal shines more than its paint, its highlights white and
+ * broad: its plates are flat and have few corners, and XGL lights only
+ * those, so that a highlight as tight as the logo's is seldom seen there. */
+static const float logo_metal_gloss[4] = {1, 7, .6f, .6f};
 
 /* A box from corner a to corner b: every face, or all but the one toward
  * +z, or for one with no depth its face toward -z; its faces across z cut
@@ -986,7 +990,7 @@ static int logo_bare(const xb_logo_corner *c)
 }
 
 /* A board's bare metal goes to the end of its triangles from `first`, to
- * be drawn polished as the logo is. How many triangles it is. */
+ * be drawn polished as metal. How many triangles it is. */
 static int logo_metal(int first, int count)
 {
     xb_logo_corner t[3], *c;
@@ -2162,10 +2166,9 @@ int xb_logo_build(xb_logo *logo, int width, int height, int detail)
                                     logo_metal(logo->parts[1].first, logo->parts[1].triangles);
             logo->parts[1].triangles -= logo->metal.triangles;
             logo->metal.first = logo->parts[1].first + logo->parts[1].triangles;
-            logo->metal.shine = logo_gloss[1][0]; logo->metal.power = logo_gloss[1][1];
-            logo->metal.glow = logo_gloss[1][2]; logo->metal.matte = logo_gloss[1][3];
-            logo->metal.sheen.r = logo_steel[0]; logo->metal.sheen.g = logo_steel[1];
-            logo->metal.sheen.b = logo_steel[2];
+            logo->metal.shine = logo_metal_gloss[0]; logo->metal.power = logo_metal_gloss[1];
+            logo->metal.glow = logo_metal_gloss[2]; logo->metal.matte = logo_metal_gloss[3];
+            logo->metal.sheen.r = logo->metal.sheen.g = logo->metal.sheen.b = 1;
         }
         if (i >= 2) {
             logo->parts[i].lamp.r = logo_lamp_color[i - 2][0];

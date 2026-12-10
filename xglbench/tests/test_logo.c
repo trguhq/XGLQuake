@@ -69,8 +69,9 @@ static void made(int width, int height, int detail, int *triangles)
             sum += logo.metal.triangles;
         }
     }
-    check(!logo_model || (logo.metal.shine == logo_gloss[1][0] && logo.metal.matte < 1 &&
-                          logo.metal.sheen.b > logo.metal.sheen.r), "a board's bare metal shines as the logo does");
+    check(!logo_model || (logo.metal.shine > logo.parts[1].shine && logo.metal.power < logo.parts[1].power &&
+                          logo.metal.matte < 1 && logo.metal.sheen.r == 1 && logo.metal.sheen.b == 1),
+          "a board's bare metal shines more than its paint, broadly and white");
     /* The logo is steel: less of the lights than a painted thing, strong
      * highlights, a little cool. A board in its place is painted. */
     check(logo_model ? logo.parts[1].matte == 1 && logo.parts[1].sheen.b == logo.parts[1].sheen.r :
