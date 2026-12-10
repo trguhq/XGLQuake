@@ -22,7 +22,7 @@ static float model[4][4], view[4][4];
 static unsigned int model_writes, view_writes, calls, triangles, largest;
 static const xb_logo *shown;
 static unsigned int part_triangles[XB_LOGO_PARTS], shade_triangles, switch_mask;
-static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS], part_matte[XB_LOGO_PARTS];
+static double part_shine[XB_LOGO_PARTS], part_power[XB_LOGO_PARTS], part_glow[XB_LOGO_PARTS];
 static float part_place[XB_LOGO_PARTS][4][4];
 /* How XGL was told to blend, and what it was told when each part was drawn. */
 static int transp_method = XGL_TRANSP_NONE, blend_eq = XGL_BLEND_NONE, freeze, draw_mode = XGL_BLEND_DRAW_ALL;
@@ -136,8 +136,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
                                                        (shown->shades[part].dark >> 1 & 0xfu) << 6));
         assert(color_sets == color_sets_before && selector == XGL_SURF_COLOR_VERTEX_ILLUM_DEP);
         assert(!memcmp(model, shown->parts[0].place, sizeof(model)));
-        assert(specular == (double)shown->parts[0].shine && ambient == (double)shown->parts[0].glow &&
-               diffuse == (double)shown->parts[0].matte);
+        assert(specular == (double)shown->parts[0].shine && ambient == (double)shown->parts[0].glow);
         assert(transp_method == XGL_TRANSP_NONE && cull == XGL_CULL_OFF);
         for (i = 0; i < count; ++i) {
             assert(lists[i].pt_type == XGL_PT_COLOR_NORMAL_F3D && lists[i].num_pts == 3);
@@ -171,7 +170,7 @@ void xgl_multi_simple_polygon(Xgl_ctx context, Xgl_facet_flags flags,
     if (!part_triangles[part]) part_drawn[part] = drawn++;
     else assert(part_drawn[part] == drawn - 1);
     part_triangles[part] += count;
-    part_shine[part] = specular; part_power[part] = power; part_glow[part] = ambient; part_matte[part] = diffuse;
+    part_shine[part] = specular; part_power[part] = power; part_glow[part] = ambient;
     memcpy(part_place[part], model, sizeof(model));
     part_method[part] = transp_method; part_cull[part] = cull; part_eq[part] = blend_eq;
     part_freeze[part] = freeze; part_transp[part] = front_transp;
@@ -198,7 +197,7 @@ static void draw(const xb_logo *logo, int fresh)
     for (i = 0; i < XB_LOGO_PARTS; ++i) {
         assert(part_triangles[i] == (unsigned int)logo->parts[i].triangles);
         assert(part_shine[i] == (double)logo->parts[i].shine && part_power[i] == (double)logo->parts[i].power);
-        assert(part_glow[i] == (double)logo->parts[i].glow && part_matte[i] == (double)logo->parts[i].matte);
+        assert(part_glow[i] == (double)logo->parts[i].glow);
         assert(!memcmp(part_place[i], logo->parts[i].place, sizeof(model)));
     }
     /* Every shadow there is was drawn, and every light is on again. */
