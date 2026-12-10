@@ -1895,17 +1895,29 @@ static int norest_agreed(double drawing)
 
 /* The summary sheet: what the board does in the units a reader thinks in,
  * beside a Sun ZX taken as 1.0x. The ZX's figures are measurements, not
- * specifications: xglbench runs of November 2026 on a SPARCstation 10 with
- * one 60 MHz SM61 in a 320x240 window, as docs/hardware.md records them.
- * What was not measured there has no figure here. */
-#define XB_ZX_TRIANGLE_US 4.24     /* 2,048 unlit smooth triangles of 22 pixels in 8.69 ms */
-#define XB_ZX_LIT_US 2.3           /* ambient light only, 13.3 to 13.6 ms, less the unlit time */
-#define XB_ZX_LIGHT_US 1.84        /* one point light 15.7 ms, four 27.0 ms */
-#define XB_ZX_CALL_US 33.0
-#define XB_ZX_STATE_US 540.0
-#define XB_ZX_CLEAR_MS .42         /* the board's fast clear: the same in a larger window */
-#define XB_ZX_DEPTH_CLEAR_MPIXEL 27.4 /* 320x240 in 2.8 ms: grows with the window */
-#define XB_ZX_SWITCH_MS 13.12
+ * specifications: the medium profile of xglbench 0.9.42, December 2026, on a
+ * SPARCstation 10 with two 60 MHz SM61s (xglbench draws from one) in a
+ * 320x240 window, as docs/hardware.md records it. Each is worked out as the
+ * sheet works out the board's own, so that run on that machine gives 1.0x. */
+#define XB_ZX_TRIANGLE_US 4.323    /* 2,048 unlit smooth triangles of 22 pixels in 8.85 ms */
+#define XB_ZX_STRIP32_US 3.166     /* the same as 64 strips of 32, 6.48 ms */
+#define XB_ZX_STRIP8_US 3.156      /* as 256 strips of 8, 6.46 ms */
+#define XB_ZX_CALL_US .2           /* 256 polygon calls 9.08 ms, 8 calls 9.04: within the scatter */
+#define XB_ZX_LIT_US 1.7651        /* ambient light only, 12.47 ms, less the unlit time */
+#define XB_ZX_LIGHT_US 1.84        /* one point light 15.5 ms, sixteen 72.2 ms */
+#define XB_ZX_STATE_US 513.0       /* 16 changes a frame 20.27 ms, 2 changes 13.09 ms */
+#define XB_ZX_FILL_MPIXEL 26.4     /* 512 triangles of 1,086 pixels in 21.0 ms */
+#define XB_ZX_CLEAR_MS 1.58        /* its two trials gave 0.66 and 2.50 ms: it varies */
+#define XB_ZX_DEPTH_CLEAR_MPIXEL 26.6 /* 320x240 in 2.89 ms: grows with the window */
+#define XB_ZX_BLEND_TIMES 1.24     /* four large layers, 7.94 ms blended against 6.42 opaque */
+#define XB_ZX_FRAME_MS 13.25       /* frame/cached/depth-1 with 2,048 triangles */
+#define XB_ZX_FRAME_TRIANGLES 2048
+#define XB_ZX_LOGO_MS 91.44        /* the moving opening picture, 4,072 triangles */
+#define XB_ZX_LOGO_TRIANGLES 4072
+#define XB_ZX_SWITCH_MS 15.05
+/* A cost under this many microseconds is within the scatter of the trials
+ * it comes from: it is shown, and nothing is set beside it. */
+#define XB_SUMMARY_LEAST_US .5
 
 /* A whole number with commas: a rate to three figures, a count as it is. */
 static const char *summary_number(double value, int exact, char *text)
@@ -1931,7 +1943,18 @@ static const char *summary_times(double zx, double here, char *text)
     double times;
     if (!(zx > 0) || !(here > 0)) { text[0] = '\0'; return text; }
     times = zx / here;
-    sprintf(text, times >= 9.95 ? "%.0fx" : times >= .995 ? "%.1fx" : "%.2fx", times);
+    if (times >= 9999.5) strcpy(text, ">9999");   /* the column is five wide */
+    else sprintf(text, times >= 9.95 ? "%.0fx" : times >= .995 ? "%.1fx" : "%.2fx", times);
+    return text;
+}
+
+/* Triangles a second and the microseconds of one, or the rate alone where
+ * both would not fit the column. */
+static const char *summary_rate(double us, char *text)
+{
+    char n[32];
+    sprintf(text, "%s/s, %.2f us", summary_number(1e6 / us, 0, n), us);
+    if (strlen(text) > 20) sprintf(text, "%s/s", n);
     return text;
 }
 
@@ -1970,7 +1993,7 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     area = (double)width * height;
     printf("\nSummary for %dx%d on %s%s(synthetic tests, not Quake FPS)\n", width, height, device,
            strlen(device) > 28 ? "\n" : " ");
-    printf("Sun ZX: in a SPARCstation 10 with one 60 MHz SM61, measured at 320x240.\n"
+    printf("Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.\n"
            "ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.\n"
            "/s: in one second. us: microseconds. Mpixel: a million pixels.\n");
     if (width != 320 || height != 240)
@@ -1978,8 +2001,8 @@ static void summary(const xb_result *r, int count, int width, int height, const 
                "much larger: the triangle rows are not like for like.\n", area / 76800.0);
     unlit = mesh_microseconds(r, count, width, height, "probe/lighting/unlit-color-points", &low, &high);
     if (unlit > 0) {
-        sprintf(here, "%s/s, %.2f us", summary_number(1e6 / unlit, 0, n1), unlit);
-        sprintf(zx, "%s/s, %.2f us", summary_number(1e6 / XB_ZX_TRIANGLE_US, 0, n2), XB_ZX_TRIANGLE_US);
+        summary_rate(unlit, here);
+        summary_rate(XB_ZX_TRIANGLE_US, zx);
         summary_row(&rows, "Small smooth triangles, unlit", here, zx,
                     summary_times(XB_ZX_TRIANGLE_US, unlit, beside));
     }
@@ -1987,8 +2010,15 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         value = mesh_microseconds(r, count, width, height, strip_names[i], &low, &high);
         if (!(value > 0)) continue;
         sprintf(measure, "The same in strips of %d", strip_lengths[i]);
-        sprintf(here, "%s/s, %.2f us", summary_number(1e6 / value, 0, n1), value);
-        summary_row(&rows, measure, here, NULL, "");
+        more = i ? XB_ZX_STRIP8_US : XB_ZX_STRIP32_US;
+        summary_rate(more, zx);
+        /* A time that would print as nothing gives no rate worth the name. */
+        if (value < .005) {
+            summary_row(&rows, measure, "too small to measure", zx, "");
+            break;
+        }
+        summary_rate(value, here);
+        summary_row(&rows, measure, here, zx, summary_times(more, value, beside));
         break;
     }
     few = mesh_microseconds(r, count, width, height, "probe/mesh/polygons-8", &low, &high);
@@ -1997,14 +2027,16 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         value = mesh_call_cost(few, many, 8, 256);
         if (value > 0) sprintf(here, "%.1f us", value);
         else strcpy(here, "too small to measure");
-        sprintf(zx, "%.0f us", XB_ZX_CALL_US);
+        sprintf(zx, "%.1f us", XB_ZX_CALL_US);
+        /* The ZX's is too small to set anything beside; so may this board's be. */
         summary_row(&rows, "One drawing call", here, zx,
-                    summary_times(XB_ZX_CALL_US, value, beside));
+                    summary_times(XB_ZX_CALL_US >= XB_SUMMARY_LEAST_US ? XB_ZX_CALL_US : 0,
+                                  value >= XB_SUMMARY_LEAST_US ? value : 0, beside));
     }
     lit = mesh_microseconds(r, count, width, height, "probe/lighting/lit-lights-off-1", &low, &high);
     if (unlit > 0 && lit > 0) {
         sprintf(here, "%+.2f us a triangle", lit - unlit);
-        sprintf(zx, "%+.1f us", XB_ZX_LIT_US);
+        sprintf(zx, "%+.2f us", XB_ZX_LIT_US);
         summary_row(&rows, "Illumination, no light on", here, zx,
                     summary_times(XB_ZX_LIT_US, lit - unlit, beside));
     }
@@ -2035,19 +2067,20 @@ static void summary(const xb_result *r, int count, int width, int height, const 
         if (value < 100) sprintf(here, "%.1f Mpixel/s", value);
         else sprintf(here, "%s Mpixel/s", summary_number(value, 0, n2));
         sprintf(measure, "Filling, %s-pixel triangles", summary_number(a->area_mean, 1, n1));
-        summary_row(&rows, measure, here, NULL, "");
+        sprintf(zx, "%.1f Mpixel/s", XB_ZX_FILL_MPIXEL);
+        summary_row(&rows, measure, here, zx, summary_times(value, XB_ZX_FILL_MPIXEL, beside));
     }
     a = find_result(r, count, width, height, "overhead/color-depth-clear");
     if (a && a->median > 0) {
         sprintf(here, "%.2f ms", a->median * 1000);
-        sprintf(zx, "%.2f ms", XB_ZX_CLEAR_MS);
+        sprintf(zx, "%.2f ms, varies", XB_ZX_CLEAR_MS);
         summary_row(&rows, "Clear, color and depth", here, zx,
                     summary_times(XB_ZX_CLEAR_MS, a->median * 1000, beside));
     }
     a = find_result(r, count, width, height, "overhead/depth-clear");
     if (a && a->median > 0) {
         value = area / XB_ZX_DEPTH_CLEAR_MPIXEL / 1000;
-        /* The ZX's time is for this window's pixels at its 27 Mpixel a second. */
+        /* The ZX's time is for this window's pixels at its 26.6 Mpixel a second. */
         sprintf(here, "%.2f ms", a->median * 1000);
         sprintf(zx, "%.2f ms", value);
         summary_row(&rows, "Clear, depth only", here, zx,
@@ -2056,14 +2089,21 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = find_result(r, count, width, height, "transparency/opaque/far-to-near");
     b = find_result(r, count, width, height, "transparency/blended-zfreeze/far-to-near");
     if (a && b && a->render_median > 0 && b->render_median > 0) {
+        /* A share of the opaque time on each board, so nothing is set beside it. */
         sprintf(here, "%.2fx opaque time", b->render_median / a->render_median);
-        summary_row(&rows, "Blending, four large layers", here, NULL, "");
+        sprintf(zx, "%.2fx opaque time", XB_ZX_BLEND_TIMES);
+        summary_row(&rows, "Blending, four large layers", here, zx, "");
     }
     a = find_result(r, count, width, height, "frame/cached/depth-1");
     if (a && a->render_median > 0) {
         sprintf(here, "%.1f ms to draw", a->render_median * 1000);
         sprintf(measure, "Frame: %s triangles and HUD", summary_number((double)a->triangles, 1, n1));
-        summary_row(&rows, measure, here, NULL, "");
+        /* The ZX's frame had 2,048 triangles: another count has nothing beside it. */
+        if (a->triangles == XB_ZX_FRAME_TRIANGLES) {
+            sprintf(zx, "%.1f ms to draw", XB_ZX_FRAME_MS);
+            summary_row(&rows, measure, here, zx,
+                        summary_times(XB_ZX_FRAME_MS, a->render_median * 1000, beside));
+        } else summary_row(&rows, measure, here, NULL, "");
     }
     a = &xb_logo_result;
     if (a->passed && a->width == width && a->height == height) {
@@ -2071,7 +2111,14 @@ static void summary(const xb_result *r, int count, int width, int height, const 
                 summary_number((double)a->triangles, 1, n1));
         sprintf(here, "%s/s, %.1f ms",
                 summary_number((double)a->triangles / a->median, 0, n2), a->median * 1000);
-        summary_row(&rows, measure, here, NULL, "");
+        if (strlen(here) > 20) sprintf(here, "%s/s", n2);
+        /* The ZX's was the moving picture at detail 2. */
+        if (a->test.moving && a->triangles == XB_ZX_LOGO_TRIANGLES) {
+            sprintf(zx, "%s/s, %.1f ms",
+                    summary_number(XB_ZX_LOGO_TRIANGLES * 1000.0 / XB_ZX_LOGO_MS, 0, n1), XB_ZX_LOGO_MS);
+            summary_row(&rows, measure, here, zx,
+                        summary_times(XB_ZX_LOGO_MS, a->median * 1000, beside));
+        } else summary_row(&rows, measure, here, NULL, "");
     }
     a = find_result(r, count, width, height, "overhead/swap");
     if (a && a->median > 0) {
