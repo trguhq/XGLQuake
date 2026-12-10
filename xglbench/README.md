@@ -300,7 +300,7 @@ Options:
 | `-detail N` | How finely the opening picture is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
 | `-trans`, `-notrans` | The opening picture's four solids [seen through](#transparent-solids), 75% opaque, or not. They are seen through by default on every device where XGL blends. The later of the two given is the one that counts. |
 | `-flash N`, `-noflash` | When a solid in the opening picture flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`. `-noflash` is `-flash 0`. The later one given is the one that counts. |
-| `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every picture and XGL lights them, so this is more work for both: the result's note says `shadows`. Off by default. |
+| `-shadows` | [Shadows on the opening picture's walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every picture and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; run on an Elite3D. |
 | `-demo` | Show only the opening picture, in motion, in a resizable 512x512 window, until Escape. No case is run and no report is written. With it `-noanimate` keeps the picture still, `-nosound` keeps it quiet and `-fps` shows pictures a second in XGL stroke text. The same as the `cgsixdemo` program. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. |
@@ -547,7 +547,9 @@ picture, not a measurement. The `done` count of a `logo/*` result is
 still the picture's own triangles and not the shadows', and the note says
 `shadows`: compare two boards with both at `-shadows` or both without.
 
-It is off by default, and works on an XGL device when asked for.
+It is off by default because it is costly. It has been run on an Elite3D,
+where it draws as intended and slows the picture a good deal; how much has
+not been measured.
 
 ### The motion
 
