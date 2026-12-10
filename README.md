@@ -23,6 +23,24 @@ with 60MHz SM61 processor and ZX graphics. For comparison, a Sun Ultra 60 with 2
 UltraSPARC II and Elite3D-m6 graphics gets about 120 FPS at 320x240 with `medium` settings
 and 40 FPS at 800x600 with `ultra` graphics settings.
 
+## Contents
+
+- [Quick start](#quick-start)
+  - [Build](#build)
+  - [Game data and launch](#game-data-and-launch)
+  - [config.cfg](#configcfg)
+  - [Quality](#quality)
+  - [Translucent water](#translucent-water)
+  - [Common options](#common-options)
+  - [Measure performance](#measure-performance)
+  - [Measured performance](#measured-performance)
+- [Hardware](#hardware)
+  - [XGL benchmark](#xgl-benchmark)
+  - [Memory limits](#memory-limits)
+  - [Solaris audio and hardware interfaces](#solaris-audio-and-hardware-interfaces)
+  - [SMP](#smp)
+- [More documentation](#more-documentation)
+
 ## Quick start
 
 ### Build
