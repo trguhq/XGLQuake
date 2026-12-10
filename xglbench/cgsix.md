@@ -188,8 +188,8 @@ measured.
 
 ## The motion
 
-The motion goes by the clock, not by the pictures: a slow board shows fewer
-pictures of the same motion, and as many as XGL can finish.
+The motion goes by the "simulation's" clock, decoupled from the speed at which
+images are generated.
 
 - Everything starts where the still picture has it. Each solid sets off at a
   slow pace, turning slowly about each axis. In `cgsixdemo` and `-demo` the
