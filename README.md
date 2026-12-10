@@ -303,10 +303,15 @@ a frame. From 0.1.52 `high` turns it on by default.
 
 ### XGL benchmark
 
-[xglbench](xglbench/README.md) tests basic graphics-card functionality and
-performance and generates reports independently of the game. What it measured
-on the Sun ZX, and how the renderer uses it, is in
+[xglbench](xglbench/README.md) is a standalone XGL benchmark that was used in
+the development of XGLQuake to choose its rendering path. It tests basic
+graphics-card functionality and performance and generates reports
+independently of the game, with a summary that sets a board beside the
+Sun ZX. What it measured on the Sun ZX, and how the renderer uses it, is in
 [Measured on the Sun ZX](docs/hardware.md).
+
+Part of xglbench is an XGL demo showing an animation of the cgsix (GX) boot
+logo: see [cgsix.md](xglbench/cgsix.md).
 
 ### Memory limits
 
