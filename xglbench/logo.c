@@ -87,9 +87,9 @@ static const float logo_gloss[XB_LOGO_PARTS][3] = {
 /* Where each solid starts, from the room's middle and its open side, and
  * how it first lies. Where it heads and how it turns is by chance. */
 static const float logo_start[LOGO_SOLIDS][6] = {
-    {-.40f, -.62f, .62f,   .55f,  .50f,  .15f},
-    { .64f, -.46f, .80f,   .65f,  .00f, -.30f},
-    {-.66f,  .52f, .36f,   .35f,  .00f,  .14f},
+    {-.40f, -.60f, .50f,   .62f,  .68f,  .28f},
+    { .62f, -.44f, .76f,   .30f,  .00f, -.30f},
+    {-.64f,  .50f, .36f,   .35f,  .00f,  .27f},
     { .65f,  .47f, .31f,  2.54f, -.55f, 2.74f}
 };
 
