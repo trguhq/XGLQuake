@@ -88,9 +88,9 @@ gmake XB_NO_DEMO=1
 ```
 
 `logo.c` and `sound.c` are left out, and with them the image's code in
-`demo.c`, `xgl.c` and `xglbench.c` and all of
-[its options](cgsix.md#options) but `-nologo`, which is
-taken and changes nothing. `-help` says how the program was built. The
+`demo.c`, `xgl.c` and `xglbench.c`, `-demo` and all of
+[its options](cgsix.md#options). `-nologo` is still taken, and changes
+nothing. `-help` says how the program was built. The
 cases, the report and the summary sheet are what `-nologo` gives.
 `cgsixdemo` is the image, so `gmake XB_NO_DEMO=1 demo` stops with an error.
 Changing the setting either way compiles the objects again by itself, with
@@ -110,7 +110,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.73`). Its last
+The version is the first line of every report (`xglbench 0.9.74`). Its last
 part goes up by one with every push that changes xglbench's code; a push
 that changes only its documents, such as this one or
 [cgsix.md](cgsix.md), leaves it as it is. The last part runs to 99 before
@@ -294,8 +294,9 @@ ten-second grace period and adaptive idle rule. There is no unlimited mode.
 Choose extra-long when a filtered comparison needs more time, up to its
 45-minute limit.
 
-The benchmark's options are these. The opening image's and the demo's are
-listed apart, with the image, in [cgsix.md](cgsix.md#options).
+The benchmark's options are these. `-demo` and the options that go with it
+are in [cgsix.md](cgsix.md#options): without `-demo` xglbench refuses them,
+for its opening image is made the same way every run.
 
 | Option | Meaning |
 | --- | --- |
@@ -314,6 +315,7 @@ listed apart, with the image, in [cgsix.md](cgsix.md#options).
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
 | `-summary` | Print only the [summary sheet](#summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
+| `-nologo` | No [opening image](cgsix.md#image). Otherwise every run opens with it, and shows it again at its second window size: 5 seconds in motion, made the same way every run and timed as `logo/animated`. Not with `-demo`, which is the image alone. |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. The demo takes it too. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. The demo takes it too. |
 | `-help` | Print usage without opening a display. |
@@ -1147,10 +1149,11 @@ it row by row: there is no single figure for a board, because a board may be
 - Blending is each board's blended time over its own opaque time, so it too
   has nothing in the last column: compare the two figures as they stand.
 - The frame is set beside the ZX's only when it has the ZX's 2,048
-  triangles, and the opening image only when it is the moving one of
-  4,072; otherwise the row says "not measured". The ZX's was drawn
-  without glass: with glass, the default, it is 4,808, and `-noglass`
-  gives the comparison.
+  triangles, and the opening image only when it has the ZX's 4,072;
+  otherwise the row says "not measured". The ZX's image was measured
+  before its solids were glass. As glass it is 4,808 triangles, so the
+  row has the ZX's figure only where XGL cannot blend, until a ZX is
+  measured again.
 - The buffer switch has no figure in the last column: it is the display's
   rate, a setting, not the board's speed.
 - These are synthetic tests. They say what a triangle, a light or a pixel
@@ -1349,11 +1352,13 @@ second and at 76; and that over ten minutes nothing leaves the room, nothing
 is inside anything else, nothing outruns its limit, and the logo is seen
 from in front and from behind; and that the benchmark's start is what is
 written down, whatever the time of day and however many frames are drawn.
-`tests/test_logo.sh` checks `-nologo`, `-animate`, `-detail`, `-demo`,
-`-noanimate`, `-fps` and `-autoreset`, that two runs of the benchmark move the same way and
-two demos do not, the `logo/*` result
-in the report, the CSV and the summary sheet, and `build/cgsixdemo-test`,
-which is `cgsixdemo` with the test double. The test double draws a picture
+`tests/test_logo.sh` checks `-nologo`, and `-demo` with each of its
+options through both `xglbench -demo` and `build/cgsixdemo-test`, which is
+`cgsixdemo` with the test double; that without `-demo` xglbench refuses
+the demo's options, and with it `-nologo`; that two runs of the benchmark
+move the same way and two demos do not; that the benchmark's image is
+glass, without shadows or sound; and the `logo/animated` result in the
+report, the CSV and the summary sheet. The test double draws a picture
 only when `XB_TEST_LOGO` is set, so every other test runs as it did before
 there was one. `build/xglbench-nodemo-test` is xglbench as `XB_NO_DEMO=1`
 builds it, with the test double: `tests/test_nodemo.sh` checks that its
@@ -1366,11 +1371,12 @@ that loudness goes by the speed of the meeting and nothing wraps when everything
 left and right, that the echo follows a knock, fades and stops, that its
 lengths follow the window's shape, and that the same meetings always make
 the same samples. `build/test_logo` checks what the motion reports as having
-met. `tests/test_logo.sh` checks `-sound` and `-nosound` through
+met. `tests/test_logo.sh` checks the demo's `-sound` and `-nosound`, and
+that the benchmark's image is silent, through
 `XB_TEST_SOUND`, which on a host that is not Solaris names a file to be
 given what a device would be. None of this can say what it sounds like.
 
-The same script checks `-trans` and `-notrans`, and the defaults that go by
+The same script checks the demo's `-trans` and `-notrans`, and the defaults that go by
 the device's name, for which `XB_TEST_DEVICE` gives the test double another
 name. `build/test_logo` checks that every triangle goes round the way its
 normals point, and `build/test_native_logo` that mock XGL is asked to draw
@@ -1393,8 +1399,8 @@ throws none of its own solid, and that where two lights' shadows cross
 the wall is out of both and of nothing else. `build/test_native_logo`
 checks that mock XGL is asked to draw each set straight after the room
 with exactly its own lights off, and every light on again after.
-`tests/test_logo.sh` checks the option, the note and the demo's closing
-line.
+`tests/test_logo.sh` checks the option and the demo's closing line, and
+that the benchmark's image has none.
 
 A separate `build/xglbench-profile-test` uses a simulated clock to check all
 profile selections, mandatory idle scheduling, fixed limits despite option

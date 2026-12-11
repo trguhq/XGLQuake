@@ -66,30 +66,27 @@ static void usage(FILE *f)
         "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
 #ifndef XB_NO_DEMO
     fprintf(f,
-        "The opening image, timed before the first case, and the demo:\n"
-        "  -nologo            No opening image (it moves for 5 seconds, the same way\n"
-        "                     every run and at each window size: logo/animated)\n"
-        "  -noanimate         The opening image kept still for 3 seconds (logo/still);\n"
-        "                     -animate, the default, undoes it\n"
-        "  -sound             The moving image's sound too, which the processor makes:\n"
-        "                     the time is then not the render's alone\n"
+        "  -nologo            No opening image: it moves for 5 seconds before the first\n"
+        "                     case, made the same way every run (logo/animated)\n"
+        "The demo, as cgsixdemo:\n"
+        "  -demo              Only the image, moving, in a 512x512 window, until Escape:\n"
+        "                     no tests (\"gmake demo\" builds cgsixdemo). These are for\n"
+        "                     -demo alone; the benchmark's image is always the same:\n"
+        "  -noanimate         A still image\n"
+        "  -nosound           No sound; -sound, the default, undoes it\n"
         "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n");
     fprintf(f,
-        "  -trans, -notrans   Its four solids seen through, or not\n"
+        "  -trans, -notrans   The four solids seen through, or not\n"
         "                     (default: seen through, wherever XGL blends)\n"
         "  -glass             Each solid seen through shows its far side through its\n"
         "                     near side, as glass would: XGL draws it twice, each\n"
         "                     time 55%% opaque (the default; -noglass: once, 75%% opaque)\n"
-        "  -shadows           Shadows on its walls from every light: the processor finds\n"
-        "                     their edges, XGL lights them. More work: its own result\n");
+        "  -shadows           Shadows on the walls from every light: the processor finds\n"
+        "                     their edges, XGL lights them\n");
     fprintf(f,
         "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
         "                     solids meet, 2 when one bumps into anything (default 1)\n"
         "  -noflash           The same as -flash 0\n"
-        "  -demo              Only the image, moving, in a 512x512 window, until Escape:\n"
-        "                     no tests; sound unless -nosound. The same as cgsixdemo,\n"
-        "                     which \"gmake demo\" builds. With -demo, too:\n");
-    fprintf(f,
         "  -fps               Frames a second, in a corner, in XGL stroke text\n"
         "  -autoreset [M]     If anything takes the Sun logo's place, the logo comes\n"
         "                     back after M minutes (5 if none given; off by default)\n");
@@ -112,10 +109,10 @@ static void usage(FILE *f)
         "-no-allow-fallback likewise.\n");
 #ifndef XB_NO_DEMO
     fprintf(f,
-        "The opening image's switches too: -nologo is -logo 0, -noshadows is\n"
-        "-shadows 0, and so with -animate, -trans, -glass, -sound, -flash, -fps\n"
-        "and -demo. -autoreset alone or with on is 5 minutes; with 0 or off, or\n"
-        "as -noautoreset, never.\n");
+        "-nologo is -logo 0. The demo's switches too: -noshadows is -shadows 0,\n"
+        "and so with -demo, -animate, -sound, -trans, -glass, -flash and -fps.\n"
+        "-autoreset alone or with on is 5 minutes; with 0 or off, or as\n"
+        "-noautoreset, never.\n");
 #endif
     fprintf(f,
         "Choose one profile. Explicit timing/repeat/rest options override its\n"
@@ -151,6 +148,17 @@ static int parse_double(const char *s, double lo, double hi, double *result)
 
 static int options(int argc, char **argv, xb_options *o)
 {
+#ifndef XB_NO_DEMO
+    /* The demo's options: the benchmark's picture takes none of them. */
+    static const char *const demo_options[] = {
+        "-animate", "-noanimate", "-sound", "-nosound", "-detail", "-trans", "-notrans",
+        "-glass", "-noglass", "-shadows", "-noshadows", "-flash", "-noflash", "-fps", "-nofps",
+        "-autoreset", "-noautoreset", NULL
+    };
+    const char *demo_only = NULL;
+    int k;
+#endif
+    const char *logo = NULL;
     int i, profile_seen;
     double asked;
     enum xb_profile profile;
@@ -161,6 +169,10 @@ static int options(int argc, char **argv, xb_options *o)
     xb_options_default(o);
     profile_seen = 0;
     for (i = 1; i < argc; ++i) {
+#ifndef XB_NO_DEMO
+        for (k = 0; demo_options[k]; ++k)
+            if (!strcmp(argv[i], demo_options[k])) demo_only = argv[i];
+#endif
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) {
             usage(stdout); return 2;
         } else if (!strcmp(argv[i], "-quick") || !strcmp(argv[i], "-medium") ||
@@ -175,22 +187,23 @@ static int options(int argc, char **argv, xb_options *o)
         } else if (!strcmp(argv[i], "-norest")) {
             o->norest = 1;
         } else if (!strcmp(argv[i], "-nologo")) {
-            o->nologo = 1;
+            o->nologo = 1; logo = argv[i];
         } else if (!strcmp(argv[i], "-logo")) {
+            logo = argv[i];
             o->nologo = !xb_option_switch(argc, argv, &i, 1);
 #ifndef XB_NO_DEMO
         } else if (!strcmp(argv[i], "-animate")) {
-            o->animate = xb_option_switch(argc, argv, &i, 1); o->noanimate = !o->animate;
+            o->noanimate = !xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-noanimate")) {
-            o->noanimate = 1; o->animate = 0;
+            o->noanimate = 1;
         } else if (!strcmp(argv[i], "-trans")) {
             o->trans = xb_option_switch(argc, argv, &i, 1); o->notrans = !o->trans;
         } else if (!strcmp(argv[i], "-notrans")) {
             o->notrans = 1; o->trans = 0;
         } else if (!strcmp(argv[i], "-sound")) {
-            o->sound = xb_option_switch(argc, argv, &i, 1); o->nosound = !o->sound;
+            o->nosound = !xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-nosound")) {
-            o->nosound = 1; o->sound = 0;
+            o->nosound = 1;
         } else if (!strcmp(argv[i], "-noshadows")) {
             o->shadows = 0;
         } else if (!strcmp(argv[i], "-noglass")) {
@@ -285,6 +298,18 @@ static int options(int argc, char **argv, xb_options *o)
             fprintf(stderr, "Unknown option: %s\n", argv[i]); return 0;
         }
     }
+    /* Each of the two takes only its own picture's options. */
+    if (o->demo && logo) {
+        fprintf(stderr, "%s is for the benchmark; -demo is the image alone.\n", logo);
+        return 0;
+    }
+#ifndef XB_NO_DEMO
+    if (!o->demo && demo_only) {
+        fprintf(stderr, "%s is for the demo: give it with -demo, or to cgsixdemo. The\n"
+                "benchmark's opening image is made the same way every run.\n", demo_only);
+        return 0;
+    }
+#endif
     if (o->seconds < 0) o->seconds = seconds[o->profile];
     if (o->warmup < 0) o->warmup = warmup[o->profile];
     if (o->norest && o->rest >= 0) {
@@ -2214,13 +2239,12 @@ static void summary(const xb_result *r, int count, int width, int height, const 
     a = &xb_logo_result[0];
     if (!(a->passed && a->width == width && a->height == height)) a = &xb_logo_result[1];
     if (a->passed && a->width == width && a->height == height) {
-        sprintf(measure, "Logo %s, %s lit triangles", a->test.moving ? "moving" : "still",
-                summary_number((double)a->triangles, 1, n1));
+        sprintf(measure, "Logo moving, %s lit triangles", summary_number((double)a->triangles, 1, n1));
         sprintf(here, "%s/s, %.1f ms",
                 summary_number((double)a->triangles / a->median, 0, n2), a->median * 1000);
         if (strlen(here) > 20) sprintf(here, "%s/s", n2);
-        /* The ZX's was the moving picture at detail 2. */
-        if (a->test.moving && a->triangles == XB_ZX_LOGO_TRIANGLES) {
+        /* The ZX's was the picture at detail 2, before there was glass. */
+        if (a->triangles == XB_ZX_LOGO_TRIANGLES) {
             sprintf(zx, "%s/s, %.1f ms",
                     summary_number(XB_ZX_LOGO_TRIANGLES * 1000.0 / XB_ZX_LOGO_MS, 0, n1), XB_ZX_LOGO_MS);
             summary_row(&rows, measure, here, zx,
@@ -2245,7 +2269,7 @@ int main(int argc, char **argv)
     int parsed, count, selected, i, s, m, nresult, w, h, successes, sizes;
     int valid[XB_METHODS], order[XB_MAX_CASES], planned, attempted, failures[XB_FAILURE_NOT_RUN + 1];
     enum xb_failure validation_failure[XB_METHODS];
-    double run_start, active_start, active, nominal, budget, logo_idle;
+    double run_start, active_start, active, nominal, budget;
     char validation[XB_METHODS][160], device[80];
     struct utsname host;
     int report, quiet;
@@ -2336,15 +2360,12 @@ int main(int argc, char **argv)
     }
     device[0] = '\0';
     strncat(device, xb_backend_device(), sizeof(device) - 1);
-    /* The opening image: five seconds of the run's time in motion, set
-     * off the same way every run so that its time can be compared; or
-     * three seconds still, which are also three of the device's rest. */
-    logo_idle = 0;
+    /* The opening image: five seconds of the run's time in motion, made
+     * and set off the same way every run so that its time can be compared. */
 #ifndef XB_NO_DEMO
     if (!o.nologo) {
         xb_logo_chance(0);
-        logo_idle = xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS, !o.noanimate,
-                              &xb_logo_result[0]);
+        xb_logo_show(&o, XB_LOGO_SECONDS, 1, &xb_logo_result[0]);
     }
 #endif
     printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
@@ -2409,7 +2430,7 @@ int main(int argc, char **argv)
         printf("FALLBACK/TEST RUN: results do not establish the accelerated ZX performance path.\n");
     nresult = 0; successes = 0;
     for (s = 0; s < sizes && !xb_quit && !xb_budget_expired(); ++s) {
-        active_start = s ? xb_now() : run_start + logo_idle;
+        active_start = s ? xb_now() : run_start;
         w = o.force_size ? o.width : (s ? 640 : 320);
         h = o.force_size ? o.height : (s ? 480 : 240);
         if (s && !xb_backend_resize(w, h)) {
@@ -2417,12 +2438,11 @@ int main(int argc, char **argv)
         }
         xb_backend_dimensions(&w, &h);
         /* The picture again at a further size, as it opened the run: the
-         * same motion from its start. A still one's seconds are rest. */
+         * same motion from its start. */
 #ifndef XB_NO_DEMO
         if (s && s < 2 && !o.nologo) {
             xb_logo_chance(0);
-            active_start += xb_logo_show(&o, o.noanimate ? XB_LOGO_STILL_SECONDS : XB_LOGO_SECONDS,
-                                         !o.noanimate, &xb_logo_result[s]);
+            xb_logo_show(&o, XB_LOGO_SECONDS, 1, &xb_logo_result[s]);
         }
 #endif
         printf("\nDrawable: %dx%d\n", w, h);

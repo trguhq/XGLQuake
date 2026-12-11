@@ -131,8 +131,14 @@ int main(void)
     destroyed(9);
     (void)xb_backend_events();
     assert(b.quit && !b.window);
-    /* Letters typed wait for the demo, in order; other keys are not kept. */
+    /* Letters typed wait for the demo, in order; other keys are not kept,
+     * and in the benchmark's window no letter is. */
     reset();
+    keyed(XK_a + ('p' - 'a')); keyed(0x31); keyed(XK_z);
+    (void)xb_backend_events();
+    assert(taken == 3 && !b.quit && !xb_backend_key());
+    reset();
+    b.demo = 1;
     keyed(XK_a + ('p' - 'a')); keyed(0x31); keyed(XK_z);
     (void)xb_backend_events();
     assert(taken == 3 && !b.quit && xb_backend_key() == 'p' && xb_backend_key() == 'z' && !xb_backend_key());

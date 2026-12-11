@@ -30,8 +30,8 @@ second were drawn. The window is 512x512, or the largest square the display
 has room for, and can be resized to any shape: the room follows it and the
 motion goes on. `-winsize W H` asks for another size to start with.
 
-Their options, and the opening image's, are listed once, under
-[Options](#options).
+Their options are listed under [Options](#options). The benchmark's
+opening image takes none of them: it is made the same way every run.
 
 The render and the demo have been run on a Sun ZX and an Elite3D, where
 they look and sound as intended. An SX has not been tried. The
@@ -90,11 +90,14 @@ round them. Nothing is stretched.
 The render [moves](#motion) for those 5 seconds, without sound, and
 every run's 5 seconds are the same: what is in it sets off at speeds and
 spins that are written down, not left to chance, so that one run's time can
-be set against another's. With `-noanimate` it is still, for 3 seconds.
-Either way its drawing is timed, and reported at the head of the first
-size's table. A run at two window sizes, such as `-long`, shows
-it again when the window has grown: the same 5 seconds from the start of
-the motion (or 3 seconds still). Each showing is named on the console as
+be set against another's. It is made the same way every run as well: at the
+detail that goes by the device (below), its solids
+[seen through as glass](#transparent-solids) wherever XGL blends, no wall
+shadows, and a flash only where two solids meet. The [options](#options)
+are the demo's; without `-demo` xglbench refuses them. Its drawing is
+timed, and reported at the head of the first size's table. A run at two
+window sizes, such as `-long`, shows it again when the window has grown:
+the same 5 seconds from the start of the motion. Each showing is named on the console as
 the cases are (`[320x240] logo/animated`, then `[640x480] logo/animated`)
 and reported at the head of that size's table,
 in the CSV, in that size's summary sheet and in the comparison of the two
@@ -109,53 +112,56 @@ logo/animated                           ...
 | Result | What is timed |
 |---|---|
 | `logo/animated` | Every frame drawn in the 5 seconds, one as soon as the last is shown. `total_ms` is from one frame shown to the next, so `done/sec` divided by the triangle count is the frames a second. |
-| `logo/still` | With `-noanimate`. The render is drawn twice. The first drawing is XGL's first use of its lights and transforms and is not timed; the second is. The render then stays up for the rest of the 3 seconds. |
 
 `prep_ms` is the motion, `render_ms` the clear and the drawing, and
 `swap_ms` the buffer switch. The result is also in the CSV, as a trial row
-and a summary row, and in [the summary sheet](README.md#summary-sheet) as `Logo
-picture` or `Logo moving`. It is not one of the planned cases and is in none
+and a summary row, and in [the summary sheet](README.md#summary-sheet) as
+`Logo moving`. It is not one of the planned cases and is in none
 of their counts. If the window is exposed or covered meanwhile, the render
 is reported as not timed. A device whose XGL cannot light shows no image,
-says so, and runs its cases as before. The seconds a still image stays up
-are not counted as work when the first rest is reckoned.
+says so, and runs its cases as before.
 
-`-detail` sets how finely the round things are made. The default is 1 on
+How finely the round things are made goes by the device: detail 1 on
 `Sun:SX`, which draws a triangle in about four times a ZX's time and lights
 on the processor, 3 on `Sun:FFB` and `Sun:AFB`, and 2 on a ZX and anything
-else. The result's note names the detail and its line the triangle count, so
-two boards are compared at the same `-detail`.
+else. The demo's `-detail` sets it there. The result's note names the
+detail and its line the triangle count: two boards of different kinds are
+timed at different details, so compare them by triangles a second, not by
+frames.
 
 ## Options
 
-These are the options of the opening image and of the demo, which is
-`xglbench -demo` and `cgsixdemo`. `-nologo` and `-demo` are xglbench's
-alone, and `-fps` and `-autoreset` the demo's alone; the others are for
-both. `cgsixdemo` also takes `-winsize W H`, `-display DISPLAY`,
+These are the demo's options, for `xglbench -demo` and `cgsixdemo` alike.
+The benchmark's opening image takes none of them: it is made the same way
+every run, and without `-demo` xglbench refuses them. Its one option,
+`-nologo`, is [the benchmark's](README.md#run), and the demo refuses it.
+`cgsixdemo` also takes `-winsize W H`, `-display DISPLAY`,
 `-allow-fallback` and `-help`, as [xglbench](README.md#run) does, and
-[switches](README.md#run) follow the same rule.
+[switches](README.md#run) follow the same rule. The demo says on leaving
+how it drew the image: the detail, how opaque the solids were, whether as
+glass, and whether with wall shadows.
 
-| Option | For | Meaning |
-| --- | --- | --- |
-| `-nologo` | xglbench | No opening image. Otherwise it moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
-| `-demo` | xglbench | Only the image, in motion, until Escape is pressed or the window is closed: no case is run and no report is written. The same as `cgsixdemo`. The window is 512x512, or the largest square the display has room for, and can be resized to any shape; `-winsize W H` sets the size it starts at. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
-| `-noanimate` | both | The image is kept still: the opening image for 3 seconds, timed as `logo/still`, and the demo for as long as it runs, silently. `-animate`, the default, undoes it. |
-| `-sound`, `-nosound` | both | The moving image's [sound](#sound). Off by default in the opening image, because the processor makes it and the time is then not the render's alone; the result's note says when it was on. On by default in the demo. |
-| `-detail N` | both | How finely the image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
-| `-trans`, `-notrans` | both | The four solids [seen through](#transparent-solids), or not. They are seen through by default on every device where XGL blends. |
-| `-glass` | both | Each solid that is seen through shows [its far side](#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
-| `-shadows` | both | [Shadows on the walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
-| `-flash N`, `-noflash` | both | When a solid flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`; `-noflash` is `-flash 0`. |
-| `-fps` | demo | Frames a second in the top left corner, in XGL stroke text, renewed twice a second; for a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
-| `-autoreset [M]` | demo | If anything takes the Sun logo's place, the logo comes back by itself M minutes later, or 5 if no number is given. Off by default. |
+| Option | Meaning |
+| --- | --- |
+| `-demo` | xglbench's: only the image, in motion, until Escape is pressed or the window is closed: no case is run and no report is written. The same as `cgsixdemo`. The window is 512x512, or the largest square the display has room for, and can be resized to any shape; `-winsize W H` sets the size it starts at. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
+| `-noanimate` | The image is kept still, and silent, for as long as the demo runs. `-animate`, the default, undoes it. |
+| `-sound`, `-nosound` | The moving image's [sound](#sound): on by default, and off with `-nosound`. |
+| `-detail N` | How finely the image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device, as it does for the benchmark's image. |
+| `-trans`, `-notrans` | The four solids [seen through](#transparent-solids), or not. They are seen through by default on every device where XGL blends. |
+| `-glass` | Each solid that is seen through shows [its far side](#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. |
+| `-shadows` | [Shadows on the walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
+| `-flash N`, `-noflash` | When a solid flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`, as in the benchmark's image; `-noflash` is `-flash 0`. |
+| `-fps` | Frames a second in the top left corner, in XGL stroke text, renewed twice a second; for a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
+| `-autoreset [M]` | If anything takes the Sun logo's place, the logo comes back by itself M minutes later, or 5 if no number is given. Off by default. |
 
 ## Transparent solids
 
-The four solids are seen through on every device: by default as glass,
-twice at 55% opaque (below), and with `-noglass` once at 75%, when a
-quarter of the room, the logo and the other solids behind them shows
-through. `-notrans` draws them solid, and `-trans` asks for the default by
-name. This too is XGL's work:
+The four solids are seen through on every device where XGL blends: as
+glass, twice at 55% opaque (below), in the benchmark's image and by default
+in the demo. The demo's `-noglass` draws them once at 75%, when a quarter
+of the room, the logo and the other solids behind them shows through;
+`-notrans` draws them solid, and `-trans` asks for the default by name.
+This too is XGL's work:
 
 - The room and the logo are drawn first, solid. The solids follow, the
   furthest from the eye first, with `XGL_TRANSP_BLENDED` and
@@ -169,13 +175,14 @@ name. This too is XGL's work:
   render goes round the way its normals point. The bowl's dish can still
   be seen through its side, red over red.
 - XGL is asked whether the device blends at all. Where it says not, the
-  solids are drawn solid, and `-trans` says so once.
+  solids are drawn solid, and the demo's `-trans` says so once.
 
-The result's note says how opaque they were (`solids 55% opaque, glass`,
-or `solids 75% opaque` with `-noglass`), and the ways are different work:
-drawn once, half of each solid's triangles are left out and the rest are
-blended. Compare two boards with the same `-trans`, `-notrans` and
-`-noglass`. It has been seen to draw rightly on a ZX, a Creator3D and an
+The result's note says how opaque they were (`solids 55% opaque, glass`),
+and so does the demo's closing line (`solids 75% opaque` with `-noglass`).
+The ways are different work: drawn once, half of each solid's triangles
+are left out and the rest are blended. The benchmark's image is always
+drawn one way, so two boards' results compare, unless one of them cannot
+blend. It has been seen to draw rightly on a ZX, a Creator3D and an
 Elite3D, and is taken to be something every XGL device does. What an SX
 does with it has not been seen.
 
@@ -195,13 +202,15 @@ through, near the quarter without `-glass`, and a quarter of its far side.
 At 75% each time the room would show through only 6% and the far side
 19%, and the solids looked fuller rather than clearer.
 
-It is on by default since 0.9.62 (`-noglass` or `-glass 0` turns it off),
-and does nothing where the solids are solid. It sends XGL every triangle of
-the solids twice, none left out: 2,170, 4,808 and 7,578 a frame at detail
-1, 2 and 3 instead of 1,850, 4,072 and 6,258. The result's note says
-`solids 55% opaque, glass`, and its triangle count includes the far sides,
-so the summary sheet sets the moving image beside the ZX's, which was
-drawn without glass, only with `-noglass`.
+It is on by default since 0.9.62, and always in the benchmark's image since
+0.9.74; in the demo `-noglass` or `-glass 0` turns it off. It does nothing
+where the solids are solid. It sends XGL every triangle of the solids
+twice, none left out: 2,170, 4,808 and 7,578 a frame at detail 1, 2 and 3
+instead of 1,850, 4,072 and 6,258. The result's note says
+`solids 55% opaque, glass`, and its triangle count includes the far sides.
+The ZX's image in the summary sheet was measured without glass, so it is
+set beside a board's only where nothing is seen through, until a ZX is
+measured again.
 
 On a ZX it is estimated, not measured, to add about 15% to the drawing
 (10 to 25%): the far faces drawn and lit, the near ones rejected, and
@@ -211,7 +220,7 @@ Elite3D has drawn it with no change in frames a second: its estimated 2 or
 
 ## Wall shadows
 
-`-shadows` has the four solids and the logo throw shadows on the room's
+The demo's `-shadows` has the four solids and the logo throw shadows on the room's
 walls, from all five lights: the far light and the lamp inside each solid.
 XGL has no shadows of its own, so the processor finds where they fall and
 XGL does the rest:
@@ -262,9 +271,7 @@ render's own 1,850, 4,072 and 6,258, in about 22 sets of light switches.
 Finding them took about 0.9, 1.4 and 1.8 million instructions a frame on
 the host these checks run on, against about 0.02 million for the motion
 itself; on a 60 MHz SPARC that is a guess of 30 to 60 milliseconds a
-frame, not a measurement. The `done` count of a `logo/*` result is
-still the render's own triangles and not the shadows', and the note says
-`shadows`: compare two boards with both at `-shadows` or both without.
+frame, not a measurement. The benchmark's image has none.
 
 It is off by default because it is costly. `-demo` at 512x512 gave:
 
@@ -311,7 +318,7 @@ images are generated.
   times as fast as it settles to, and the extra tapers off over a few
   seconds.
 - Two solids that bump into each other flash, both of them, very briefly.
-  `-flash 2` has a solid flash when it bumps into anything, a wall or the
+  The demo's `-flash 2` has a solid flash when it bumps into anything, a wall or the
   logo as well, and `-flash 0` or `-noflash` turns it off. The render
   drawn straight after the bump has all of the flash, it is a third of
   that 0.06 seconds later and gone within a sixth of a second, so on a
@@ -351,7 +358,8 @@ on the logo is a clink and a ring together. How loud it is goes by how fast
 the two met: twice the speed is twice as loud. A faster meeting is brighter
 too, a meeting on the left is heard on the left, and the room answers
 with a short echo. `cgsixdemo` and `-demo` have sound unless given
-`-nosound`; the benchmark's render has it only with `-sound`.
+`-nosound`. The benchmark's render never has it: the processor makes it,
+and the time would not be the render's alone.
 
 - **FM synthesis, on the processor.** Each struck thing is one two-operator
   FM voice (Chowning, 1973): a sine wave whose phase is pushed by a second

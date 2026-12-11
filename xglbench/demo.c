@@ -129,9 +129,10 @@ static size_t logo_triangles(const xb_logo *logo)
  * same motion. A still one is drawn again only when the window needs it.
  * The caller says beforehand, with xb_logo_chance, whether the motion sets
  * off by chance or as written: the benchmark's does not go by chance.
- * What meets in a moving picture is heard, in cgsixdemo unless it is told
- * not, and in the benchmark's picture only when asked, for the processor
- * makes the sound and the time would not be the picture's alone.
+ * The benchmark's picture is made the same way every run, whatever the
+ * options: they are the demo's. What meets in a moving picture is heard in
+ * the demo unless it is told not, and never in the benchmark's, for the
+ * processor makes the sound and the time would not be the picture's alone.
  * In the demo, typing "priem" or "curtis", in either case, puts a graphics
  * board of Curtis Priem's in the logo's place, and "sun" the logo back; with
  * -autoreset the logo comes back by itself, so many minutes after a board
@@ -149,7 +150,12 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     int width, height, w, h, state, fresh, draw, text, spoiled, sound, hit, key, card, swapped, showing;
     xb_logo_hit hits[16];
     char label[32], seen[32], typed[8];
+    xb_options fixed;
     memset(r, 0, sizeof(*r));
+    if (limit > 0) {
+        xb_options_default(&fixed);
+        o = &fixed;
+    }
     xb_backend_dimensions(&width, &height);
     xb_logo_flash(o->flash);
     if (!xb_logo_build(&logo, width, height, logo_detail(o))) return 0;
@@ -178,7 +184,7 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     fresh = spoiled = 0;
     draw = 1;
     text = o->fps && !(limit > 0);
-    sound = animate && (limit > 0 ? o->sound : !o->nosound) && xb_sound_open(width, height);
+    sound = animate && !(limit > 0) && !o->nosound && xb_sound_open(width, height);
     r->triangles = (size_t)logo.triangles;
     memset(typed, ' ', sizeof(typed) - 1);
     typed[sizeof(typed) - 1] = 0;
@@ -316,7 +322,6 @@ double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r
     else seen[0] = 0;
     sprintf(r->reason, "the opening image at detail %d, lit by XGL: 1 far light, 4 lamps, highlights%s%s%s; %s",
             logo_detail(o), seen, logo.clear > 0 && logo.glass ? ", glass" : "", o->shadows ? ", shadows" : "",
-            sound ? "in motion, and the processor making its sound" :
             animate ? "in motion" : "the second drawing of two");
     return idle;
 }

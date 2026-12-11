@@ -2900,7 +2900,7 @@ int xb_backend_events(void)
             }
         }
         /* A letter, as its key's first symbol: the same with Shift or not. */
-        if (event.type == KeyPress && b.keys_typed < (int)sizeof(b.keys)) {
+        if (b.demo && event.type == KeyPress && b.keys_typed < (int)sizeof(b.keys)) {
             key = XLookupKeysym(&event.xkey, 0);
             if (key >= XK_a && key <= XK_z) b.keys[b.keys_typed++] = (char)('a' + (key - XK_a));
         }

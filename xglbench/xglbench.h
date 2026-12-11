@@ -19,10 +19,9 @@ extern const char xb_version[];
 #define XB_MAX_REPEATS 31
 #define XB_METHODS 4
 #define XB_TEXTURE_WIDTH 64
-/* The opening image: how long it stays, the most triangles it has, and its
+/* The opening image: how long it moves, the most triangles it has, and its
  * parts, which are the room, the Sun logo and four solids. */
-#define XB_LOGO_SECONDS 5.0        /* the opening image, in motion */
-#define XB_LOGO_STILL_SECONDS 3.0  /* and kept still */
+#define XB_LOGO_SECONDS 5.0
 #define XB_LOGO_TRIANGLES 6400
 #define XB_LOGO_PARTS 6
 
@@ -114,18 +113,18 @@ typedef struct {
     int norest;
     /* Print the summary sheet and nothing else; the CSV is as ever. */
     int summary_only;
-    /* The opening image: not shown; shown moving; shown alone, as cgsixdemo
-     * shows it, with no tests; that one shown still, or with its pictures a
-     * second in a corner; and how finely it is made, 1..3, or 0 for what
-     * suits the device. */
-    int nologo, animate, demo, noanimate, fps, detail, shadows, flash, glass;
-    /* In the demo, the minutes after which anything in the Sun logo's place
-     * gives way to the logo again; 0 for never. */
+    /* The benchmark's opening image not shown; and the picture shown alone,
+     * as cgsixdemo shows it, with no tests. The rest are the demo's: the
+     * benchmark's picture is made the same way every run. The picture kept
+     * still, its pictures a second in a corner, how finely it is made, 1..3
+     * or 0 for what suits the device, its shadows, flashes and glass. */
+    int nologo, demo, noanimate, fps, detail, shadows, flash, glass;
+    /* The minutes after which anything in the Sun logo's place gives way to
+     * the logo again; 0 for never. */
     double autoreset;
-    /* Sound for a picture in motion: asked for, which the benchmark's
-     * picture needs, or refused, which cgsixdemo's needs. */
-    int sound, nosound;
-    /* The picture's solids seen through, or not, whatever the device. */
+    /* No sound, which a moving demo otherwise has. */
+    int nosound;
+    /* The solids seen through, or not, whatever the device. */
     int trans, notrans;
     enum xb_profile profile;
     double seconds, warmup, rest;
