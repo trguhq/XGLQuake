@@ -240,17 +240,19 @@ grep '^logo-at ' "$log" >"$test_dir/second"
 test "$(wc -l <"$test_dir/second")" = 40 || fail "the demo drew too little to compare"
 cmp -s "$test_dir/first" "$test_dir/second" && fail "two demos set off the same way"
 # Typing a word in the demo puts another board in the logo's place: "priem"
-# IBM's PGC, "curtis" the Sun GX, and "sun" the logo again, each lighter than
-# the logo. A word typed again changes nothing.
+# IBM's PGC, "curtis" a Sun GX of one kind or the other and, typed again,
+# the other kind, and "sun" the logo again, each board lighter than the
+# logo. "priem" typed again changes nothing.
 for program in "$bench -demo" "$demo"; do
     rm -f "$log"
-    XB_TEST_LOGO=50 XB_TEST_KEYS=..priem...priem..curtis..curtis..sun.. XB_TEST_LOG="$log" \
+    XB_TEST_LOGO=60 XB_TEST_KEYS=..priem...priem..curtis..curtis..sun.. XB_TEST_LOG="$log" \
         $program -nosound >"$out" 2>&1 || fail "$program failed with words typed"
     made=$(sed -n 's/^logo-fresh \([0-9]*\) .*/\1/p' "$log" | tr '\n' ' ')
     set -- $made
-    test $# = 4 || fail "$program did not change its picture three times ($made)"
-    test "$1" = 4072 && test "$4" = 4072 || fail "$program did not start and end with the logo ($made)"
-    test "$2" -lt 4072 && test "$3" -lt 4072 && test "$2" != "$3" || fail "$program did not show two boards ($made)"
+    test $# = 5 || fail "$program did not change its picture four times ($made)"
+    test "$1" = 4072 && test "$5" = 4072 || fail "$program did not start and end with the logo ($made)"
+    test "$2" -lt 4072 && test "$3" -lt 4072 && test "$4" -lt 4072 || fail "$program showed a board too heavy ($made)"
+    test "$2" != "$3" && test "$3" != "$4" && test "$2" != "$4" || fail "$program did not show three boards ($made)"
 done
 # -autoreset M: a board in the logo's place gives way to the logo M minutes
 # after it came. Alone it is 5 minutes; 0, off or -noautoreset is never.

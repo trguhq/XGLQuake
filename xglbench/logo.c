@@ -415,10 +415,11 @@ static void logo_sun(int detail)
     logo_weigh(shape, LOGO_MASS);
 }
 
-/* The two boards that can take the logo's place: IBM's Professional
- * Graphics Controller of 1984, three boards deep with a 9-pin socket on its
- * bracket, and the Sun GX this picture belongs to, the kind for two SBus
- * slots with handles to pull it out by. In hundredths of an inch: a box
+/* The boards that can take the logo's place: IBM's Professional Graphics
+ * Controller of 1984, three boards deep with a 9-pin socket on its bracket,
+ * and the Sun GX this picture belongs to, either the GX+ or the first GX of
+ * 1989, each the kind for two SBus slots with handles to pull it out by.
+ * In hundredths of an inch: a box
  * from one corner to the other, its color, and how many of it there are
  * across and down and how far apart. A board's parts are on its side toward
  * -z, the side the logo shows first, and it is laid out as a photograph of
@@ -432,7 +433,13 @@ static void logo_sun(int detail)
  * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus;
  * 18 an oscillator's can, 19 an electrolytic capacitor and 20 a ceramic one,
  * by logo_can, logo_tin and logo_ceramic; 21 a PC board's edge fingers, by
- * logo_fingers. Their box is only how far they reach. */
+ * logo_fingers. Their box is only how far they reach. 22 to 25 are plain
+ * boxes again, of the palette's colors from 14 on; 26 is a chip in a
+ * zig-zag in-line package standing on its edge, by logo_zip, 27 the back of
+ * a 13W3 socket behind the bracket, by logo_back, 28 a tantalum capacitor
+ * dipped in yellow, by logo_ceramic, and 29 an SBus connector as 17 is but
+ * with its contacts as two bars. A row with no depth on the board's far
+ * side, at positive z, faces that way. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
@@ -441,7 +448,9 @@ static const float logo_paints[][3] = {
     {.78f, .80f, .85f}, {.95f, .70f, .10f},             /* steel; yellow */
     {.15f, .30f, .80f}, {.08f, .10f, .16f},             /* blue; the handles */
     {.50f, .48f, .55f}, {.72f, .70f, .76f},             /* grey ceramic; the SunGX's lid */
-    {.17f, .17f, .18f}, {.10f, .13f, .42f}              /* a socket's face; navy */
+    {.17f, .17f, .18f}, {.10f, .13f, .42f},             /* a socket's face; navy */
+    {.53f, .48f, .70f}, {.80f, .70f, .48f},             /* purple ceramic; tan */
+    {.70f, .36f, .16f}, {.42f, .38f, .35f}              /* orange glass; taupe ceramic */
 };
 static const short logo_pgc[][11] = {
     /* the front board and the back one, each with edge fingers for its own
@@ -502,7 +511,7 @@ static const short logo_pgc[][11] = {
     {-493, -185,  30, -406, -160,  37,  7, 1, 1, 0, 0},
     {-123, -185,  22,  -44, -160,  37,  2, 4, 1, 103, 0}
 };
-static const short logo_gx[][11] = {
+static const short logo_gxp[][11] = {
     /* the board; under its back edge the two SBus connectors where SBus
      * puts them, and over each connector a handle */
     {-335, -289,  -3,  335,  289,   3,  1, 1, 1, 0, 0},
@@ -559,9 +568,156 @@ static const short logo_gx[][11] = {
     {-256, -200, -13, -234, -175,  -3,  7, 1, 1, 0, 0},
     { 301, -168, -13,  323, -132,  -3,  7, 1, 1, 0, 0}
 };
+/* The first GX, measured from photographs of a 501-1481 as its GX+ was,
+ * with the GX+'s handles. */
+static const short logo_gx[][11] = {
+    /* the board, the SBus connectors under its back edge, their contacts as
+     * two bars, and a handle over each, as the GX+'s */
+    {-335, -289,  -3,  335,  289,   3,  1, 1, 1, 0, 0},
+    {-312, -277,   3,  -33, -248,  40, 29, 2, 1, 340, 0},
+    {-331, -289, -88,  -13, -266, -68,  9 + LOGO_WHOLE, 2, 1, 340, 0},
+    {-321, -289, -68, -301, -272,  -3,  9, 2, 1, 340, 0},
+    { -43, -289, -68,  -23, -272,  -3,  9, 2, 1, 340, 0},
+    /* the backplate, as the GX+'s with three tabs along its top; the 13W3
+     * socket and, behind the plate, the back of it; the two screws holding
+     * the L brackets behind the plate, and the brackets */
+    {-335,  289, -65,  335,  294,   8,  6 + LOGO_WHOLE, 1, 1, 0, 0},
+    {-284,  289,   8,  -56,  294,  13,  6 + LOGO_WHOLE, 2, 1, 340, 0},
+    {-311,  289, -77, -297,  294, -65,  6, 2, 1, 271, 0},
+    { 302,  289, -77,  316,  294, -65,  6, 1, 1, 0, 0},
+    {-291,  294, -49,  -83,  318,   1, 14, 1, 1, 0, 0},
+    {-296,  240, -45,  -78,  289,  -3, 27, 1, 1, 0, 0},
+    {  78,  294, -33,   92,  298, -17, 15, 2, 1, 194, 0},
+    {  71,  285, -45,   99,  289,  -3,  6, 2, 1, 194, 0},
+    {  71,  258,  -7,   99,  285,  -3,  6, 2, 1, 194, 0},
+    /* along the SBus edge: the PROM, its leads at its ends; the two
+     * AM29C827s; five 74FCT245s and a small chip; two more small chips;
+     * two tantalums; U113, SUN MICRO-B, its leads at its ends; a resistor
+     * pack; two more 74FCT245s and a small chip; TEC, in purple ceramic
+     * with gold pads at two corners; a tantalum by it and a pack */
+    {-312, -238, -17, -267, -183,  -3,  2, 1, 1, 0, 0},
+    {-306, -245,  -5, -273, -238,  -5,  4, 1, 2, 0, 62},
+    {-249, -238, -12, -220, -176,  -3,  2, 1, 2, 0, 63},
+    {-196, -230, -12, -167, -179,  -3,  2, 3, 1, 56, 0},
+    {-196, -172, -12, -167, -121,  -3,  2, 2, 1, 56, 0},
+    { -77, -158, -10,  -62, -123,  -3,  2, 1, 1, 0, 0},
+    {-301, -156, -10, -267, -141,  -3,  2, 1, 2, 0, 57},
+    {-200, -117, -14, -170, -100,  -3,  7, 2, 1, 61, 0},
+    { -32, -236, -16,   82, -117,  -3,  2, 1, 1, 0, 0},
+    { -29, -243,  -5,   79, -236,  -5,  4, 1, 2, 0, 126},
+    { 101, -235, -23,  110, -130,  -3,  3, 1, 1, 0, 0},
+    { 131, -238, -12,  160, -186,  -3,  2, 1, 2, 0, 54},
+    { 138, -118, -10,  153,  -84,  -3,  2, 1, 1, 0, 0},
+    { 172, -246, -18,  321,  -96,  -8, 22, 1, 1, 0, 0},
+    { 180, -240, -20,  196, -231, -20,  5, 1, 2, 0, 15},
+    { 298, -133, -20,  315, -124, -20,  5, 1, 2, 0, 15},
+    { 282,  -97, -14,  314,  -77,  -3,  7, 1, 1, 0, 0},
+    { 172,  -86, -23,  268,  -79,  -3,  3, 1, 1, 0, 0},
+    /* down the middle the video memory, 32 chips of 64K by 4 bits standing
+     * on edge in two columns of 16, with a capacitor for each pair between
+     * the columns and a resistor pack each side */
+    {-177,  -88, -36,  -59,  -77,  -3, 26, 2, 16, 159, 20},
+    { -45,  -84,  -5,  -32,  -76,  -5, 23, 1, 16, 0, 20},
+    {-201,  -92, -23, -194,    2,  -3,  3, 1, 1, 0, 0},
+    { 102,   62, -23,  110,  160,  -3,  3, 1, 1, 0, 0},
+    /* down the other side four 74ALS245s, FBC in purple ceramic with gold
+     * pads at two corners, and four more */
+    { 125,  -75, -12,  155,  -23,  -3,  2, 4, 1, 51, 0},
+    { 129,  -19, -18,  318,  170,  -8, 22, 1, 1, 0, 0},
+    { 146,    2, -20,  160,   10, -20,  5, 1, 2, 0, 14},
+    { 285,  127, -20,  299,  135, -20,  5, 1, 2, 0, 15},
+    { 125,  185, -12,  155,  236,  -3,  2, 4, 1, 51, 0},
+    /* down the first side the oscillator; a pack in yellow; the Bt chip in
+     * its taupe ceramic, its pins along it; a resistor; the RAMDAC, its
+     * leads at its ends */
+    {-314,  -70, -28, -264,   11,  -3, 18, 1, 1, 0, 0},
+    {-255,  -75, -23, -245,    9,  -3,  7, 1, 1, 0, 0},
+    {-240,  -97, -20, -209,   -1,  -3, 25, 1, 1, 0, 0},
+    {-247,  -95,  -5, -240,   -3,  -5,  4, 2, 1, 38, 0},
+    {-240,    4,  -7, -219,   14,  -3,  8, 1, 1, 0, 0},
+    {-312,   31, -20, -199,  146,  -3,  2, 1, 1, 0, 0},
+    {-309,   24,  -5, -202,   31,  -5,  4, 1, 2, 0, 122},
+    /* by the 13W3: the electrolytic capacitor, the tantalum dipped in
+     * yellow, three filters in blue ceramic, a resistor, six diodes and
+     * their leads, a coil, and a small chip */
+    {-319,  162, -51, -287,  194,  -3, 19, 1, 1, 0, 0},
+    {-286,  168, -33, -265,  182,  -3, 28, 1, 1, 0, 0},
+    {-262,  172, -31, -241,  181,  -3, 20, 1, 1, 0, 0},
+    {-235,  166, -31, -214,  175,  -3, 20, 1, 1, 0, 0},
+    {-228,  181, -31, -207,  190,  -3, 20, 1, 1, 0, 0},
+    {-197,  167,  -6, -190,  184,  -3, 24, 1, 1, 0, 0},
+    {-259,  206,  -9, -253,  221,  -3, 24, 6, 1, 10, 0},
+    {-257,  197,  -4, -255,  230,  -4,  4, 6, 1, 10, 0},
+    {-195,  204, -13, -185,  221,  -3, 10, 1, 1, 0, 0},
+    {-306,  208, -10, -272,  224,  -3,  2, 1, 1, 0, 0},
+    /* along the bracket two small chips and two tantalums */
+    { -58,  228, -10,  -43,  262,  -3,  2, 2, 1, 68, 0},
+    { -24,  232, -14,   -5,  260,  -3,  7, 1, 1, 0, 0},
+    {  65,  227, -14,   96,  246,  -3,  7, 1, 1, 0, 0},
+    /* on the far side, flat: the video memory's solder, a stripe for each
+     * row of its pins; TEC's two rings of pins and FBC's four */
+    {-177,  -90,   5,  -58,  -86,   5,  4, 2, 32, 159, 10},
+    { 180, -238,   5,  313, -234,   5,  4, 1, 2, 0, 10},
+    { 180, -118,   5,  313, -114,   5,  4, 1, 2, 0, 10},
+    { 180, -222,   5,  184, -120,   5,  4, 2, 1, 10, 0},
+    { 300, -222,   5,  304, -120,   5,  4, 2, 1, 10, 0},
+    { 137,  -12,   5,  310,   -8,   5,  4, 1, 4, 0, 10},
+    { 137,  129,   5,  310,  133,   5,  4, 1, 4, 0, 10},
+    { 137,   24,   5,  141,  127,   5,  4, 4, 1, 10, 0},
+    { 277,   24,   5,  281,  127,   5,  4, 4, 1, 10, 0},
+    /* its 45 capacitors, 16 of them between the memory's pins */
+    { -47,  -86,   5,  -31,  -77,   5, 23, 1, 16, 0, 20},
+    {-175, -222,   5, -159, -213,   5, 23, 1, 1, 0, 0},
+    {-107, -222,   5,  -91, -213,   5, 23, 1, 1, 0, 0},
+    { -53, -222,   5,  -37, -213,   5, 23, 1, 1, 0, 0},
+    {-236, -176,   5, -220, -167,   5, 23, 1, 1, 0, 0},
+    {-177, -166,   5, -161, -157,   5, 23, 2, 1, 54, 0},
+    {-246, -137,   5, -230, -128,   5, 23, 1, 1, 0, 0},
+    {-294, -115,   5, -278, -106,   5, 23, 1, 1, 0, 0},
+    {-262,  -85,   5, -246,  -76,   5, 23, 1, 1, 0, 0},
+    {  -6, -217,   5,   10, -208,   5, 23, 1, 1, 0, 0},
+    {  18, -137,   5,   34, -128,   5, 23, 1, 1, 0, 0},
+    { 146, -231,   5,  162, -222,   5, 23, 1, 1, 0, 0},
+    { 201, -207,   5,  217, -198,   5, 23, 2, 1, 69, 0},
+    { 146, -177,   5,  162, -168,   5, 23, 1, 1, 0, 0},
+    { 200, -132,   5,  216, -123,   5, 23, 2, 1, 71, 0},
+    {-267,   37,   5, -251,   46,   5, 23, 1, 1, 0, 0},
+    { 126,  -24,   5,  142,  -15,   5, 23, 1, 1, 0, 0},
+    { 220,  -24,   5,  236,  -15,   5, 23, 2, 1, 50, 0},
+    {-228,  118,   5, -212,  124,   5, 23, 1, 4, 0, 10},
+    {-263,  146,   5, -247,  155,   5, 23, 1, 1, 0, 0},
+    { 131,  179,   5,  147,  188,   5, 23, 3, 1, 80, 0},
+    /* its 32 resistors */
+    {-104, -208,   5,  -92, -202,   5,  3, 1, 4, 0, 13},
+    { -50, -208,   5,  -38, -202,   5,  3, 1, 3, 0, 13},
+    {-291, -177,   5, -279, -171,   5,  3, 1, 1, 0, 0},
+    { -67, -177,   5,  -55, -171,   5,  3, 1, 1, 0, 0},
+    { -71, -164,   5,  -59, -158,   5,  3, 1, 2, 0, 10},
+    {  -1, -206,   5,   11, -200,   5,  3, 1, 8, 0, 10},
+    {  45, -205,   5,   57, -199,   5,  3, 1, 8, 0, 10},
+    {  -1, -115,   5,   11, -109,   5,  3, 2, 1, 25, 0},
+    {-305,  205,   5, -293,  211,   5,  3, 1, 3, 0, 10},
+    /* the tails of the oscillator, the packs and the Bt chip, and of the
+     * 13W3: its two rows, its coaxes and its two screws; the L brackets'
+     * screws */
+    {-306,  -56,   5, -302,    0,   5,  4, 2, 1, 31, 0},
+    {-252,  -70,   5, -248,    4,   5,  4, 1, 1, 0, 0},
+    {-241,  -92,   5, -237,   -6,   5,  4, 2, 1, 30, 0},
+    {-200,  -88,   5, -196,   -2,   5,  4, 1, 1, 0, 0},
+    { 104, -230,   5,  108, -135,   5,  4, 1, 1, 0, 0},
+    { 176,  -85,   5,  264,  -81,   5,  4, 1, 1, 0, 0},
+    { 104,   66,   5,  108,  156,   5,  4, 1, 1, 0, 0},
+    {-222,  245,   5, -218,  249,   5,  4, 5, 1, 11, 0},
+    {-227,  256,   5, -223,  260,   5,  4, 5, 1, 11, 0},
+    {-246,  235,   5, -242,  261,   5,  4, 1, 1, 0, 0},
+    {-159,  235,   5, -155,  261,   5,  4, 2, 1, 27, 0},
+    {-284,  248,   5, -276,  256,   5,  6, 2, 1, 185, 0},
+    {  80,  266,   5,   90,  276,   5,  6, 2, 1, 194, 0}
+};
 /* How big an inch is: as much as fits inside the logo's slab. */
-static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[2] = {
+static const struct { const short (*row)[11]; int rows; double inch; } logo_cards[3] = {
     {logo_pgc, sizeof(logo_pgc) / sizeof(logo_pgc[0]), .1071},
+    {logo_gxp, sizeof(logo_gxp) / sizeof(logo_gxp[0]), .205},
     {logo_gx, sizeof(logo_gx) / sizeof(logo_gx[0]), .205}
 };
 static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
@@ -579,7 +735,7 @@ static void logo_box(const double *a, const double *b, int columns, int rows, in
     int k, side;
     for (k = 0; k < 3; ++k)
         for (side = 0; side < 2; ++side) {
-            if (a[2] == b[2] ? k < 2 || side : k == 2 && side && !whole) continue;
+            if (a[2] == b[2] ? k < 2 || side != (a[2] > 0) : k == 2 && side && !whole) continue;
             memset(u, 0, sizeof(u)); memset(v, 0, sizeof(v)); memset(n, 0, sizeof(n));
             memcpy(o, a, sizeof(o));
             if (side) o[k] = b[k];
@@ -587,6 +743,25 @@ static void logo_box(const double *a, const double *b, int columns, int rows, in
             u[(k + 1) % 3] = b[(k + 1) % 3] - a[(k + 1) % 3];
             v[(k + 2) % 3] = b[(k + 2) % 3] - a[(k + 2) % 3];
             logo_flat(o, u, v, n, k == 2 ? columns : 1, k == 2 ? rows : 1);
+        }
+}
+
+/* The faces of the box from a to b that mask names, each one square: bit
+ * 2k for its face toward -k, the axis, and 2k + 1 for its face toward +k. */
+static void logo_faces(const double *a, const double *b, int mask)
+{
+    double o[3], u[3], v[3], n[3];
+    int k, side;
+    for (k = 0; k < 3; ++k)
+        for (side = 0; side < 2; ++side) {
+            if (!(mask >> (2 * k + side) & 1)) continue;
+            memset(u, 0, sizeof(u)); memset(v, 0, sizeof(v)); memset(n, 0, sizeof(n));
+            memcpy(o, a, sizeof(o));
+            if (side) o[k] = b[k];
+            n[k] = side ? 1 : -1;
+            u[(k + 1) % 3] = b[(k + 1) % 3] - a[(k + 1) % 3];
+            v[(k + 2) % 3] = b[(k + 2) % 3] - a[(k + 2) % 3];
+            logo_flat(o, u, v, n, 1, 1);
         }
 }
 
@@ -763,9 +938,10 @@ static void logo_bracket(const double *a, const double *b, int detail)
  * 0.38 and 3.7 high, in two rows 2.54 apart, 1.27 apart along them. Through
  * the board their pins come out in four rows 1.905 apart, each of 24 every
  * 2.54, every other row moved along 1.27. At the least detail the slot's
- * corners are square and its contacts two bars; the pins through the board
- * are one patch unless there is the most detail, and none at the least. */
-static void logo_sbus(const double *a, const double *b, int detail)
+ * corners are square and its contacts two bars, as they always are when
+ * `bars` says so; the pins through the board are one patch unless there is
+ * the most detail, and none at the least. */
+static void logo_sbus(const double *a, const double *b, int detail, int bars)
 {
     static const double sides[5] = {-8, 90, 188, 270, 352};
     static const double block[4][6] = {
@@ -812,7 +988,7 @@ static void logo_sbus(const double *a, const double *b, int detail)
         }
     logo_sheet(1, m / 2 - 1);
     logo_paint = logo_paints[5];                /* the contacts: tip, then sides */
-    many = detail < 2 ? 2 : 96;
+    many = detail < 2 || bars ? 2 : 96;
     for (i = 0; i < many; ++i) {
         x = many < 96 ? 0 : (i % 48 - 23.5) * 1.27;
         y = i < many / 2 ? -1.27 : 1.27;
@@ -946,33 +1122,144 @@ static void logo_tin(const double *a, const double *b, int detail)
     logo_place(0, 0, 0, 0, 0, 0, size);
 }
 
-/* A ceramic capacitor, thin, blue and rounded where it was dipped, from its
- * row: as wide as the row along x and as thick along y, its top at the row's
- * low z and the board at its high, 0.03 inch under it on its three leads,
- * which show unless there is the least detail. */
-static void logo_ceramic(const double *a, const double *b, int detail)
+/* A dipped capacitor, from its row: kind 20 a ceramic one, thin, blue and
+ * rounded 0.05 inch, on three leads 0.07 apart; 28 a tantalum one, yellow
+ * and rounded 0.09, on two 0.1 apart. As wide as the row along x and as
+ * thick along y, its top at the row's low z and the board at its high,
+ * 0.03 inch under it on its leads, which show unless there is the least
+ * detail. */
+static void logo_ceramic(const double *a, const double *b, int detail, int kind)
 {
-    double d[4][2], c[3], p[3], q[3];
-    double w = (b[0] - a[0]) / 2 - 5, h = (b[2] - 3 - a[2]) / 2 - 5;
-    int i, k = detail < 3 ? 1 : 2, m = 4 * (k + 1);
+    double d[4][2], c[3], p[3], q[3], r = kind == 20 ? 5 : 9;
+    double w = (b[0] - a[0]) / 2 - r, h = (b[2] - 3 - a[2]) / 2 - r;
+    int i, k = detail < 3 ? 1 : 2, m = 4 * (k + 1), leads = kind == 20 ? 3 : 2;
     c[0] = (a[0] + b[0]) / 2; c[1] = 0; c[2] = (a[2] + b[2] - 3) / 2;
     for (i = 0; i < 4; ++i) {
         d[i][0] = i == 0 || i == 3 ? w : -w;
         d[i][1] = i < 2 ? h : -h;
     }
-    logo_paint = logo_paints[8];
-    logo_ring(c, (const double (*)[2])d, 5, k, 1, a[1], 1, 0);
-    logo_ring(c, (const double (*)[2])d, 5, k, 1, b[1], 1, 0);
+    logo_paint = logo_paints[kind == 20 ? 8 : 7];
+    logo_ring(c, (const double (*)[2])d, r, k, 1, a[1], 1, 0);
+    logo_ring(c, (const double (*)[2])d, r, k, 1, b[1], 1, 0);
     logo_sheet(1, m);
     logo_lid(c, m, 1, a[1], -1);
     logo_lid(c, m, 1, b[1], 1);
     if (detail < 2) return;
     logo_paint = logo_paints[4];
-    for (i = -1; i < 2; ++i) {
-        p[0] = c[0] + i * 7 - 1; q[0] = p[0] + 2;
+    for (i = 0; i < leads; ++i) {
+        p[0] = c[0] + (leads == 3 ? (i - 1) * 7 : i * 10 - 5) - 1; q[0] = p[0] + 2;
         p[1] = (a[1] + b[1]) / 2 - 1; q[1] = p[1] + 2;
         p[2] = b[2] - 3; q[2] = b[2];
         logo_box(p, q, 1, 1, 0);
+    }
+}
+
+/* A chip in a zig-zag in-line package standing on its edge, from its row:
+ * long along x and thin along y, its top at the row's low z and the board
+ * at its high. Its top is cut away along its +y edge, 0.055 inch across and
+ * 0.07 down, as the first GX's video memory chips are, all turned the same
+ * way; at the least detail it is a plain box. */
+static void logo_zip(const double *a, const double *b, int detail)
+{
+    double p[3], q[3], s = sqrt(5.5 * 5.5 + 7 * 7);
+    int i, j;
+    logo_paint = logo_paints[3];
+    if (detail < 2) { logo_box(a, b, 1, 1, 0); return; }
+    logo_faces(a, b, 1 << 2);
+    memcpy(p, a, sizeof(p)); memcpy(q, b, sizeof(q));
+    p[2] = a[2] + 7;
+    logo_faces(p, q, 1 << 3);
+    p[2] = q[2] = a[2]; q[1] = b[1] - 5.5;
+    logo_faces(p, q, 1 << 4);
+    for (i = 0; i < 4; ++i)
+        logo_corner(i & 1 ? b[0] : a[0], i < 2 ? b[1] - 5.5 : b[1], i < 2 ? a[2] : a[2] + 7,
+                    0, 7 / s, -5.5 / s);
+    logo_sheet(1, 1);
+    for (i = 0; i < 2; ++i) {
+        p[0] = i ? b[0] : a[0];
+        for (j = 0; j < 2; ++j) {
+            logo_corner(p[0], a[1], j ? a[2] : b[2], i ? 1 : -1, 0, 0);
+            logo_corner(p[0], b[1], j ? a[2] + 7 : b[2], i ? 1 : -1, 0, 0);
+        }
+        logo_sheet(1, 1);
+        logo_corner(p[0], a[1], a[2], i ? 1 : -1, 0, 0);
+        logo_corner(p[0], b[1] - 5.5, a[2], i ? 1 : -1, 0, 0);
+        logo_corner(p[0], b[1], a[2] + 7, i ? 1 : -1, 0, 0);
+        logo_corner(p[0], b[1], a[2] + 7, i ? 1 : -1, 0, 0);
+        logo_sheet(1, 1);
+    }
+}
+
+/* The back of a 13W3 socket behind a board's bracket, its plastic and its
+ * leads, from its row: as long as the row along x and as deep along y, the
+ * bracket at the row's high y, its top at the row's low z and the board at
+ * its high. Its top is a slab 0.09 inch thick over all of it, and under the
+ * slab between blocks 0.31 long at its ends it is cut back 0.22 from its
+ * inner face. Out of the cut come the coaxial pins' backs, round, 0.22
+ * across, where they turn down to the board, the one at the end tin and the
+ * two at the other dark, 0.21 inch up as the pins are in the socket's face;
+ * and its ten other pins, in two rows 0.056 above and below them, each turn
+ * down 0.15 or 0.04 out from the cut, the upper row the further. A hole in
+ * each end block's inner face shows the end of the screw from the socket's
+ * post there. All as the socket's face is laid out; at the least detail it
+ * is a plain box, and the leads' turns and the holes show only at the most. */
+static void logo_back(const double *a, const double *b, int detail)
+{
+    static const double zero[4][2], coax[3] = {-57.1, 29.9, 57.1};
+    double p[3], q[3], c[3], mid = (a[0] + b[0]) / 2, x, y, z, u;
+    int i, m, side;
+    logo_paint = logo_paints[3];
+    if (detail < 2) { logo_box(a, b, 1, 1, 0); return; }
+    logo_faces(a, b, 1 | 2 | 1 << 4);
+    memcpy(p, a, sizeof(p)); memcpy(q, b, sizeof(q));
+    q[2] = a[2] + 9;
+    logo_faces(p, q, 1 << 2);
+    for (side = 0; side < 2; ++side) {
+        p[0] = side ? b[0] - 31 : a[0]; q[0] = p[0] + 31;
+        p[1] = a[1]; q[1] = b[1]; p[2] = a[2] + 9; q[2] = b[2];
+        logo_faces(p, q, 1 << 2);
+        q[1] = a[1] + 22;
+        logo_faces(p, q, side ? 1 : 2);
+    }
+    p[0] = a[0] + 31; q[0] = b[0] - 31;
+    p[1] = a[1] + 22; q[1] = b[1]; p[2] = a[2] + 9; q[2] = b[2];
+    logo_faces(p, q, 1 << 2);
+    p[1] = a[1]; q[1] = a[1] + 22; q[2] = p[2];
+    logo_faces(p, q, 1 << 5);
+    c[1] = 0; c[2] = b[2] - 21;
+    for (i = 0; i < 3; ++i) {
+        c[0] = mid + coax[i];
+        logo_paint = logo_paints[i ? 12 : 4];
+        logo_ring(c, zero, 11, 2, 1, a[1] + 22, 1, 0);
+        logo_ring(c, zero, 11, 2, 1, a[1] + 14, 1, 0);
+        logo_sheet(1, 12);
+        logo_lid(c, 12, 1, a[1] + 14, -1);
+    }
+    logo_paint = logo_paints[4];
+    for (i = 0; i < 10; ++i) {
+        u = i < 5 ? 2.77 * (i - 3) : 2.77 * (i - 8.5);
+        x = mid + u * 100 / 25.4;
+        y = a[1] + (i < 5 ? 7 : 18);
+        z = c[2] + (i < 5 ? -5.6 : 5.6);
+        p[0] = x - 1.25; q[0] = x + 1.25;
+        logo_corner(p[0], y, z, 0, -1, 0);
+        logo_corner(q[0], y, z, 0, -1, 0);
+        logo_corner(p[0], y, b[2], 0, -1, 0);
+        logo_corner(q[0], y, b[2], 0, -1, 0);
+        logo_sheet(1, 1);
+        if (detail < 3) continue;
+        logo_corner(p[0], y, z, 0, 0, -1);
+        logo_corner(q[0], y, z, 0, 0, -1);
+        logo_corner(p[0], a[1] + 22, z, 0, 0, -1);
+        logo_corner(q[0], a[1] + 22, z, 0, 0, -1);
+        logo_sheet(1, 1);
+    }
+    if (detail < 3) return;
+    for (i = 0; i < 4; ++i) {
+        c[0] = mid + (i & 1 ? 92.6 : -92.6); c[1] = 0; c[2] = b[2] - 21;
+        logo_paint = logo_paints[i < 2 ? 2 : 6];
+        m = logo_jack_shape(4, NULL, NULL, 0, i < 2 ? 5.5 : 3, 2);
+        logo_lid(c, m, 1, a[1] - (i < 2 ? .4 : .8), -1);
     }
 }
 
@@ -1056,12 +1343,15 @@ static void logo_card(int which, int detail)
                 if (!pass || (row[i][2] == row[i][5] && detail < 2)) continue;
                 paint = row[i][6] % LOGO_WHOLE;
                 if (paint == 16) { logo_bracket(a, b, detail); continue; }
-                if (paint == 17) { logo_sbus(a, b, detail); continue; }
+                if (paint == 17 || paint == 29) { logo_sbus(a, b, detail, paint == 29); continue; }
                 if (paint == 18) { logo_can(a, b, detail); continue; }
                 if (paint == 19) { logo_tin(a, b, detail); continue; }
-                if (paint == 20) { logo_ceramic(a, b, detail); continue; }
+                if (paint == 20 || paint == 28) { logo_ceramic(a, b, detail, paint); continue; }
                 if (paint == 21) { logo_fingers(a, b, detail); continue; }
-                if (paint > 12) { logo_dsub(a, b, paint, detail); continue; }
+                if (paint == 26) { logo_zip(a, b, detail); continue; }
+                if (paint == 27) { logo_back(a, b, detail); continue; }
+                if (paint > 12 && paint < 22) { logo_dsub(a, b, paint, detail); continue; }
+                if (paint > 21) paint -= 8;
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
                          paint < 2 ? ((int)(b[1] - a[1]) / 200 + 1) * detail : 1,
@@ -1622,6 +1912,14 @@ static void logo_oust(void)
 int xb_logo_card(int card)
 {
     if (card != XB_LOGO_PGC && card != XB_LOGO_GX) card = 0;
+    if (card == XB_LOGO_GX) {
+        if (logo_model == XB_LOGO_GX || logo_model == XB_LOGO_GX + 1)
+            card = 2 * XB_LOGO_GX + 1 - logo_model;
+        else {
+            if (!logo_seed) logo_seed = (unsigned long)time(NULL) | 1;
+            card += logo_chance() < 0;
+        }
+    }
     if (card == logo_model) return 0;
     logo_model = card;
     return 1;

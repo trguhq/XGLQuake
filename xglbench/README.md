@@ -110,7 +110,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.74`). Its last
+The version is the first line of every report (`xglbench 0.9.75`). Its last
 part goes up by one with every push that changes xglbench's code; a push
 that changes only its documents, such as this one or
 [cgsix.md](cgsix.md), leaves it as it is. The last part runs to 99 before

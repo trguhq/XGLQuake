@@ -282,10 +282,12 @@ void xb_logo_chance(int chance);
  * flashes too, 2 when it bumps into anything. It is 1 until told. */
 void xb_logo_flash(int flash);
 /* What is in the logo's place from the next xb_logo_build: 0 the logo, or
- * a graphics board, named in the demo by typing: IBM's PGC, or the Sun GX
- * this picture belongs to. Either is inside the logo's slab, turned as the
- * logo is and going on as it went; a solid in the way of whatever comes in
- * is sent off from it. Says whether that changes what is there. */
+ * a graphics board, named in the demo by typing: IBM's PGC, or a Sun GX of
+ * the kind this picture belongs to, by chance the first GX or the GX+, and
+ * asked for again while either is there, the other. Each is inside the
+ * logo's slab, turned as the logo is and going on as it went; a solid in
+ * the way of whatever comes in is sent off from it. Says whether that
+ * changes what is there. */
 #define XB_LOGO_PGC 1
 #define XB_LOGO_GX 2
 int xb_logo_card(int card);

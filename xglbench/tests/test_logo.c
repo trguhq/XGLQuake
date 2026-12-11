@@ -166,8 +166,8 @@ static void cards(void)
         check(xb_logo_build(&logo, 512, 512, detail), "the logo is made");
         sun = logo.parts[1].triangles;
         slab = *box;
-        for (card = XB_LOGO_PGC; card <= XB_LOGO_GX; ++card) {
-            check(xb_logo_card(card) && !xb_logo_card(card), "a word puts a board in the logo's place, and again does nothing");
+        for (card = XB_LOGO_PGC; card <= XB_LOGO_GX + 1; ++card) {   /* the PGC, the GX+, the first GX */
+            logo_model = card;
             logo_clock = -1;
             made(512, 512, detail, &count);
             logo_clock = -1;
@@ -195,6 +195,28 @@ static void cards(void)
         }
     }
     check(xb_logo_card(0) && !xb_logo_card(0), "and a word puts the logo back");
+}
+
+/* The words: one board for the PGC's, again nothing more; for the GX's,
+ * by chance either GX, both coming up over a few tries, and again while
+ * either is there, the other one. */
+static void words(void)
+{
+    int seed, first, kinds = 0;
+    xb_logo_card(0);
+    check(xb_logo_card(XB_LOGO_PGC) && logo_model == XB_LOGO_PGC && !xb_logo_card(XB_LOGO_PGC),
+          "the PGC's word puts it there, and again does nothing");
+    for (seed = 1; seed <= 40; ++seed) {
+        logo_seed = (unsigned long)seed * 2654435761UL | 1;
+        check(xb_logo_card(seed & 1 ? 0 : XB_LOGO_PGC), "another word takes it away");
+        check(xb_logo_card(XB_LOGO_GX) && (logo_model == XB_LOGO_GX || logo_model == XB_LOGO_GX + 1),
+              "the GX's word puts one GX or the other there");
+        first = logo_model;
+        kinds |= 1 << (first - XB_LOGO_GX);
+        check(xb_logo_card(XB_LOGO_GX) && logo_model == 2 * XB_LOGO_GX + 1 - first, "and again the other");
+    }
+    check(kinds == 3, "both GXs come up by chance");
+    check(xb_logo_card(0) && !logo_model && !xb_logo_card(0), "and the logo's word puts it back");
 }
 
 /* Run to `seconds`, a picture every `step`. */
@@ -747,6 +769,7 @@ int main(void)
     check(!xb_logo_build(&logo, 0, 480, 2) && !xb_logo_build(NULL, 640, 480, 2), "nonsense is refused");
     shaped();
     cards();
+    words();
     swaps();
 
     /* How it starts is by chance, and the same chance gives the same start. */
