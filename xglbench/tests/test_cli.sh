@@ -5,10 +5,11 @@ set -eu
 
 bench=${1:-./build/xglbench-test}
 
-# Remove the optional minimum pause; mandatory protective rest still applies.
+# These runs test options and reports, not rests: take none, so the suite
+# stays short. -norest asks first, and the answer is supplied.
 run_bench()
 {
-    "$bench" -pause 0 "$@"
+    echo y | "$bench" -norest "$@"
 }
 test_dir=build/cli-test-$$
 mkdir -p "$test_dir"
@@ -1059,8 +1060,17 @@ grep -x 'XGL error detection: on.' "$test_dir/output" >/dev/null || fail "error 
 run_bench -no-error-detection -winsize 320 240 -test probe/mesh/strips-4 -seconds .001 -warmup 0 \
     -repeats 1 >"$test_dir/output" 2>&1 || fail "-no-error-detection run failed"
 grep -x 'XGL error detection: off.' "$test_dir/output" >/dev/null || fail "-no-error-detection was not passed on"
+# -error-detection 0 is the same, and 1, or no number, is on again.
+for options in '-error-detection 0:off' '-no-error-detection -error-detection 1:on' \
+    '-no-error-detection -error-detection:on' '-error-detection 1 -error-detection 0:off'; do
+    run_bench ${options%:*} -winsize 320 240 -test probe/mesh/strips-4 -seconds .001 -warmup 0 \
+        -repeats 1 >"$test_dir/output" 2>&1 || fail "${options%:*} run failed"
+    grep -x "XGL error detection: ${options#*:}." "$test_dir/output" >/dev/null ||
+        fail "${options%:*} did not leave error detection ${options#*:}"
+done
 "$bench" -help >"$test_dir/output" 2>&1 || true
 grep -e '-no-error-detection' "$test_dir/output" >/dev/null || fail "help omits -no-error-detection"
+grep -e '-error-detection 0' "$test_dir/output" >/dev/null || fail "help omits -error-detection 0"
 
 # One strip length alone gives no call cost and no length to send strips from.
 run_bench -winsize 320 240 -test probe/mesh/strips-4,probe/mesh/polygons -seconds .001 \

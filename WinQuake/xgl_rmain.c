@@ -78,7 +78,8 @@ static void XGL_TimeRefresh_f (void)
  * stands among the others, so a setting given after it changes that one
  * setting and leaves the rest of the tier, and one given before it is
  * replaced. Medium is what the settings are to begin with. The last but
- * one is Quake's own: only ultra has water translucent. The last is the
+ * one is Quake's own: high and ultra have water translucent, which a
+ * Creator3D Series 3 and an Elite3D m6 have both drawn. The last is the
  * number of dynamic lights: xglbench found an Elite3D to take sixteen at a
  * quarter of the Sun ZX's cost for each, so ultra has eight. */
 static const char *const xgl_quality_settings[] = {
@@ -97,7 +98,7 @@ static const struct {
     {"ultralow", {"256", "48", "48",   "32",  "30",   "256",  "256",   "32", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "2",  "4",  "8",  "256", "0", "1", "4"}},
     {"low",    {"256", "32", "32",   "64",  "60",   "512",  "320",   "48", "1",  "1", "1",    "1",   "0", "0", "0", "0",     "0",  "4",  "8",  "8",  "256", "0", "1", "4"}},
     {"medium", {"128", "16", "16",  "192", "160",  "3072",  "512",  "192", "1", ".5", "2", "1.25",  ".6", "1", "1", "0",   "512",  "8", "16",  "8",  "256", "1", "1", "4"}},
-    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32", "12",  "512", "1", "1", "4"}},
+    {"high",   { "64", "10", "10",  "384", "320", "12288", "1024",  "768", "1", ".5", "2", "1.25", ".75", "2", "1", "2",  "2048", "12", "32", "12",  "512", "1", ".4", "4"}},
     {"ultra",  { "64",  "6",  "6", "1024", "640", "32768", "2048", "3072", "1", ".5", "2", "1.25", ".85", "2", "2", "2", "16384", "16", "64", "16", "1024", "1", ".4", "8"}}
 };
 /* Each tier is a guess at what one kind of Sun graphics hardware can draw,

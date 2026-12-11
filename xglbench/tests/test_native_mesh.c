@@ -6,7 +6,7 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 enum mock_fault {
     MOCK_CORRECT, MOCK_STRIP_AS_LIST, MOCK_LIST_AS_STRIP, MOCK_FLAT_COLOR,

@@ -1,7 +1,7 @@
 # Native syntax-check contracts
 
 These deliberately incomplete, handwritten declarations let a host compiler
-parse `xglbench_xgl.c` when Sun XGL and X11 development headers are unavailable.
+parse `xgl.c` when Sun XGL and X11 development headers are unavailable.
 They are **not SDK headers, not an ABI specification, and not an emulator**.
 Enumeration values and opaque object representations are placeholders. Code
 using these declarations must never link to a real XGL library. The build's
@@ -19,7 +19,7 @@ From `xglbench/`, a GCC host can run:
 
 ```sh
 cc -pedantic -Wall -Wextra -Werror -D__EXTENSIONS__ \
-   -Itests/api_contract -I. -fsyntax-only xglbench_xgl.c
+   -Itests/api_contract -I. -fsyntax-only xgl.c
 ```
 
 `make syntax-check` runs the same check and accepts an optional `LANGFLAGS`

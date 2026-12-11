@@ -36,7 +36,8 @@ enum {
     KeyPress = 2, KeyRelease = 3, ButtonPress = 4, ButtonRelease = 5,
     MotionNotify = 6, EnterNotify = 7, LeaveNotify = 8, FocusIn = 9,
     FocusOut = 10, Expose = 12, VisibilityNotify = 15, DestroyNotify = 17,
-    MapNotify = 19, ConfigureNotify = 22, ClientMessage = 33, VisibilityUnobscured = 0
+    MapNotify = 19, ConfigureNotify = 22, ClientMessage = 33, VisibilityUnobscured = 0,
+    NotifyNormal = 0, NotifyGrab = 1, NotifyUngrab = 2, NotifyWhileGrabbed = 3
 };
 #define KeyPressMask (1L << 0)
 #define KeyReleaseMask (1L << 1)
@@ -84,12 +85,14 @@ int XPeekEvent(Display *, XEvent *);
 int XWindowEvent(Display *, Window, long, XEvent *);
 int XGetWindowAttributes(Display *, Window, XWindowAttributes *);
 int XResizeWindow(Display *, Window, unsigned int, unsigned int);
+int XRaiseWindow(Display *, Window);
 int XMapRaised(Display *, Window);
 int XMapWindow(Display *, Window);
 int XStoreName(Display *, Window, const char *);
 Atom XInternAtom(Display *, const char *, Bool);
 int XSetWMProtocols(Display *, Window, Atom *, int);
 KeySym XLookupKeysym(XKeyEvent *, int);
+int XQueryKeymap(Display *, char [32]);
 int XSelectInput(Display *, Window, long);
 int XWarpPointer(Display *, Window, Window, int, int, unsigned int, unsigned int, int, int);
 int XGrabPointer(Display *, Window, Bool, unsigned int, int, int, Window, Cursor, Time);

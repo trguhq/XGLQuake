@@ -46,13 +46,14 @@ What each tier sets:
 | `xgl_detailcache` | 8 | 8 | 8 | 12 | 16 |
 | `xgl_shapeface` | 256 | 256 | 256 | 512 | 1024 |
 | `xgl_shapefigures` | 0 | 0 | 1 | 1 | 1 |
-| `r_wateralpha` | 1 | 1 | 1 | 1 | .4 |
+| `r_wateralpha` | 1 | 1 | 1 | .4 | .4 |
 | `xgl_maxlights` | 4 | 4 | 4 | 4 | 8 |
 
-`r_wateralpha` is Quake's own setting: only `ultra` has
-[translucent water](#translucent-water), since 0.1.42. It may only work
-well on the higher-end boards; on the Elite3D m6 it cost 9 to 12% of the
-frame rate of `demo2`.
+`r_wateralpha` is Quake's own setting: `ultra` has
+[translucent water](#translucent-water) since 0.1.42 and `high` since
+0.1.52. It may only work well on the higher-end boards; it cost 9 to 12% of
+the frame rate of `demo2` on the Elite3D m6 at `ultra`, and 11% on a
+Creator3D Series 3 at `high`.
 
 From 0.1.45 `ultra` also has eight dynamic lights where the other tiers
 have four. [xglbench on the Elite3D m6](hardware.md#elite3d-m6) found the
@@ -196,23 +197,26 @@ nothing changes and nothing is spent.
 
 Useful values: 0.7 is a strong tint through which what is under the water
 shows faintly, the example in id's GLQuake notes; 0.4 shows it clearly and
-is the value this was tried with, on an Elite3D m6 in an Ultra 60, where
-it works; 0.3 is very faint,
-"almost like fog" in id's words; 0 does not draw the water at all. From
-0.1.42 the `ultra` tier sets 0.4 and every other tier 1; given after
+is the value this was tried with, on an Elite3D m6 in an Ultra 60 and on a
+Creator3D Series 3, where it works; 0.3 is very faint,
+"almost like fog" in id's words; 0 does not draw the water at all. The
+`ultra` tier sets 0.4 from 0.1.42 and the `high` tier from 0.1.52, the
+lower tiers 1; given after
 `+xgl_quality` on the command line, `+r_wateralpha` replaces the tier's
 value, and it can be typed in the console. It is not saved in
 `config.cfg`. It may only work well on the higher-end boards, which is why
-only `ultra` has it; on the Elite3D m6 it cost 9% of the frame rate of
-`demo2` at 800x600 and 12% at 1024x768
-([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)).
-By xglbench blending itself costs nothing there
-([Elite3D m6](hardware.md#elite3d-m6)), so that is the cost of the further
-drawing behind the water. The
+only `high` and `ultra` have it; on the Elite3D m6 at `ultra` it cost 9% of
+the frame rate of `demo2` at 800x600 and 12% at 1024x768
+([measured](../README.md#translucent-water-on-the-ultra-60-timedemo-demo2)),
+and on a Creator3D Series 3 at `high` 11% at 800x600
+([measured](../README.md#high-quality-on-a-creator3d-series-3-800x600)).
+By xglbench blending itself costs nothing on the Elite3D m6
+([Elite3D m6](hardware.md#elite3d-m6)), so there that is the cost of the
+further drawing behind the water. The
 Creator3D and Elite3D report blending in hardware
-(`transparency=2` in the `XGL device:` line), and the Elite3D m6 is the
-one board it has been seen working on; for the ZX and SX the line has not
-been recorded and it has not been tried.
+(`transparency=2` in the `XGL device:` line), and it has been seen working
+on an Elite3D m6 and a Creator3D Series 3; for the ZX and SX the line has
+not been recorded and it has not been tried.
 
 It reaches one surface deep: seen through water, a second water surface
 has nothing drawn beyond it unless that was in view anyway. And the server
@@ -1079,6 +1083,8 @@ The mode is reported in one `XGL buffer switch:` line.
 - A frame that has less computing to do than the wait is long gains only
   that much, and a frame still lasts a whole number of retrace periods. The
   gain is in the frames that the saving carries across a period boundary.
+  `-xglnowait` leaves the switch out altogether, for timing; see
+  [timing without the retrace](#timing-without-the-retrace).
 - X input is read just before the switch is handed over, and acted on at the
   start of the next frame as before: reading it is an X call. The pointer is
   put back at the center of the window at the same moment. Input that
@@ -1147,10 +1153,11 @@ Measure the benefit on the target with the
 
 ### Timing without the retrace
 
-On the Sun ZX and the Elite3D the buffer switch does not return before the
+On the Sun ZX, the Creator3D and the Elite3D the buffer switch does not return before the
 display's next retrace, so a frame lasts a whole number of retrace periods
 and `timedemo` cannot report more than the display's rate: 66.1 frames a
-second on the Elite3D that was measured. Other ports have a setting for
+second on the Elite3D that was measured, 60 on a Creator3D
+([hardware](hardware.md#creator3d)). Other ports have a setting for
 this (`vid_vsync 0`, a swap interval of 0). Here the wait is in the switch
 itself, so the way round it is to make no switch: started with
 `-xglnowait`, XGLQuake asks XGL for one window buffer where it asks for two,
@@ -1170,7 +1177,7 @@ any case. The next frame's clear follows at once.
   `timedemo demo3` at `medium` gave 128.7 FPS at 320x240, 100.8 at 640x480,
   86.3 at 800x600 and 69.0 at 1024x768, where the display allows 66.1 with
   the switch. So the frame clear of a one-buffer window waits for nothing
-  on that board. It has not been run on the Sun ZX.
+  on that board. It has not been run on the Sun ZX or a Creator3D.
 
 ### Sky and water
 
@@ -1264,9 +1271,10 @@ against the default, on an Ultra 60), so from 0.1.35 `xgl_keepbar` -1 keeps
 the bar in a window of any size on a board XGL names `Sun:AFB` (Elite3D) or
 `Sun:FFB` (Creator3D). xglbench has since found every clear on the Elite3D
 m6 to take about 0.1 ms at 1024x768, the shortened one included
-([Elite3D m6](hardware.md#elite3d-m6)). The Creator3D is taken to be like
-the Elite3D and has not been measured: if it proves slower there,
-`+xgl_keepbar 0` is as before.
+([Elite3D m6](hardware.md#elite3d-m6)), and the same of a Creator3D: about
+0.1 ms at 640x480, the shortened one no slower, and the bar's rows kept on
+both buffers ([Creator3D](hardware.md#creator3d)). The game itself has not
+been timed both ways on a Creator3D; `+xgl_keepbar 0` is as before.
 
 The bar's rows have to hold nothing but the bar. A frame with the console
 showing, a menu, a dialog, the loading plaque, an intermission, a chat line

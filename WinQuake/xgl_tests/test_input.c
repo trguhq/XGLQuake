@@ -50,6 +50,22 @@ int XLookupString(XKeyEvent *event, char *text, int size, KeySym *symbol,
     return 1;
 }
 
+/* The keyboard as X would report it: one bit for each key code held. */
+static char held_codes[32];
+static int keymap_queries;
+static void hold_code(unsigned int code, int down)
+{
+    if(down) held_codes[code>>3]|=(char)(1<<(code&7));
+    else held_codes[code>>3]&=(char)~(1<<(code&7));
+}
+int XQueryKeymap(Display *display, char map[32])
+{ assert(!switch_busy_test);
+    assert(display==xgl_display);
+    memcpy(map,held_codes,32);
+    ++keymap_queries;
+    return 0;
+}
+
 int XPending(Display *display)
 { assert(!switch_busy_test);
     assert(display==xgl_display);
@@ -98,6 +114,15 @@ int XFlush(Display *display) { assert(!switch_busy_test); assert(display==xgl_di
 int XSync(Display *display, Bool discard)
 { assert(!switch_busy_test);
     assert(display==xgl_display && !discard);
+    return 0;
+}
+/* The window is raised after it is asked to take its new size, not before. */
+static int raise_calls, raised_after_resize;
+int XRaiseWindow(Display *display, Window window)
+{ assert(!switch_busy_test);
+    assert(display==xgl_display && window==xgl_window);
+    ++raise_calls;
+    raised_after_resize = resize_calls;
     return 0;
 }
 int XResizeWindow(Display *display, Window window, unsigned int width, unsigned int height)
@@ -205,6 +230,8 @@ static void reset_test(void)
     pitch_stops=resize_calls=backend_resizes=status_redraws=console_resizes=0;
     requested_width=requested_height=0;
     grab_result=GrabSuccess;
+    memset(held_codes,0,sizeof(held_codes));
+    keymap_queries=0;
     symbols[10]=XK_Shift_L;
     symbols[20]='1'; symbols[21]='w'; symbols[22]='[';
 }
@@ -264,6 +291,94 @@ static void test_focus_and_grabs(void)
     grab_result=GrabSuccess;
     IN_Commands();
     assert(xgl_grabbed && grabs==3 && warps==2);
+}
+
+/* A held key stays held: X repeats only the key pressed last, so nothing
+ * would put right a release the game should not have believed. */
+static void test_held_keys_stay_held(void)
+{
+    /* A window manager takes the keyboard for a moment and gives it back. */
+    reset_test();
+    IN_Commands();
+    key_event(KeyPress,21,0);
+    key_event(KeyPress,10,0);
+    button_event(ButtonPress,1);
+    Sys_SendKeyEvents();
+    assert(held_forward && held_shift && held_attack);
+    hold_code(21,1);
+    event_slot(FocusOut)->xfocus.mode=NotifyGrab;
+    Sys_SendKeyEvents();
+    assert(held_forward && held_shift && held_attack && !key_clears);
+    assert(xgl_focused && xgl_grabbed && !keymap_queries);
+    /* Shift was let go meanwhile; forward was not, and the mouse button is
+     * no key of the keyboard's. */
+    key_count_test=0;
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(keymap_queries==1 && key_count_test==1);
+    assert(keys[0].key==K_SHIFT && !keys[0].down);
+    assert(held_forward && held_attack && !held_shift && xgl_focused);
+    /* The focus really lost releases everything, as before, and the
+     * keyboard is not asked. */
+    event_slot(FocusOut)->xfocus.mode=NotifyNormal;
+    Sys_SendKeyEvents();
+    assert(!held_forward && !held_attack && key_clears==1 && !xgl_focused);
+    key_count_test=0;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(xgl_focused && !key_count_test && keymap_queries==1);
+    /* A FocusOut of the third kind, while another has the keyboard, is a
+     * loss too. */
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    event_slot(FocusOut)->xfocus.mode=NotifyWhileGrabbed;
+    Sys_SendKeyEvents();
+    assert(!held_forward && key_clears==2 && !xgl_focused);
+
+    /* Half of an autorepeat pair: the release has come and its press has
+     * not. X says the key is down, and the release is not believed. */
+    reset_test();
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    hold_code(21,1);
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    Sys_SendKeyEvents();
+    assert(held_forward && !key_count_test && keymap_queries==1);
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    assert(held_forward && key_count_test==1 && keys[0].down && keymap_queries==1);
+    /* Let go in earnest: X says so, and it is released. */
+    hold_code(21,0);
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    Sys_SendKeyEvents();
+    assert(!held_forward && key_count_test==1 && keymap_queries==2);
+    /* A release with something after it is no half pair: the press of a
+     * pair would be the very next event. X is not asked, whatever it would
+     * say, so two quick presses within a frame are still two. */
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    hold_code(21,1);
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    assert(key_count_test==2 && !keys[0].down && keys[1].down && held_forward);
+    assert(keymap_queries==2);
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    motion_event(160,120);
+    Sys_SendKeyEvents();
+    assert(key_count_test==1 && !held_forward && keymap_queries==2);
+    /* The whole pair is dropped as before, unasked. */
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    key_count_test=0;
+    key_event(KeyRelease,21,0); key_event(KeyPress,21,0);
+    queue[queue_count-1].xkey.time=queue[queue_count-2].xkey.time;
+    Sys_SendKeyEvents();
+    assert(held_forward && key_count_test==1 && keys[0].down && keymap_queries==2);
 }
 
 static void test_buttons_and_motion(void)
@@ -366,6 +481,21 @@ static void test_resize_limits(void)
 /* With the buffer switch on its own thread the backend reads X input just
  * before it hands a switch over, and the game acts on it afterwards without
  * touching Xlib while that thread is busy. */
+/* A size chosen in the video menu resizes the window and brings it to the
+ * front, so that one grown under another window is not left there. */
+static void test_menu_resize_raises(void)
+{
+    reset_test();
+    raise_calls = raised_after_resize = 0;
+    xgl_menu_mode = 1;
+    XGL_VideoMenuKey(K_ENTER);
+    assert(resize_calls==1 && requested_width==640 && requested_height==480);
+    assert(raise_calls==1 && raised_after_resize==1);
+    /* Moving through the menu resizes and raises nothing. */
+    XGL_VideoMenuKey(K_DOWNARROW);
+    assert(resize_calls==1 && raise_calls==1 && xgl_menu_mode==2);
+}
+
 static void test_read_then_act(void)
 {
     usercmd_t command;
@@ -429,8 +559,10 @@ int main(void)
 {
     test_shift_identity();
     test_focus_and_grabs();
+    test_held_keys_stay_held();
     test_buttons_and_motion();
     test_resize_limits();
+    test_menu_resize_raises();
     test_read_then_act();
     puts("XGL input adapter tests passed (no X server)");
     return 0;

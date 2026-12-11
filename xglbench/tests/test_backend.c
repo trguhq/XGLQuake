@@ -6,7 +6,7 @@
 #include <string.h>
 
 #ifdef XB_PROFILE_TEST_CLOCK
-int xb_test_paused(void);
+int xb_test_rested(void);
 void xb_test_advance(double seconds);
 static double test_draw_advance;
 static double test_ui_advance;
@@ -634,11 +634,62 @@ int xb_backend_ui(enum xb_ui ui, unsigned long sequence)
     }
     return 1;
 }
+/* The opening image. The test double draws none, and the tests of
+ * scheduling and reports are as they were without one, unless XB_TEST_LOGO
+ * is set: to how many pictures are drawn before the window is closed, or to
+ * 0 for a window that stays open. */
+static long test_logo_pictures;
+size_t xb_backend_logo(const xb_logo *logo, int fresh)
+{
+    if (!getenv("XB_TEST_LOGO")) return 0;
+    ++test_logo_pictures;
+    test_log(fresh ? "logo-fresh" : "logo", logo->triangles, test_width * 10000 + test_height);
+    /* Where the first solid and the logo are, in thousandths. */
+    test_log("logo-at", (int)(logo->parts[2].place[3][0] * 1000), (int)(logo->parts[1].place[3][1] * 1000));
+    if (logo->clear > 0) test_log("clear", (int)(logo->clear * 100 + .5), 0);
+    if (logo->glass) test_log("glass", logo->clear > 0, 0);
+    {
+        int i, lit = 0;
+        for (i = 0; i < XB_LOGO_PARTS; ++i) lit += logo->parts[i].flashing > 0;
+        if (lit) test_log("flash", lit, 0);
+    }
+    if (logo->shade_count > 0)
+        test_log("shade", logo->shade_count,
+                 logo->shades[logo->shade_count - 1].first + logo->shades[logo->shade_count - 1].triangles);
+    return (size_t)XB_LOGO_PARTS;
+}
+
+/* XB_TEST_NO_BLEND is a device that cannot blend. */
+int xb_backend_blends(void) { return !getenv("XB_TEST_NO_BLEND"); }
+int xb_backend_text(const char *text)
+{
+    const char *path;
+    FILE *file;
+    path = getenv("XB_TEST_LOG");
+    if (path && (file = fopen(path, "a")) != NULL) {
+        fprintf(file, "text %s\n", text);
+        fclose(file);
+    }
+    return 1;
+}
+/* Letters typed: XB_TEST_KEYS has one for each picture, '.' for none. */
+int xb_backend_key(void)
+{
+    static long given = -1;
+    const char *keys = getenv("XB_TEST_KEYS");
+    if (!keys || given == test_logo_pictures || test_logo_pictures >= (long)strlen(keys)) return 0;
+    given = test_logo_pictures;
+    return keys[given] >= 'a' && keys[given] <= 'z' ? keys[given] : 0;
+}
+
 int xb_backend_events(void)
 {
+    const char *pictures;
+    pictures = getenv("XB_TEST_LOGO");
+    if (pictures && atol(pictures) > 0 && test_logo_pictures >= atol(pictures)) return 0;
 #ifdef XB_PROFILE_TEST_CLOCK
-    if (getenv("XB_TEST_CANCEL_ON_PAUSE") && xb_test_paused()) {
-        test_log("pause-cancel", test_width, test_height);
+    if (getenv("XB_TEST_CANCEL_ON_REST") && xb_test_rested()) {
+        test_log("rest-cancel", test_width, test_height);
         test_error = "";
     test_failure = XB_FAILURE_NONE;
         return 0;
@@ -666,6 +717,13 @@ int xb_backend_events(void)
 void xb_backend_label(const char *name) { (void)name; }
 int xb_backend_has_double_buffer(void) { return 1; }
 int xb_backend_has_hardware(void) { return 0; }
+/* XB_TEST_DEVICE names another device, for what goes by the device's name. */
+const char *xb_backend_device(void)
+{
+    const char *name;
+    name = getenv("XB_TEST_DEVICE");
+    return name && *name ? name : "Test:double";
+}
 const char *xb_backend_error(void) { return test_error; }
 enum xb_failure xb_backend_failure(void)
 {

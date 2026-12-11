@@ -5,7 +5,7 @@
 #define xb_now xb_real_now
 #define xb_cpu_now xb_real_cpu_now
 #define xb_sleep xb_real_sleep
-#include "../xglbench_timer.c"
+#include "../timer.c"
 #undef xb_now
 #undef xb_cpu_now
 #undef xb_sleep
@@ -14,7 +14,7 @@ static double test_time;
 static double test_sleep_time;
 static double test_step;
 static int test_clock_ready;
-static int test_did_pause;
+static int test_did_rest;
 
 static void test_clock_init(void)
 {
@@ -50,7 +50,7 @@ int xb_sleep(double seconds)
     if (!(seconds >= 0 && seconds <= 3600)) return 0;
     test_time += seconds;
     test_sleep_time += seconds;
-    if (seconds > 0) test_did_pause = 1;
+    if (seconds > 0) test_did_rest = 1;
     path = getenv("XB_TEST_LOG");
     if (path) {
         file = fopen(path, "a");
@@ -62,12 +62,12 @@ int xb_sleep(double seconds)
     return 1;
 }
 
-int xb_test_paused(void)
+int xb_test_rested(void)
 {
-    return test_did_pause;
+    return test_did_rest;
 }
 
-/* Simulate blocking setup/drawing; advancing work is not an idle pause. */
+/* Simulate blocking setup/drawing; advancing work is not a rest. */
 void xb_test_advance(double seconds)
 {
     test_clock_init();

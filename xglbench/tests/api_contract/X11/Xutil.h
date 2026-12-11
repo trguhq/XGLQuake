@@ -8,8 +8,11 @@ typedef struct {
     int screen, depth, class;
     unsigned long red_mask, green_mask, blue_mask;
 } XVisualInfo;
-typedef struct { long flags; int width, height; } XSizeHints;
-enum { VisualScreenMask = 1, VisualClassMask = 2, PSize = 4 };
+typedef struct {
+    long flags;
+    int width, height, min_width, min_height, max_width, max_height;
+} XSizeHints;
+enum { VisualScreenMask = 1, VisualClassMask = 2, PSize = 4, PMinSize = 16, PMaxSize = 32 };
 XVisualInfo *XGetVisualInfo(Display *, long, XVisualInfo *, int *);
 void XSetWMNormalHints(Display *, Window, XSizeHints *);
 #endif

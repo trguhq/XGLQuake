@@ -4,7 +4,7 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 enum mock_fault {
     MOCK_CORRECT, MOCK_NO_COLOR_CLEAR, MOCK_NO_DEPTH_CLEAR,
@@ -239,8 +239,33 @@ static void test_transparency_gate(void)
     }
 }
 
+/* Lit cases run wherever XGL lights at all, and say so when the processor
+ * does the work; -allow-fallback has no part in it. */
+static void test_lighting_gate(void)
+{
+    xb_case lit, unlit;
+    int fallback;
+    memset(&lit, 0, sizeof(lit)); memset(&unlit, 0, sizeof(unlit));
+    lit.xgl_lighting = 1;
+    for (fallback = 0; fallback < 2; ++fallback) {
+        b.allow_fallback = fallback;
+        b.inquiry.lighting = XGL_INQ_HARDWARE;
+        assert(!lighting_unavailable(&lit) && !lighting_note(&lit));
+        b.inquiry.lighting = XGL_INQ_SOFTWARE;
+        assert(!lighting_unavailable(&lit));
+        assert(lighting_note(&lit) && strstr(lighting_note(&lit), "in software"));
+        assert(!lighting_unavailable(&unlit) && !lighting_note(&unlit));
+        b.inquiry.lighting = XGL_INQ_NOT_SUPPORTED;
+        assert(lighting_unavailable(&lit));
+        assert(!lighting_unavailable(&unlit) && !lighting_note(&unlit));
+    }
+    b.allow_fallback = 0;
+    b.inquiry.lighting = XGL_INQ_HARDWARE;
+}
+
 int main(void)
 {
+    test_lighting_gate();
     test_combined_clear_gate();
     test_transparency_gate();
     puts("native clear/transparency probe tests passed (no graphics/SDK validation)");

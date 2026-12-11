@@ -10,7 +10,7 @@ typedef unsigned long Atom;
 typedef unsigned long VisualID;
 typedef unsigned long KeySym;
 typedef int Bool;
-typedef struct { int type; } XKeyEvent;
+typedef struct { int type; unsigned int keycode; } XKeyEvent;
 typedef union {
     int type;
     struct { int type; union { long l[5]; } data; } xclient;
@@ -31,11 +31,13 @@ enum {
     ExposureMask, StructureNotifyMask, KeyPressMask, VisibilityChangeMask,
     InputOutput, CWColormap, CWBackPixel, CWBorderPixel, CWBackingStore,
     CWEventMask, ClientMessage, DestroyNotify, ConfigureNotify, Expose,
-    VisibilityNotify, VisibilityUnobscured, KeyPress, IsViewable
+    VisibilityNotify, VisibilityUnobscured, VisibilityPartiallyObscured, KeyPress, IsViewable
 };
 Display *XOpenDisplay(const char *);
 int XCloseDisplay(Display *);
 int DefaultScreen(Display *);
+int DisplayWidth(Display *, int);
+int DisplayHeight(Display *, int);
 Window RootWindow(Display *, int);
 int ConnectionNumber(Display *);
 char *DisplayString(Display *);
@@ -52,6 +54,7 @@ int XNextEvent(Display *, XEvent *);
 int XGetWindowAttributes(Display *, Window, XWindowAttributes *);
 int XResizeWindow(Display *, Window, unsigned int, unsigned int);
 int XMapRaised(Display *, Window);
+int XRaiseWindow(Display *, Window);
 int XStoreName(Display *, Window, const char *);
 Atom XInternAtom(Display *, const char *, Bool);
 int XSetWMProtocols(Display *, Window, Atom *, int);

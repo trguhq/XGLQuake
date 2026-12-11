@@ -54,6 +54,9 @@ typedef struct {
     Xgl_ctx ui_ctx;
     Xgl_sfont ui_font;
     int ui_ready, ui_pending, ui_checked[3];
+    int demo;                    /* cgsixdemo: a covered window is no error */
+    char keys[16];               /* letters typed and not yet asked for */
+    int keys_typed;
     float ui_scale, ui_x, ui_char_height;
     char ui_font_name[80], ui_font_directory[160];
     Xgl_bounds_f2d ui_hud_bounds[3][101], ui_menu_bounds[8];
@@ -768,9 +771,11 @@ static int wait_window(int width, int height)
     XEvent event;
     fd_set readfds;
     struct timeval timeout;
-    int fd;
+    char seen[192];
+    int fd, raised;
     deadline = xb_now() + 5.0;
     fd = ConnectionNumber(b.display);
+    raised = 0;
     do {
         if (xb_cancel_requested()) return 0;
         while (!xb_cancel_requested() && XPending(b.display)) {
@@ -802,13 +807,26 @@ static int wait_window(int width, int height)
             XSync(b.display, False);
             return 1;
         }
+        /* A window that grew under another, such as the terminal the run
+         * was started from, is brought to the front, once. */
+        if (b.obscured && !raised) {
+            XRaiseWindow(b.display, b.window);
+            XSync(b.display, False);
+            raised = 1;
+        }
         FD_ZERO(&readfds);
         FD_SET(fd, &readfds);
         timeout.tv_sec = 0;
         timeout.tv_usec = 20000;
         (void)select(fd + 1, &readfds, NULL, NULL, &timeout);
     } while (xb_now() < deadline);
-    fail("requested drawable size was not visible and unobscured within 5 seconds");
+    /* Which of the three it was says what to do about it. */
+    sprintf(seen, "requested drawable size was not visible and unobscured within 5 seconds: "
+            "asked for %dx%d, the window is %dx%d, %s, %s", width, height,
+            attributes.width, attributes.height,
+            attributes.map_state == IsViewable ? "shown" : "not shown",
+            b.obscured ? "partly covered by another window even after being raised" : "not covered");
+    fail(seen);
     return 0;
 }
 
@@ -896,13 +914,31 @@ static int choose_visual(int width, int height, int allow_fallback)
     return 1;
 }
 
+/* The window manager is told the window's size and, for a benchmark, that
+ * it has no other: a test is of so many pixels, and nobody is to drag the
+ * window to some other number of them. cgsixdemo's window may be any size. */
+static void size_hints(int width, int height)
+{
+    XSizeHints hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.flags = PSize;
+    hints.width = width;
+    hints.height = height;
+    if (!b.demo) {
+        hints.flags |= PMinSize | PMaxSize;
+        hints.min_width = hints.max_width = width;
+        hints.min_height = hints.max_height = height;
+    }
+    XSetWMNormalHints(b.display, b.window, &hints);
+}
+
 int xb_backend_open(const xb_options *options, int width, int height)
 {
     Xgl_X_window xwindow;
     Xgl_obj_desc descriptor;
     Xgl_color black;
-    XSizeHints hints;
     char *version;
+    int room;
     memset(&b, 0, sizeof(b));
     b.stage = "native initialization";
     if (sizeof(Xgl_usgn32) != 4 || sizeof(void *) != 4 || sizeof(float) != 4) {
@@ -922,6 +958,16 @@ int xb_backend_open(const xb_options *options, int width, int height)
     }
     if (xb_cancel_requested()) return 0;
     b.screen = DefaultScreen(b.display);
+    b.demo = options->demo;
+    if (options->demo && !options->force_size) {
+        /* cgsixdemo's window is square, and smaller than asked where the
+         * display has no room for it and a window manager's frame. */
+        room = DisplayWidth(b.display, b.screen);
+        if (DisplayHeight(b.display, b.screen) < room) room = DisplayHeight(b.display, b.screen);
+        room -= 96;
+        if (room < 128) room = 128;
+        if (width > room || height > room) width = height = room;
+    }
     b.system = xgl_open((Xgl_attribute)NULL);
     if (!b.system) { fail("xgl_open failed"); return 0; }
     if (xb_cancel_requested()) return 0;
@@ -949,12 +995,9 @@ int xb_backend_open(const xb_options *options, int width, int height)
     }
     b.wm_delete = XInternAtom(b.display, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(b.display, b.window, &b.wm_delete, 1);
-    memset(&hints, 0, sizeof(hints));
-    hints.flags = PSize;
-    hints.width = width;
-    hints.height = height;
-    XSetWMNormalHints(b.display, b.window, &hints);
-    XStoreName(b.display, b.window, "xglbench: initializing (Escape to stop)");
+    size_hints(width, height);
+    XStoreName(b.display, b.window, options->demo ? "cgsixdemo (Escape stops)" :
+               "xglbench: initializing (Escape to stop)");
     XMapRaised(b.display, b.window);
     XSync(b.display, False);
     if (!wait_window(width, height) || xb_cancel_requested()) return 0;
@@ -1044,9 +1087,33 @@ static void free_geometry(void)
     b.triangles = b.point_count = b.strip_point_count = b.strip_count = 0;
 }
 
+/* Both buffers are left black: a board keeps what was last drawn in them,
+ * and the next program to use them would show it before its own picture.
+ * Done whether or not the run was stopped, so not through the calls above,
+ * which do nothing once a stop is asked for. */
+static void leave_black(void)
+{
+    Xgl_color black;
+    int i, buffers;
+    if (!b.ctx || b.errors) return;
+    memset(&black, 0, sizeof(black));
+    xgl_object_set(b.ctx, XGL_CTX_BACKGROUND_COLOR, &black, 0);
+    buffers = b.buffers >= 2 ? 2 : 1;
+    for (i = 0; i < buffers && !b.errors; ++i) {
+        xgl_object_set(b.ctx, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_CLEAR, 0);
+        if (b.errors) break;
+        xgl_context_new_frame(b.ctx);
+        if (buffers < 2 || b.errors) break;
+        xgl_object_set(b.ctx, XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_SWITCH_BUFFER, 0);
+        if (!b.errors) xgl_context_new_frame(b.ctx);
+    }
+    if (!b.errors) xgl_context_flush(b.ctx, XGL_FLUSH_SYNCHRONIZE);
+}
+
 void xb_backend_close(void)
 {
     if (b.ctx && !b.errors) xb_backend_sync();
+    leave_black();
     if (b.system) xgl_close(b.system); /* also destroys every XGL object */
     /* Even after an error, xgl_close ends all native references. */
     free_stream_slots();
@@ -1071,6 +1138,8 @@ int xb_backend_resize(int width, int height)
     if (b.errors || b.quit || xb_cancel_requested()) return 0;
     xb_backend_sync();
     if (xb_cancel_requested()) return 0;
+    /* The next size is the only size, before the window is asked to take it. */
+    size_hints(width, height);
     XResizeWindow(b.display, b.window, (unsigned int)width, (unsigned int)height);
     XSync(b.display, False);
     if (!wait_window(width, height) || xb_cancel_requested()) return 0;
@@ -1168,6 +1237,9 @@ void xb_backend_info(FILE *out)
                  "supplied unit normals, both normal-flip options off, specular disabled.\n");
     fprintf(out, "Reported lighting support is coarse; it does not prove every light "
                  "type/count remains accelerated. XGL point positions use double precision.\n");
+    if (b.inquiry.lighting == XGL_INQ_SOFTWARE)
+        fprintf(out, "XGL reports lighting in software here: lit cases run all the same, "
+                     "and their times are the processor's work.\n");
     fprintf(out, "Native texture cases: 64x64 RGB mipmap, explicit XYZUV, pixel-level "
                  "perspective correction, REPLACE final RGB; point/bilinear/trilinear filters.\n");
     fprintf(out, "Texture execution unclassified; may use software. RGB/shading inquiry "
@@ -1691,6 +1763,21 @@ int xb_backend_lighting(const xb_light_state *state)
     return 1;
 }
 
+/* Illumination is timed wherever XGL can do it, in hardware or by the
+ * processor: a Creator3D reports software, and the game lights with XGL
+ * there all the same. Only a device with no lighting at all is declined. */
+static int lighting_unavailable(const xb_case *test)
+{
+    return test->xgl_lighting && b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED;
+}
+
+/* What a lit case's result says of where the lights were worked out. */
+static const char *lighting_note(const xb_case *test)
+{
+    if (!test->xgl_lighting || b.inquiry.lighting == XGL_INQ_HARDWARE) return NULL;
+    return "XGL reports lighting in software: the processor works out the lights; readback passed";
+}
+
 static int configure_lighting(const xb_case *test)
 {
     xb_light_state state;
@@ -1718,9 +1805,8 @@ static int configure_lighting(const xb_case *test)
         fail_kind(XB_FAILURE_UNSUPPORTED, "native lighting requires the Lambert model and 1..16 diffuse lights");
         return 0;
     }
-    if (b.hardware_lighting && b.inquiry.lighting != XGL_INQ_HARDWARE &&
-        (!b.allow_fallback || b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED)) {
-        fail_kind(XB_FAILURE_UNSUPPORTED, "XGL does not report hardware lighting; use -allow-fallback for supported software lighting");
+    if (lighting_unavailable(test)) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "XGL reports no lighting on this device");
         return 0;
     }
     illumination = b.hardware_lighting ?
@@ -1914,9 +2000,7 @@ int xb_backend_configure(const xb_case *test, const xb_mesh *mesh,
         copy_text(reason, size, b.inquiry.transparency == XGL_INQ_HARDWARE ?
             "blended opacity/order/Z readback passed; transparency reported in hardware" :
             "blended opacity/order/Z readback passed; diagnostic transparency fallback");
-    if (test->xgl_lighting && b.inquiry.lighting != XGL_INQ_HARDWARE)
-        copy_text(reason, size,
-            "diagnostic fallback: lighting not reported in hardware; readback passed");
+    if (lighting_note(test)) copy_text(reason, size, lighting_note(test));
     if (b.texture_filter != XB_TEXTURE_OFF) {
         char note[160];
         sprintf(note, "texture RGB/UV/wrap/filter/off gates passed (%s rows, %s words); "
@@ -2453,9 +2537,341 @@ int xb_backend_ui(enum xb_ui kind, unsigned long sequence)
     return !b.errors && !xb_cancel_requested();
 }
 
+#ifndef XB_NO_DEMO
+/* The opening image, and cgsixdemo's. XGL does all of it: its own lights
+ * (one all round, one from far off and one inside each solid, the six the
+ * game gives it) with highlights, its view transform for the perspective
+ * and its model transform to put each solid in the room. The triangles are
+ * sent as the game sends lit ones, a few hundred to a call. Nothing here is
+ * worked out for a point. What only changes with the picture's shape is set
+ * when it is `fresh`; a picture in motion sets a transform for the logo and
+ * for each solid, and four lights' places. */
+#define XB_LOGO_BATCH 256
+size_t xb_backend_logo(const xb_logo *logo, int fresh)
+{
+    static Xgl_pt_list lists[XB_LOGO_TRIANGLES], shade_lists[XB_LOGO_SHADE_TRIANGLES];
+    static const xb_logo_corner *shade_base;
+    const xb_logo_shade *shade;
+    Xgl_boolean switches[2 * XB_LOGO_PARTS + 2];
+    static int dim_first;       /* the first of the lamps' dimmer second lights, if they have them */
+    static float lamp_bright[XB_LOGO_PARTS + 2];
+    float bright;
+    double see;
+    int flashed;
+    Xgl_light dim;
+    Xgl_matrix_f3d matrix;
+    Xgl_color color;
+    Xgl_pt_f3d heading;
+    Xgl_pt_d3d position;
+    const xb_logo_part *part, *placed, *piece[XB_LOGO_PARTS + 1];
+    size_t calls;
+    float shine, power, glow, matte;
+    xb_rgb sheen;
+    Xgl_color gleam;
+    int i, j, lamp, start, count, order[XB_LOGO_PARTS], solid, clear, blended, pass, passes, pieces;
+    if (b.errors || b.fatal || xb_cancel_requested()) return 0;
+    if (!logo || !logo->corners || logo->triangles < 1 || logo->triangles > XB_LOGO_TRIANGLES) {
+        fail("the opening image has no triangles, or too many");
+        return 0;
+    }
+    if (sizeof(Xgl_pt_color_normal_f3d) != sizeof(xb_logo_corner) ||
+        b.inquiry.lighting == XGL_INQ_NOT_SUPPORTED) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "the opening image needs XGL lighting and its lit points of nine floats");
+        return 0;
+    }
+    b.stage = "opening image";
+    memset(&color, 0, sizeof(color));
+    if (fresh) {
+        for (i = 0; i < logo->triangles; ++i) {
+            lists[i].pt_type = XGL_PT_COLOR_NORMAL_F3D;
+            lists[i].num_pts = 3;
+            lists[i].num_data_values = 0;
+            lists[i].pts.color_normal_f3d = (Xgl_pt_color_normal_f3d *)(logo->corners + i * 3);
+        }
+        memcpy(matrix, logo->view, sizeof(matrix));
+        xgl_transform_write(b.view, matrix);
+        if (b.errors) return 0;
+        for (lamp = 2, i = 0; i < XB_LOGO_PARTS; ++i)
+            if (logo->parts[i].lamp.r > 0 || logo->parts[i].lamp.g > 0 || logo->parts[i].lamp.b > 0) ++lamp;
+        /* With shadows that take only a part of a lamp's light, each lamp
+         * has a second light in the same place, as bright as what is left
+         * of the lamp in its shadow, and switched off. A patch a lamp does
+         * not reach is lit by that one in the lamp's stead. Nothing about
+         * a light is changed while a picture is drawn but its switch:
+         * turning the lamp itself down and up again made the shadows
+         * flicker. */
+        dim_first = logo->shade_count > 0 && logo->lamp_shade > 0 && logo->lamp_shade < 1 ? lamp : 0;
+        if (dim_first) lamp += lamp - 2;
+        color.rgb.r = color.rgb.g = color.rgb.b = 1;
+        b.current_z = 1;
+        xgl_object_set(b.ctx,
+            XGL_3D_CTX_HLHSR_MODE, XGL_HLHSR_Z_BUFFER,
+            XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_OFF,
+            XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_VERTEX_ILLUM_DEP,
+            XGL_3D_CTX_SURF_FRONT_ILLUMINATION, XGL_ILLUM_PER_VERTEX,
+            XGL_3D_CTX_SURF_NORMAL_FLIP, FALSE,
+            XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP, FALSE,
+            XGL_3D_CTX_SURF_FRONT_AMBIENT, 1.0,
+            XGL_3D_CTX_SURF_FRONT_DIFFUSE, 1.0,
+            XGL_3D_CTX_SURF_FRONT_SPECULAR_COLOR, &color,
+            XGL_3D_CTX_SURF_FRONT_LIGHT_COMPONENT,
+                XGL_LIGHT_ENABLE_COMP_AMBIENT | XGL_LIGHT_ENABLE_COMP_DIFFUSE |
+                XGL_LIGHT_ENABLE_COMP_SPECULAR,
+            XGL_3D_CTX_LIGHT_NUM, (Xgl_usgn32)lamp, 0);
+        if (b.errors) return 0;
+        memset(b.lights, 0, sizeof(b.lights));
+        xgl_object_get(b.ctx, XGL_3D_CTX_LIGHTS, b.lights);
+        if (b.errors) return 0;
+        for (i = 0; i < lamp; ++i) {
+            if (!b.lights[i]) { fail("XGL returned a missing Light object"); return 0; }
+            switches[i] = !dim_first || i < dim_first ? TRUE : FALSE;
+        }
+        xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
+        if (b.errors) return 0;
+        color.rgb.r = color.rgb.g = color.rgb.b = logo->ambient;
+        xgl_object_set(b.lights[0], XGL_LIGHT_TYPE, XGL_LIGHT_AMBIENT,
+                       XGL_LIGHT_COLOR, &color, 0);
+        color.rgb.r = logo->daylight.r; color.rgb.g = logo->daylight.g; color.rgb.b = logo->daylight.b;
+        heading.x = logo->daylight_heading.x; heading.y = logo->daylight_heading.y;
+        heading.z = logo->daylight_heading.z;
+        xgl_object_set(b.lights[1], XGL_LIGHT_TYPE, XGL_LIGHT_DIRECTIONAL,
+                       XGL_LIGHT_COLOR, &color, XGL_LIGHT_DIRECTION, &heading, 0);
+        if (b.errors) return 0;
+    }
+    /* A lamp is where the picture says, inside its solid and on none of
+     * its surfaces. As for the game's lights, a position is XGL's double
+     * point. */
+    for (lamp = 2, i = 0; i < XB_LOGO_PARTS && !b.errors; ++i) {
+        part = &logo->parts[i];
+        if (!(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
+        if (!b.lights[lamp]) { fail("the opening image's lights were not made"); return 0; }
+        position.x = part->lamp_at[0]; position.y = part->lamp_at[1];
+        position.z = part->lamp_at[2];
+        /* A lamp that is brighter for a moment fades less with distance:
+         * that is given once, before anything of the picture is drawn, and
+         * only when it has changed. */
+        bright = part->bright > 0 ? part->bright : 1;
+        flashed = fresh || bright != lamp_bright[lamp];
+        lamp_bright[lamp] = bright;
+        if (dim_first) {
+            dim = b.lights[dim_first + lamp - 2];
+            if (!dim) { fail("the opening image's lights were not made"); return 0; }
+            if (fresh) {
+                color.rgb.r = part->lamp.r * (1 - logo->lamp_shade);
+                color.rgb.g = part->lamp.g * (1 - logo->lamp_shade);
+                color.rgb.b = part->lamp.b * (1 - logo->lamp_shade);
+                xgl_object_set(dim, XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
+                    XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
+                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+            } else if (flashed) xgl_object_set(dim, XGL_LIGHT_POSITION, &position,
+                    XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                    XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+            else xgl_object_set(dim, XGL_LIGHT_POSITION, &position, 0);
+        }
+        if (fresh) {
+            color.rgb.r = part->lamp.r; color.rgb.g = part->lamp.g; color.rgb.b = part->lamp.b;
+            xgl_object_set(b.lights[lamp], XGL_LIGHT_TYPE, XGL_LIGHT_POSITIONAL,
+                XGL_LIGHT_COLOR, &color, XGL_LIGHT_POSITION, &position,
+                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+        } else if (flashed) xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position,
+                XGL_LIGHT_ATTENUATION_1, (double)logo->fade[0] / (double)bright,
+                XGL_LIGHT_ATTENUATION_2, (double)logo->fade[1] / (double)bright, 0);
+        else xgl_object_set(b.lights[lamp], XGL_LIGHT_POSITION, &position, 0);
+        ++lamp;
+    }
+    /* Solids that are seen through are drawn after all that is not, and the
+     * furthest of them first, so that each is blended over what is behind
+     * it. Only their faces toward the eye are drawn: XGL leaves out the
+     * rest. They write their depth as they are blended. Which solid is the
+     * furthest goes by their middles, and where two are close that can be
+     * wrong for a part of one: the rod's end behind the bowl's lip, say,
+     * with the rod's middle the nearer. Without depth written the rod,
+     * drawn last, was blended over the bowl there; with it, what is behind
+     * something already drawn is left out. */
+    clear = logo->clear > 0 && logo->clear < 1 && b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED;
+    for (i = solid = 0; i < XB_LOGO_PARTS; ++i) {
+        part = &logo->parts[i];
+        if (!clear || !(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) order[solid++] = i;
+    }
+    for (count = solid, i = 0; i < XB_LOGO_PARTS; ++i) {
+        part = &logo->parts[i];
+        if (!clear || !(part->lamp.r > 0 || part->lamp.g > 0 || part->lamp.b > 0)) continue;
+        for (j = count; j > solid && logo->parts[order[j - 1]].place[3][2] < part->place[3][2]; --j)
+            order[j] = order[j - 1];
+        order[j] = i;
+        ++count;
+    }
+    /* A board in the logo's place has its bare metal drawn straight after
+     * the rest of it, placed as it is and polished as metal. */
+    for (i = pieces = 0; i < XB_LOGO_PARTS; ++i) {
+        piece[pieces++] = &logo->parts[order[i]];
+        if (order[i] == 1 && logo->metal.triangles > 0) { piece[pieces++] = &logo->metal; ++solid; }
+    }
+    calls = 0;
+    shine = power = glow = matte = -1;
+    sheen.r = sheen.g = sheen.b = -1;
+    placed = NULL;
+    blended = 0;
+    for (j = 0; j < pieces && !b.errors && !xb_cancel_requested(); ++j) {
+        part = piece[j];
+        if (j == solid) {
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_BACK, 0);
+            if (!set_transparency(1, 1.0 - logo->clear, 1)) break;
+            blended = 1;
+        }
+        /* A part that lies as the one before it needs no new transform. */
+        if (!placed || memcmp(part->place, placed->place, sizeof(part->place))) {
+            memcpy(matrix, part->place, sizeof(matrix));
+            xgl_transform_write(b.model, matrix);
+        }
+        placed = part;
+        if (part->shine != shine || part->power != power || part->glow != glow || part->matte != matte) {
+            shine = part->shine; power = part->power; glow = part->glow; matte = part->matte;
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_AMBIENT, (double)glow,
+                           XGL_3D_CTX_SURF_FRONT_DIFFUSE, (double)matte,
+                           XGL_3D_CTX_SURF_FRONT_SPECULAR, (double)shine,
+                           XGL_3D_CTX_SURF_FRONT_SPECULAR_POWER, (double)power, 0);
+        }
+        if (part->sheen.r != sheen.r || part->sheen.g != sheen.g || part->sheen.b != sheen.b) {
+            sheen = part->sheen;
+            gleam.rgb.r = sheen.r; gleam.rgb.g = sheen.g; gleam.rgb.b = sheen.b;
+            xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_SPECULAR_COLOR, &gleam, 0);
+        }
+        /* A part that flashes is one color all over, and not its corners':
+         * XGL takes its surface color from the context for it, and lights
+         * that as it lights the rest. */
+        flashed = part->flash.r > 0 || part->flash.g > 0 || part->flash.b > 0;
+        if (flashed) {
+            color.rgb.r = part->flash.r; color.rgb.g = part->flash.g; color.rgb.b = part->flash.b;
+            xgl_object_set(b.ctx, XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_CONTEXT,
+                           XGL_CTX_SURF_FRONT_COLOR, &color, 0);
+            /* Seen through, it is seen through the less for as much as it flashes. */
+            if (blended) {
+                see = part->flashing > 0 ? (part->flashing < 1 ? 1.0 - part->flashing : 0) : 1;
+                see *= 1.0 - (1.0 - logo->clear);
+                xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_TRANSP, see, XGL_3D_CTX_SURF_BACK_TRANSP, see, 0);
+            }
+        }
+        /* With -glass a solid seen through shows its far side through its
+         * near side: its faces turned from the eye first, which XGL lights
+         * as seen from within, their normals turned toward the eye, then
+         * its near faces over them as before. */
+        passes = blended && logo->glass ? 2 : 1;
+        for (pass = 0; pass < passes && !b.errors; ++pass) {
+            if (passes > 1)
+                xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, pass ? XGL_CULL_BACK : XGL_CULL_FRONT,
+                               XGL_3D_CTX_SURF_LIGHTING_NORMAL_FLIP, pass ? FALSE : TRUE, 0);
+            for (start = part->first; start < part->first + part->triangles && !b.errors; start += count) {
+                count = part->first + part->triangles - start;
+                if (count > XB_LOGO_BATCH) count = XB_LOGO_BATCH;
+                xgl_multi_simple_polygon(b.ctx,
+                    XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
+                    NULL, NULL, (Xgl_usgn32)count, lists + start);
+                ++calls;
+            }
+        }
+        if (flashed) {
+            xgl_object_set(b.ctx, XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_VERTEX_ILLUM_DEP, 0);
+            if (blended) {
+                see = 1.0 - (1.0 - logo->clear);
+                xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_TRANSP, see, XGL_3D_CTX_SURF_BACK_TRANSP, see, 0);
+            }
+        }
+        /* Shadows on the walls go straight after the room, placed and
+         * polished as it is. Each group is the wall again where some of
+         * the lights do not reach: XGL lights it with those switched off,
+         * and with a lamp's dimmer second light, where it has one,
+         * switched on in its stead. */
+        if (part != &logo->parts[0] || logo->shade_count < 1 || !logo->shade_corners) continue;
+        if (logo->shade_corners != shade_base) {
+            for (i = 0; i < XB_LOGO_SHADE_TRIANGLES; ++i) {
+                shade_lists[i].pt_type = XGL_PT_COLOR_NORMAL_F3D;
+                shade_lists[i].num_pts = 3;
+                shade_lists[i].num_data_values = 0;
+                shade_lists[i].pts.color_normal_f3d = (Xgl_pt_color_normal_f3d *)(logo->shade_corners + i * 3);
+            }
+            shade_base = logo->shade_corners;
+        }
+        for (i = 0; i < logo->shade_count && i < XB_LOGO_SHADES && !b.errors; ++i) {
+            shade = &logo->shades[i];
+            if (shade->first < 0 || shade->triangles < 1 ||
+                shade->first + shade->triangles > XB_LOGO_SHADE_TRIANGLES) continue;
+            /* XGL's lights are the ambient one, the far one, then the lamps. */
+            for (lamp = 0; lamp < (dim_first ? dim_first : XB_LOGO_PARTS + 2); ++lamp) {
+                switches[lamp] = lamp < 1 || !(shade->dark >> (lamp - 1) & 1u) ? TRUE : FALSE;
+                if (dim_first && lamp >= 2 && lamp < dim_first)
+                    switches[dim_first + lamp - 2] = switches[lamp] ? FALSE : TRUE;
+            }
+            xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
+            for (start = shade->first; start < shade->first + shade->triangles && !b.errors; start += count) {
+                count = shade->first + shade->triangles - start;
+                if (count > XB_LOGO_BATCH) count = XB_LOGO_BATCH;
+                xgl_multi_simple_polygon(b.ctx,
+                    XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
+                    NULL, NULL, (Xgl_usgn32)count, shade_lists + start);
+                ++calls;
+            }
+        }
+        for (lamp = 0; lamp < 2 * XB_LOGO_PARTS + 2; ++lamp)
+            switches[lamp] = !dim_first || lamp < dim_first ? TRUE : FALSE;
+        xgl_object_set(b.ctx, XGL_3D_CTX_LIGHT_SWITCHES, switches, 0);
+    }
+    if (blended && !b.errors) {
+        set_transparency(0, 1.0, 1);
+        xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FACE_CULL, XGL_CULL_OFF, 0);
+    }
+    /* The rest of the benchmark lights its surfaces fully, with white
+     * highlights. */
+    if (!b.errors && matte != 1) xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_DIFFUSE, 1.0, 0);
+    if (!b.errors && (sheen.r != 1 || sheen.g != 1 || sheen.b != 1)) {
+        gleam.rgb.r = gleam.rgb.g = gleam.rgb.b = 1;
+        xgl_object_set(b.ctx, XGL_3D_CTX_SURF_FRONT_SPECULAR_COLOR, &gleam, 0);
+    }
+    return b.errors || xb_cancel_requested() ? 0 : calls;
+}
+
+int xb_backend_blends(void)
+{
+    return b.inquiry.transparency != XGL_INQ_NOT_SUPPORTED;
+}
+
+/* One line of XGL stroke text in the top left corner of the drawing buffer,
+ * over what is drawn there: cgsixdemo's -fps. The text context, its font and
+ * its size are the native UI's. */
+int xb_backend_text(const char *text)
+{
+    Xgl_pt_f2d at;
+    if (b.errors || xb_cancel_requested() || !text) return 0;
+    /* The native UI has no layout for a window this small: no text, no error. */
+    if (b.width < 320 || b.height < 200) return 1;
+    if (!ensure_ui()) return 0;
+    /* The picture first: nothing orders two contexts' deferred work. */
+    xb_backend_sync();
+    if (b.errors) return 0;
+    at.x = 6.0f * b.ui_scale - b.ui_probe_bounds.xmin;
+    at.y = 6.0f * b.ui_scale + b.ui_probe_bounds.ymax;
+    b.ui_pending = 1;
+    xgl_stroke_text(b.ui_ctx, (void *)text, &at, NULL);
+    (void)ui_complete();
+    return !b.errors;
+}
+
+int xb_backend_key(void)
+{
+    int key;
+    if (b.keys_typed <= 0) return 0;
+    key = b.keys[0];
+    memmove(b.keys, b.keys + 1, (size_t)--b.keys_typed);
+    return key;
+}
+#endif
+
 int xb_backend_events(void)
 {
     XEvent event;
+    KeySym key;
     int changed;
     changed = 0;
     while (b.display && XPending(b.display)) {
@@ -2483,6 +2899,11 @@ int xb_backend_events(void)
                 b.failure = XB_FAILURE_NONE;
             }
         }
+        /* A letter, as its key's first symbol: the same with Shift or not. */
+        if (b.demo && event.type == KeyPress && b.keys_typed < (int)sizeof(b.keys)) {
+            key = XLookupKeysym(&event.xkey, 0);
+            if (key >= XK_a && key <= XK_z) b.keys[b.keys_typed++] = (char)('a' + (key - XK_a));
+        }
         if (b.quit) break;
         if (event.type == ConfigureNotify &&
             (event.xconfigure.width != b.width || event.xconfigure.height != b.height)) {
@@ -2503,6 +2924,7 @@ int xb_backend_events(void)
     }
     if (b.quit || b.fatal) return 0;
     if (b.errors) return -1;
+    if (b.demo) return changed ? -1 : 1;
     if (b.obscured)
         fail("window is obscured; keep the entire drawable visible for valid timing");
     return changed || b.obscured ? -1 : 1;
@@ -2519,6 +2941,7 @@ void xb_backend_label(const char *name)
 
 int xb_backend_has_double_buffer(void) { return b.buffers >= 2; }
 int xb_backend_has_hardware(void) { return b.hardware; }
+const char *xb_backend_device(void) { return b.device[0] ? b.device : "unknown"; }
 const char *xb_backend_error(void) { return b.error; }
 enum xb_failure xb_backend_failure(void)
 {

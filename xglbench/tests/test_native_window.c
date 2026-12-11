@@ -4,7 +4,7 @@
  * all but one, so notices of windows destroyed are in the queue before the
  * chosen window is ever shown. Only its own may end the run. */
 #include <assert.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 static int display_token;
 static XEvent queue[8];
@@ -32,7 +32,22 @@ int XGetWindowAttributes(Display *display, Window window, XWindowAttributes *att
     return 1;
 }
 int XSync(Display *display, Bool discard) { (void)display; (void)discard; ++syncs; return 0; }
-KeySym XLookupKeysym(XKeyEvent *event, int index) { (void)event; (void)index; return 0; }
+/* Raising the window uncovers it when the test says it can be uncovered. */
+static int raises, raise_uncovers;
+int XRaiseWindow(Display *display, Window window)
+{
+    (void)display;
+    assert(window == b.window && window);
+    ++raises;
+    if (raise_uncovers) {
+        queue[queued].type = VisibilityNotify;
+        queue[queued].xvisibility.state = VisibilityUnobscured;
+        ++queued;
+    }
+    return 1;
+}
+/* Here a key's code is its symbol. */
+KeySym XLookupKeysym(XKeyEvent *event, int index) { (void)index; return (KeySym)event->keycode; }
 /* A resize would reach XGL; none of these events is one. */
 void xgl_object_set(Xgl_object object, ...) { (void)object; assert(!"no XGL state is set here"); }
 void xgl_object_get(Xgl_object object, int attribute, void *value)
@@ -54,10 +69,17 @@ static void reset(void)
     b.window = 9; b.wm_delete = 77;
     memset(queue, 0, sizeof(queue));
     queued = taken = syncs = 0;
+    raises = raise_uncovers = 0;
     shown_width = 320; shown_height = 240;
     now = 0;
 }
 
+static void keyed(KeySym key)
+{
+    queue[queued].type = KeyPress;
+    queue[queued].xkey.keycode = (unsigned int)key;
+    ++queued;
+}
 static void destroyed(Window window)
 {
     queue[queued].type = DestroyNotify;
@@ -89,6 +111,18 @@ int main(void)
     shown_width = 300;
     assert(!wait_window(320, 240));
     assert(!b.quit && strstr(b.error, "not visible and unobscured within 5 seconds"));
+    assert(strstr(b.error, "asked for 320x240, the window is 300x240, shown, not covered") && !raises);
+    /* A window that grew under another is raised, once, and then serves. */
+    reset();
+    queue[0].type = VisibilityNotify; queue[0].xvisibility.state = VisibilityPartiallyObscured; queued = 1;
+    raise_uncovers = 1;
+    assert(wait_window(320, 240));
+    assert(raises == 1 && !b.obscured && !b.errors && !b.error[0]);
+    /* One that stays covered is given up on, and the message says so. */
+    reset();
+    queue[0].type = VisibilityNotify; queue[0].xvisibility.state = VisibilityPartiallyObscured; queued = 1;
+    assert(!wait_window(320, 240));
+    assert(raises == 1 && strstr(b.error, "the window is 320x240, shown, partly covered by another window"));
     /* The same holds once the run is under way. */
     reset();
     destroyed(6);
@@ -97,6 +131,17 @@ int main(void)
     destroyed(9);
     (void)xb_backend_events();
     assert(b.quit && !b.window);
+    /* Letters typed wait for the demo, in order; other keys are not kept,
+     * and in the benchmark's window no letter is. */
+    reset();
+    keyed(XK_a + ('p' - 'a')); keyed(0x31); keyed(XK_z);
+    (void)xb_backend_events();
+    assert(taken == 3 && !b.quit && !xb_backend_key());
+    reset();
+    b.demo = 1;
+    keyed(XK_a + ('p' - 'a')); keyed(0x31); keyed(XK_z);
+    (void)xb_backend_events();
+    assert(taken == 3 && !b.quit && xb_backend_key() == 'p' && xb_backend_key() == 'z' && !xb_backend_key());
     puts("native window event tests passed (mock X queue; no X server or graphics)");
     return 0;
 }

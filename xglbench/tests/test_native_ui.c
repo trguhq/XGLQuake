@@ -3,7 +3,7 @@
  */
 #include <assert.h>
 #include <stdarg.h>
-#include "../xglbench_xgl.c"
+#include "../xgl.c"
 
 typedef struct {
     int live, draw_buffer, new_frame_action, volatile_geometry, color_selector;

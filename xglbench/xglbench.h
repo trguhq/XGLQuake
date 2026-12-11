@@ -5,7 +5,13 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#define XB_VERSION "0.9.8"
+/* The version is in version.c, alone: a new version compiles that
+ * file and no other. Every other source includes this header, so a change
+ * here compiles them all. */
+extern const char xb_version[];
+/* The shortest minimum rest -rest accepts, in seconds; -norest is the only
+ * way to rest less, and it asks first. */
+#define XB_MIN_REST 1.0
 #define XB_MAX_QUEUE 8
 #define XB_MAX_LIGHTS 16
 #define XB_STYLE_LAYERS 4
@@ -13,6 +19,11 @@
 #define XB_MAX_REPEATS 31
 #define XB_METHODS 4
 #define XB_TEXTURE_WIDTH 64
+/* The opening image: how long it moves, the most triangles it has, and its
+ * parts, which are the room, the Sun logo and four solids. */
+#define XB_LOGO_SECONDS 5.0
+#define XB_LOGO_TRIANGLES 6400
+#define XB_LOGO_PARTS 6
 
 typedef struct { float x, y, z; } xb_point;
 typedef struct { float r, g, b; } xb_rgb;
@@ -97,8 +108,26 @@ typedef struct {
     int repeats, base_triangles, allow_fallback, list_only, queue, custom_timing, sim_fps;
     /* Leave XGL_SYS_ST_ERROR_DETECTION at FALSE, XGL's own default. */
     int no_error_detection;
+    /* No rest after setup or between cases. The cases and their trials are
+     * the profile's. */
+    int norest;
+    /* Print the summary sheet and nothing else; the CSV is as ever. */
+    int summary_only;
+    /* The benchmark's opening image not shown; and the picture shown alone,
+     * as cgsixdemo shows it, with no tests. The rest are the demo's: the
+     * benchmark's picture is made the same way every run. The picture kept
+     * still, its pictures a second in a corner, how finely it is made, 1..3
+     * or 0 for what suits the device, its shadows, flashes and glass. */
+    int nologo, demo, noanimate, fps, detail, shadows, flash, glass;
+    /* The minutes after which anything in the Sun logo's place gives way to
+     * the logo again; 0 for never. */
+    double autoreset;
+    /* No sound, which a moving demo otherwise has. */
+    int nosound;
+    /* The solids seen through, or not, whatever the device. */
+    int trans, notrans;
     enum xb_profile profile;
-    double seconds, warmup, pause;
+    double seconds, warmup, rest;
     const char *csv_path, *filter, *display;
 } xb_options;
 
@@ -168,6 +197,125 @@ void xb_lighting_state(const xb_case *test, unsigned long sequence,
 xb_rgb xb_lighting_evaluate(const xb_light_state *state, const xb_point *position,
                             const xb_point *normal, const xb_rgb *material);
 
+/* The picture a Sun GX board was known by. logo.c makes triangles
+ * and says where they, the eye and the lights are; XGL lights, places and
+ * projects every one of them. A corner is XGL's point with a color and a
+ * normal, field for field. */
+typedef struct { float x, y, z, r, g, b, nx, ny, nz; } xb_logo_corner;
+/* A group of shadow triangles and the lights that do not reach them: bit 0
+ * is the far light, bits 1 to 4 the lamps of the cube, the bowl, the rod
+ * and the four-cornered solid. A group for each set of lights that has any:
+ * the set of none too, the lit patches beside the shadows. */
+#define XB_LOGO_SHADES 32
+#define XB_LOGO_SHADE_TRIANGLES 4096
+typedef struct { int first, triangles; unsigned int dark; } xb_logo_shade;
+typedef struct {
+    int first, triangles;
+    float shine, power;       /* highlights: XGL's specular coefficient and power */
+    float glow;               /* its share of the ambient light: XGL's ambient coefficient */
+    float matte;              /* its share of the other lights: XGL's diffuse coefficient */
+    xb_rgb sheen;             /* the color of its highlights: XGL's specular color */
+    float place[4][4];        /* XGL's model transform, for its row vectors */
+    xb_rgb lamp;              /* the light inside it; black where there is none */
+    /* Where that light is now, in the room: the solid's middle, but for
+     * the bowl, whose dish passes through its middle. No light is on a
+     * surface: lit from no distance at all, a corner has no direction to
+     * its light, and a Sun ZX dropped the dish's middle for it at times. */
+    float lamp_at[3];
+    /* How many times as bright as usual that light is now: 1, but more for
+     * a moment after its solid has bumped into something. XGL is given it
+     * as a lamp that fades less with distance, so no color goes over 1. */
+    float bright;
+    /* The color all of its surface is drawn in while it flashes: its own
+     * mixed toward white. Black when it is not flashing, and its corners'
+     * colors are used. XGL lights either the same way. */
+    xb_rgb flash;
+    /* How much of a flash it has now, 0 to 1: a solid that is seen through
+     * is seen through that much the less. */
+    float flashing;
+} xb_logo_part;
+typedef struct {
+    const xb_logo_corner *corners;    /* three a triangle; the module's own */
+    xb_logo_part parts[XB_LOGO_PARTS];
+    /* A board in the logo's place has its bare metal here, straight after
+     * it: drawn next, placed as it is and polished as metal. The logo has
+     * none. */
+    xb_logo_part metal;
+    float view[4][4];         /* XGL's view transform: the eye looks along z */
+    int triangles;
+    float ambient, fade[2];   /* fade: a lamp's two attenuation terms */
+    /* How much of a lamp's light its shadow takes away: a lamp shines from
+     * all of its solid and not from a point, so less than all. The far
+     * light's shadow takes all of the far light. */
+    float lamp_shade;
+    xb_rgb daylight;          /* one light from far off, and the way it shines */
+    xb_point daylight_heading;
+    /* How much of what is behind a solid shows through it: 0, or .25 for
+     * solids 75% opaque. The caller's: xb_logo_build leaves it 0. */
+    float clear;
+    /* Whether a solid seen through shows its far side through its near
+     * side, as glass would. The caller's: xb_logo_build leaves it 0. */
+    int glass;
+    /* Shadows on the walls, when xb_logo_shadows has been asked for them:
+     * triangles in the room's own place, a little off the wall, each group
+     * to be lit as the room is but with some of the lights off. */
+    const xb_logo_corner *shade_corners;
+    xb_logo_shade shades[XB_LOGO_SHADES];
+    int shade_count;
+} xb_logo;
+/* Make the picture for a window of this shape; detail is 1..3. Zero when it
+ * cannot be made. The solids stay where xb_logo_move last put them. */
+int xb_logo_build(xb_logo *logo, int width, int height, int detail);
+/* Put the solids where they are `seconds` after the start: zero is the still
+ * picture. Time that runs backwards starts them again. */
+void xb_logo_move(xb_logo *logo, double seconds);
+/* Work out the shadows the solids and the logo throw on the walls from
+ * where they now are, for each light: call it after xb_logo_build or
+ * xb_logo_move, for every picture that is to have them. The processor
+ * finds their edges; XGL lights them. */
+void xb_logo_shadows(xb_logo *logo);
+/* How the motion sets off: by chance, differently each time, as it does
+ * unless told; or, with 0, the one way that is written down, the same every
+ * time. Either starts the motion again. */
+void xb_logo_chance(int chance);
+/* When a solid flashes: 0 never, 1 when it bumps into another solid, which
+ * flashes too, 2 when it bumps into anything. It is 1 until told. */
+void xb_logo_flash(int flash);
+/* What is in the logo's place from the next xb_logo_build: 0 the logo, or
+ * a graphics board, named in the demo by typing: IBM's PGC, or a Sun GX of
+ * the kind this picture belongs to, by chance the first GX or the GX+, and
+ * asked for again while either is there, the other. Each is inside the
+ * logo's slab, turned as the logo is and going on as it went; a solid in
+ * the way of whatever comes in is sent off from it. Says whether that
+ * changes what is there. */
+#define XB_LOGO_PGC 1
+#define XB_LOGO_GX 2
+int xb_logo_card(int card);
+/* What met what while xb_logo_move moved things: a and b are 0 to 3 for the
+ * cube, the bowl, the rod and the four-cornered solid, then the logo, then a
+ * wall; how fast they closed, by the second; and where, in the room. Copies
+ * at most `most`, forgets them all, and returns how many it copied. */
+#define XB_LOGO_SIGN 4
+#define XB_LOGO_WALL 5
+typedef struct { int a, b; float speed, x, y, z; } xb_logo_hit;
+int xb_logo_hits(xb_logo_hit *hits, int most);
+
+/* sound.c: what those meetings sound like. Glass for the solids,
+ * metal for the logo, wood for the walls, and the room's own echo: two
+ * operator FM, worked out by the processor with adds, shifts and two small
+ * tables, and played through Solaris's /dev/audio as the game plays its
+ * sound. xb_sound_open returns 0 where there is no device to play it. */
+#define XB_SOUND_RATE 11025
+int xb_sound_open(int width, int height);
+void xb_sound_room(int width, int height);   /* the echo is the room's shape */
+/* a met b at `speed`; side is -1 at the left wall and 1 at the right. */
+void xb_sound_hit(int a, int b, double speed, double side);
+/* Give the device what it has room for. Call it at least once a picture. */
+void xb_sound_run(double now);
+void xb_sound_close(void);
+/* The synthesizer alone: the next `frames` of left and right. */
+void xb_sound_mix(short *out, int frames);
+
 /* Time is elapsed wall time; gethrtime() on Solaris. CPU includes user+system. */
 double xb_now(void);
 double xb_cpu_now(void);
@@ -182,6 +330,23 @@ void xb_watchdog_stop(void);
 int xb_watchdog_expired(void);
 /* Cheap cancellation query for native submission boundaries; no clock read. */
 int xb_cancel_requested(void);
+/* What a run shares with its opening image, in demo.c: whether it
+ * has been told to stop, its time limit and whether that has been reached,
+ * and -summary's quiet. */
+extern int xb_quit, xb_budget_reached, xb_summary_only;
+extern double xb_deadline;
+int xb_budget_expired(void);
+void xb_options_default(xb_options *o);
+/* What follows an option that is a switch, argv[*i]: "off" or 0, "on" or 1,
+ * or a number up to `most` where it has more settings than two. It is then
+ * passed over. With none of those after it the option is on, 1: -shadows
+ * is -shadows on is -shadows 1. Every -noX option is its -X with 0. */
+int xb_option_switch(int argc, char **argv, int *i, int most);
+double xb_option_minutes(int argc, char **argv, int *i);
+/* The opening image, shown for `limit` seconds and timed into r, or until
+ * Escape with no limit; and all of cgsixdemo and xglbench -demo. */
+double xb_logo_show(const xb_options *o, double limit, int animate, xb_result *r);
+int xb_demo(xb_options *o);
 
 /* Backend owns all native arrays; these functions never retain mesh pointers. */
 enum xb_failure xb_backend_failure(void);
@@ -208,10 +373,21 @@ void xb_backend_swap(void);
 /* Native text/geometry UI. Formatting, layout and submission are included in
  * this call and measured as render time; failure rejects the work item. */
 int xb_backend_ui(enum xb_ui kind, unsigned long sequence);
+/* Draw the opening image into the cleared drawing buffer with XGL's own
+ * lights and transforms; `fresh` says its triangles or its view are new.
+ * Returns the drawing calls made, zero when it could not be drawn. The next
+ * xb_backend_configure puts back all it changed. */
+size_t xb_backend_logo(const xb_logo *logo, int fresh);
+/* One line of XGL stroke text in the drawing buffer's top left corner, over
+ * the picture. Zero when it cannot be drawn, as in a window under 320x200. */
+int xb_backend_text(const char *text);
+int xb_backend_blends(void);   /* 0 where XGL says the device cannot blend */
 int xb_backend_events(void); /* 0 requests exit; -1 means resized/exposed */
+int xb_backend_key(void);    /* the next letter typed, 'a' to 'z' whatever its case; 0 for none */
 void xb_backend_label(const char *name);
 int xb_backend_has_double_buffer(void);
 int xb_backend_has_hardware(void);
+const char *xb_backend_device(void); /* XGL's name for the device */
 const char *xb_backend_error(void);
 /* Native payload referenced by drawing calls, not measured SBus/DMA bytes. */
 size_t xb_backend_input_bytes(enum xb_method method, int batch);

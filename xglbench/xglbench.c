@@ -3,9 +3,13 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/utsname.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #define XB_MAX_CASES 288
 #define XB_TARGET_FRAME_SECONDS (1.0 / 15.0)
@@ -15,9 +19,10 @@
 #if XB_MAX_RESULTS < 2 * XB_MAX_CASES
 #error Result capacity must cover both default resolutions
 #endif
-static int xb_quit;
-static int xb_budget_reached;
-static double xb_deadline;
+/* How fast the opening image was drawn: a result beside the cases', not
+ * one of them. */
+/* The opening image's time at each window size of the run. */
+static xb_result xb_logo_result[2];
 
 static const char *profile_name(enum xb_profile profile)
 {
@@ -31,49 +36,88 @@ static double profile_budget(const xb_options *o)
     return budgets[o->profile];
 }
 
-int xb_cancel_requested(void)
-{
-    return xb_budget_reached || xb_watchdog_expired();
-}
-
-/* Stop new work at completed phase boundaries. The independent watchdog
- * forces process exit after the grace period if an XGL call never returns. */
-static int budget_expired(void)
-{
-    if (xb_watchdog_expired() || (xb_deadline > 0 && xb_now() >= xb_deadline))
-        xb_budget_reached = 1;
-    return xb_budget_reached;
-}
-
 static void usage(FILE *f)
 {
     fprintf(f,
-        "xglbench " XB_VERSION " - native Sun XGL geometry and lighting benchmark\n"
+        "xglbench %s - native Sun XGL geometry and lighting benchmark\n"
         "Usage: xglbench [options]\n"
+        "The benchmark:\n"
         "  -quick             Default: a board's key numbers, about 1 minute, 320x240\n"
         "  -medium            The rest of the board questions at 320x240, about 3 minutes\n"
         "  -long              The medium cases at both sizes, about 7 minutes\n"
         "  -extralong         Full suite at both sizes; 45-minute maximum\n"
-        "  -winsize W H       Run only this drawable size\n"
+        "  -winsize W H       Run only this drawable size\n", xb_version);
+    fprintf(f,
         "  -seconds S         Minimum elapsed time per trial (profile default)\n"
         "  -warmup S          Warm-up per case, outside measurements\n"
         "  -repeats N         Repeated trials, 1..31 (profile default)\n"
-        "  -pause S           Minimum idle seconds (always also >= 2x active time)\n");
+        "  -rest S            Minimum rest in seconds, 1 or more (always also >= 2x\n"
+        "                     active time); for less, -norest and its question\n"
+        "  -norest            No rest between cases, after a y/N question; the profile\n"
+        "                     is otherwise as it is\n");
     fprintf(f, "  -sim-fps N         Simulated FPS for 10 Hz lightstyles, 1..240 (default 15)\n");
     fprintf(f, "  -queue N           Streaming window, 1..8 work items (default 2)\n");
     fprintf(f,
         "  -triangles N       Base count, positive even number <=16384 (default 512)\n"
-        "  -csv PATH          Write machine-readable per-trial and summary results\n"
         "  -test TEXT[,TEXT]  Select names containing any TEXT from the complete registry\n"
+        "  -list              List selected cases without opening XGL\n"
+        "  -csv PATH          Write machine-readable per-trial and summary results\n"
+        "  -summary           Print only the summary sheet (a -csv file is still complete)\n"
+        "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
+#ifndef XB_NO_DEMO
+    fprintf(f,
+        "  -nologo            No opening image: it moves for 5 seconds before the first\n"
+        "                     case, made the same way every run (logo/animated)\n"
+        "The demo, as cgsixdemo:\n"
+        "  -demo              Only the image, moving, in a 512x512 window, until Escape:\n"
+        "                     no tests (\"gmake demo\" builds cgsixdemo). These are for\n"
+        "                     -demo alone; the benchmark's image is always the same:\n"
+        "  -noanimate         A still image\n"
+        "  -nosound           No sound; -sound, the default, undoes it\n"
+        "  -detail N          1 coarse, 2 or 3 fine (default: by the XGL device)\n");
+    fprintf(f,
+        "  -trans, -notrans   The four solids seen through, or not\n"
+        "                     (default: seen through, wherever XGL blends)\n"
+        "  -glass             Each solid seen through shows its far side through its\n"
+        "                     near side, as glass would: XGL draws it twice, each\n"
+        "                     time 55%% opaque (the default; -noglass: once, 75%% opaque)\n"
+        "  -shadows           Shadows on the walls from every light: the processor finds\n"
+        "                     their edges, XGL lights them\n");
+    fprintf(f,
+        "  -flash [N]         When a solid flashes for an instant: 0 never, 1 when two\n"
+        "                     solids meet, 2 when one bumps into anything (default 1)\n"
+        "  -noflash           The same as -flash 0\n"
+        "  -fps               Frames a second, in a corner, in XGL stroke text\n"
+        "  -autoreset [M]     If anything takes the Sun logo's place, the logo comes\n"
+        "                     back after M minutes (5 if none given; off by default)\n");
+#endif
+    fprintf(f,
+        "The display:\n"
         "  -display DISPLAY   X display (default DISPLAY environment variable)\n"
         "  -allow-fallback    Permit non-DGA/software/single-buffer investigation\n"
-        "  -no-error-detection  Leave XGL's argument checking off, to time what it costs\n");
+        "  -help              Show this help\n");
+#ifdef XB_NO_DEMO
     fprintf(f,
-        "  -list              List selected cases without opening XGL\n"
-        "  -help              Show this help\n"
-        "Choose one profile. Explicit timing/repeat/pause options override its\n"
+        "Built with XB_NO_DEMO=1: no opening image and no -demo, nor their options;\n"
+        "-nologo is taken, and changes nothing.\n");
+#endif
+    fprintf(f,
+        "An option that is a switch may be followed by on or 1, or by off or 0,\n"
+        "and alone it is on: -summary is -summary on is -summary 1. Each switch\n"
+        "has a -no form, which is the switch with 0: -norest is -rest 0, and so\n"
+        "with -summary and -list; -no-error-detection is -error-detection 0, and\n"
+        "-no-allow-fallback likewise.\n");
+#ifndef XB_NO_DEMO
+    fprintf(f,
+        "-nologo is -logo 0. The demo's switches too: -noshadows is -shadows 0,\n"
+        "and so with -demo, -animate, -sound, -trans, -glass, -flash and -fps.\n"
+        "-autoreset alone or with on is 5 minutes; with 0 or off, or as\n"
+        "-noautoreset, never.\n");
+#endif
+    fprintf(f,
+        "Choose one profile. Explicit timing/repeat/rest options override its\n"
         "defaults regardless of argument order; the profile time limit still applies.\n"
-        "Pauses are outside measurements. A watchdog forces exit after 10 seconds\n"
+        "Rests are outside measurements. A watchdog forces exit after 10 seconds\n"
         "of shutdown grace if a rendering call or cleanup does not return.\n"
         "Escape or closing the window stops the run. Keep the window unobscured.\n");
 }
@@ -104,20 +148,31 @@ static int parse_double(const char *s, double lo, double hi, double *result)
 
 static int options(int argc, char **argv, xb_options *o)
 {
+#ifndef XB_NO_DEMO
+    /* The demo's options: the benchmark's picture takes none of them. */
+    static const char *const demo_options[] = {
+        "-animate", "-noanimate", "-sound", "-nosound", "-detail", "-trans", "-notrans",
+        "-glass", "-noglass", "-shadows", "-noshadows", "-flash", "-noflash", "-fps", "-nofps",
+        "-autoreset", "-noautoreset", NULL
+    };
+    const char *demo_only = NULL;
+    int k;
+#endif
+    const char *logo = NULL;
     int i, profile_seen;
+    double asked;
     enum xb_profile profile;
     static const double seconds[] = {.2, .25, .4, .5};
     static const double warmup[] = {.02, .03, .05, .1};
-    static const double pause[] = {1.5, 2.5, 3, 2};
+    static const double rest[] = {1.5, 2.5, 3, 2};
     static const int repeats[] = {1, 2, 2, 3};
-    memset(o, 0, sizeof(*o));
-    o->width = 320; o->height = 240;
-    o->seconds = o->warmup = o->pause = -1;
-    o->profile = XB_QUICK;
-    o->base_triangles = 512;
-    o->queue = 2; o->sim_fps = 15;
+    xb_options_default(o);
     profile_seen = 0;
     for (i = 1; i < argc; ++i) {
+#ifndef XB_NO_DEMO
+        for (k = 0; demo_options[k]; ++k)
+            if (!strcmp(argv[i], demo_options[k])) demo_only = argv[i];
+#endif
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) {
             usage(stdout); return 2;
         } else if (!strcmp(argv[i], "-quick") || !strcmp(argv[i], "-medium") ||
@@ -129,12 +184,71 @@ static int options(int argc, char **argv, xb_options *o)
                 fprintf(stderr, "Choose only one run profile.\n"); return 0;
             }
             o->profile = profile; profile_seen = 1;
+        } else if (!strcmp(argv[i], "-norest")) {
+            o->norest = 1;
+        } else if (!strcmp(argv[i], "-nologo")) {
+            o->nologo = 1; logo = argv[i];
+        } else if (!strcmp(argv[i], "-logo")) {
+            logo = argv[i];
+            o->nologo = !xb_option_switch(argc, argv, &i, 1);
+#ifndef XB_NO_DEMO
+        } else if (!strcmp(argv[i], "-animate")) {
+            o->noanimate = !xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-noanimate")) {
+            o->noanimate = 1;
+        } else if (!strcmp(argv[i], "-trans")) {
+            o->trans = xb_option_switch(argc, argv, &i, 1); o->notrans = !o->trans;
+        } else if (!strcmp(argv[i], "-notrans")) {
+            o->notrans = 1; o->trans = 0;
+        } else if (!strcmp(argv[i], "-sound")) {
+            o->nosound = !xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-nosound")) {
+            o->nosound = 1;
+        } else if (!strcmp(argv[i], "-noshadows")) {
+            o->shadows = 0;
+        } else if (!strcmp(argv[i], "-noglass")) {
+            o->glass = 0;
+        } else if (!strcmp(argv[i], "-nofps")) {
+            o->fps = 0;
+        } else if (!strcmp(argv[i], "-nodemo")) {
+            o->demo = 0;
+#endif
+        } else if (!strcmp(argv[i], "-nosummary")) {
+            o->summary_only = 0;
+        } else if (!strcmp(argv[i], "-nolist")) {
+            o->list_only = 0;
+        } else if (!strcmp(argv[i], "-no-allow-fallback")) {
+            o->allow_fallback = 0;
+#ifndef XB_NO_DEMO
+        } else if (!strcmp(argv[i], "-demo")) {
+            o->demo = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-shadows")) {
+            o->shadows = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-glass")) {
+            o->glass = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-flash")) {
+            o->flash = xb_option_switch(argc, argv, &i, 2);
+        } else if (!strcmp(argv[i], "-noflash")) {
+            o->flash = 0;
+        } else if (!strcmp(argv[i], "-fps")) {
+            o->fps = xb_option_switch(argc, argv, &i, 1);
+        } else if (!strcmp(argv[i], "-autoreset")) {
+            if ((o->autoreset = xb_option_minutes(argc, argv, &i)) < 0) goto invalid;
+        } else if (!strcmp(argv[i], "-noautoreset")) {
+            o->autoreset = 0;
+        } else if (!strcmp(argv[i], "-detail")) {
+            if (++i >= argc || !parse_long(argv[i], 1, 3, &o->detail)) goto invalid;
+#endif
+        } else if (!strcmp(argv[i], "-summary")) {
+            o->summary_only = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-list")) {
-            o->list_only = 1;
+            o->list_only = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-allow-fallback")) {
-            o->allow_fallback = 1;
+            o->allow_fallback = xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-no-error-detection")) {
             o->no_error_detection = 1;
+        } else if (!strcmp(argv[i], "-error-detection")) {
+            o->no_error_detection = !xb_option_switch(argc, argv, &i, 1);
         } else if (!strcmp(argv[i], "-winsize")) {
             if (i + 2 >= argc || !parse_long(argv[i + 1], 128, 4096, &o->width) ||
                 !parse_long(argv[i + 2], 64, 4096, &o->height)) goto invalid;
@@ -148,8 +262,21 @@ static int options(int argc, char **argv, xb_options *o)
         } else if (!strcmp(argv[i], "-repeats")) {
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_REPEATS, &o->repeats)) goto invalid;
             o->custom_timing = 1;
-        } else if (!strcmp(argv[i], "-pause")) {
-            if (++i >= argc || !parse_double(argv[i], 0, 3600, &o->pause)) goto invalid;
+        } else if (!strcmp(argv[i], "-rest")) {
+            if (++i >= argc || !parse_double(argv[i], 0, 3600, &asked)) goto invalid;
+            /* -rest 0 is -norest, question and all, and no more to be given
+             * with another -rest than -norest is. A shorter rest than the
+             * least is next to none: that takes -norest, which asks. */
+            if (asked == 0) {
+                o->norest = 1;
+                continue;
+            }
+            o->rest = asked;
+            if (o->rest < XB_MIN_REST) {
+                fprintf(stderr, "-rest takes %g second or more. To run without rests "
+                        "use -norest or -rest 0, which warns and asks first.\n", XB_MIN_REST);
+                return 0;
+            }
             o->custom_timing = 1;
         } else if (!strcmp(argv[i], "-queue")) {
             if (++i >= argc || !parse_long(argv[i], 1, XB_MAX_QUEUE, &o->queue)) goto invalid;
@@ -171,9 +298,25 @@ static int options(int argc, char **argv, xb_options *o)
             fprintf(stderr, "Unknown option: %s\n", argv[i]); return 0;
         }
     }
+    /* Each of the two takes only its own picture's options. */
+    if (o->demo && logo) {
+        fprintf(stderr, "%s is for the benchmark; -demo is the image alone.\n", logo);
+        return 0;
+    }
+#ifndef XB_NO_DEMO
+    if (!o->demo && demo_only) {
+        fprintf(stderr, "%s is for the demo: give it with -demo, or to cgsixdemo. The\n"
+                "benchmark's opening image is made the same way every run.\n", demo_only);
+        return 0;
+    }
+#endif
     if (o->seconds < 0) o->seconds = seconds[o->profile];
     if (o->warmup < 0) o->warmup = warmup[o->profile];
-    if (o->pause < 0) o->pause = pause[o->profile];
+    if (o->norest && o->rest >= 0) {
+        fprintf(stderr, "Choose -norest or -rest, not both.\n"); return 0;
+    }
+    if (o->norest) o->rest = 0;
+    if (o->rest < 0) o->rest = rest[o->profile];
     if (!o->repeats) o->repeats = repeats[o->profile];
     return 1;
 invalid:
@@ -702,7 +845,7 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     int width, height, changes;
     xb_light_state state;
     memset(f, 0, sizeof(*f));
-    if (budget_expired()) return 0;
+    if (xb_budget_expired()) return 0;
     start = xb_now();
     if (c->update == XB_REBUILD) {
         xb_backend_dimensions(&width, &height);
@@ -721,13 +864,13 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
         if ((changes & XB_UPDATE_LIGHTS) && !xb_backend_lighting(&state)) return 0;
     }
     prepared = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     if (c->work == XB_DRAW || c->work == XB_UI) {
         /* Identical depth history for every frame. Exclude this reset from render_ms. */
         xb_backend_clear(1, c->zbuffer);
         xb_backend_sync();
     }
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     render_start = xb_now();
     switch (c->work) {
     case XB_DRAW:
@@ -735,9 +878,9 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     case XB_FRAME:
     case XB_SCENE_FRAME:
         xb_backend_clear(1, c->zbuffer);
-        if (budget_expired()) goto cancelled;
+        if (xb_budget_expired()) goto cancelled;
         f->calls = xb_backend_draw(c->method, c->batch);
-        if (budget_expired()) goto cancelled;
+        if (xb_budget_expired()) goto cancelled;
         if (c->work == XB_FRAME && !xb_backend_ui(c->ui, sequence)) return 0;
         break;
     case XB_COLOR_CLEAR: xb_backend_clear(1, 0); break;
@@ -751,13 +894,13 @@ static int one_frame(const xb_options *o, const xb_case *c, xb_mesh *mesh,
     }
     if (c->work != XB_SWAP) xb_backend_sync();
     rendered = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     if (c->work == XB_SWAP || presentation_case(c)) {
         xb_backend_swap();
         xb_backend_sync();
     }
     end = xb_now();
-    if (budget_expired()) goto cancelled;
+    if (xb_budget_expired()) goto cancelled;
     f->prepare = prepared - start;
     f->render = c->work == XB_SWAP ? 0 : rendered - render_start;
     f->present = (c->work == XB_SWAP || presentation_case(c)) ? end - rendered : 0;
@@ -802,7 +945,7 @@ static int events(xb_result *r)
         } else strcpy(r->reason, "window exposed/obscured during trial; measurement discarded");
         return 0;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached");
         return 0;
@@ -813,27 +956,27 @@ static int events(xb_result *r)
 /* Sleep after completed work, never inside a measured trial. Expose events
  * here do not invalidate an earlier sample. Resizing would invalidate the
  * next case's labels, so it stops the run; recoverable case errors are reset
- * by the next configure(), just as they are without pauses.
+ * by the next configure(), just as they are without rests.
  */
-static void idle_pause(double seconds, int width, int height)
+static void rest_device(double seconds, int width, int height)
 {
     double until, left;
     int result, actual_width, actual_height;
-    if (seconds <= 0 || xb_quit || budget_expired()) return;
+    if (seconds <= 0 || xb_quit || xb_budget_expired()) return;
     xb_backend_sync();
-    fprintf(stderr, "Idle pause: %.2f seconds\n", seconds);
+    if (!xb_summary_only) fprintf(stderr, "Rest: %.2f seconds\n", seconds);
     until = xb_now() + seconds;
-    while (!xb_quit && !budget_expired()) {
+    while (!xb_quit && !xb_budget_expired()) {
         result = xb_backend_events();
         if (!result) {
-            fprintf(stderr, "Run stopped during idle pause: %s\n",
+            fprintf(stderr, "Run stopped during a rest: %s\n",
                 *xb_backend_error() ? xb_backend_error() : "interrupted by user");
             xb_quit = 1;
             return;
         }
         xb_backend_dimensions(&actual_width, &actual_height);
         if (actual_width != width || actual_height != height) {
-            fprintf(stderr, "Drawable changed size during idle pause; run stopped.\n");
+            fprintf(stderr, "Drawable changed size during a rest; run stopped.\n");
             xb_quit = 1;
             return;
         }
@@ -843,7 +986,7 @@ static void idle_pause(double seconds, int width, int height)
         if (left <= 0) break;
         if (left > .1) left = .1;
         if (!xb_sleep(left) && errno != EINTR) {
-            perror("idle pause"); xb_quit = 1; return;
+            perror("rest"); xb_quit = 1; return;
         }
     }
 }
@@ -852,8 +995,8 @@ static void rest_after_work(const xb_options *o, double active, int width, int h
 {
     double rest;
     rest = active * 2;
-    if (rest < o->pause) rest = o->pause;
-    idle_pause(rest, width, height);
+    if (rest < o->rest || o->norest) rest = o->rest;
+    rest_device(rest, width, height);
 }
 
 typedef struct {
@@ -866,7 +1009,7 @@ typedef struct {
 static void backend_reason(xb_result *r, const char *fallback)
 {
     const char *message;
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached");
         return;
@@ -911,7 +1054,7 @@ static int pipeline_window(xb_result *r, xb_mesh *mesh,
         prepared = xb_now() - start;
         window->prepare += prepared;
         if (tracks_updates(&r->test)) record_preparation(&window->updates, changes, prepared);
-        if (budget_expired()) {
+        if (xb_budget_expired()) {
             backend_reason(r, "profile time budget reached"); okay = 0; break;
         }
         start = xb_now();
@@ -919,7 +1062,7 @@ static int pipeline_window(xb_result *r, xb_mesh *mesh,
         if (!calls) {
             backend_reason(r, "stream submission failed"); okay = 0; break;
         }
-        if (budget_expired()) {
+        if (xb_budget_expired()) {
             backend_reason(r, "profile time budget reached"); okay = 0; break;
         }
         xb_backend_post();
@@ -1038,7 +1181,7 @@ static void measure(const xb_options *o, xb_result *r, const int *valid,
         strcpy(r->reason, c->area > 0 ? "calibrated triangle does not fit, or allocation/input limit failure" :
                                       "geometry allocation or input limit failure"); return;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached"); goto done;
     }
@@ -1046,7 +1189,7 @@ static void measure(const xb_options *o, xb_result *r, const int *valid,
         r->failure = backend_failure();
         goto done;
     }
-    if (budget_expired()) {
+    if (xb_budget_expired()) {
         r->failure = XB_FAILURE_TIME_LIMIT;
         strcpy(r->reason, "profile time budget reached"); goto done;
     }
@@ -1409,6 +1552,29 @@ static void print_result(FILE *csv, const xb_result *r)
                 r->render[i], r->present[i], r->cpu[i]);
     csv_row(csv, r, "summary", -1, r->median, r->prep_median,
             r->render_median, r->present_median, xb_median(r->cpu, r->samples));
+}
+
+/* The opening image's time, as a row like a case's and in the CSV. */
+static void print_logo(FILE *csv, const xb_result *r)
+{
+    if (!r->passed) {
+        printf("%-38s %s: %s\n", r->test.name, failure_label(r->failure), r->reason);
+        csv_row(csv, r, "summary", -1, 0, 0, 0, 0, 0);
+        return;
+    }
+    printf("%-38s %9.3f %9.3f %9.3f %9.3f %10.0f %6lu\n", r->test.name, r->median * 1000,
+           r->prep_median * 1000, r->render_median * 1000, r->present_median * 1000,
+           (double)r->triangles / r->median, (unsigned long)r->calls);
+    printf("  note: %s\n", r->reason);
+    printf("  %lu frame(s), %.1f a second; %lu triangles each in %lu calls; CPU %.3f ms each;\n"
+           "  prep_ms is the motion (none when still), render_ms clear and draw, swap_ms the\n"
+           "  buffer switch. Timed as a case is, at each window size, but not one of the\n"
+           "  planned cases: it is in none of the totals below.\n",
+           r->frames, 1 / r->median, (unsigned long)r->triangles, (unsigned long)r->calls,
+           r->cpu[0] * 1000);
+    csv_row(csv, r, "trial", 1, r->total[0], r->prepare[0], r->render[0], r->present[0], r->cpu[0]);
+    csv_row(csv, r, "summary", -1, r->median, r->prep_median, r->render_median,
+            r->present_median, r->cpu[0]);
 }
 
 static const xb_result *find_result(const xb_result *r, int count,
@@ -1784,6 +1950,11 @@ static void compare_sizes(const xb_result *r, int count)
     int i;
     const xb_result *large;
     printf("\nResolution comparison: 640x480 / 320x240 (4x window area)\n");
+    if (xb_logo_result[0].passed && xb_logo_result[1].passed && xb_logo_result[0].median > 0 &&
+        xb_logo_result[0].render_median > 0 && xb_logo_result[1].width == 640)
+        printf("  %-38s render %6.2fx; total %6.2fx\n", xb_logo_result[0].test.name,
+               xb_logo_result[1].render_median / xb_logo_result[0].render_median,
+               xb_logo_result[1].median / xb_logo_result[0].median);
     for (i = 0; i < count; ++i) {
         if (!r[i].passed || r[i].width != 320 || r[i].height != 240) continue;
         large = find_result(r, count, 640, 480, r[i].test.name);
@@ -1801,6 +1972,294 @@ static void compare_sizes(const xb_result *r, int count)
            "  Native UI covers different areas at each size; its text/layout work need not scale by four.\n");
 }
 
+/* -norest keeps the device drawing for the whole run, so the person is told
+ * and asked first. The question goes to the terminal: to stderr, and to the
+ * controlling terminal as well when stderr has been sent to a file and the
+ * answer is typed. Anything but y, or no answer, is no. */
+static int norest_agreed(double drawing)
+{
+    static const char question[] =
+        "-norest: the board will draw nonstop for the whole run, about %.0f seconds of\n"
+        "drawing besides setup, with none of the rests xglbench takes between cases.\n"
+        "Continue? [y/N] ";
+    FILE *terminal;
+    int c, answer;
+    fprintf(stderr, question, drawing);
+    fflush(stderr);
+    if (isatty(0) && !isatty(2) && (terminal = fopen("/dev/tty", "w")) != NULL) {
+        fprintf(terminal, question, drawing);
+        fclose(terminal);
+    }
+    do c = getchar(); while (c == ' ' || c == '\t');
+    answer = c;
+    while (c != '\n' && c != EOF) c = getchar();
+    /* A typed answer ends the line on the screen; a piped one does not. */
+    if (!isatty(0)) fputc('\n', stderr);
+    return answer == 'y' || answer == 'Y';
+}
+
+/* The summary sheet: what the board does in the units a reader thinks in,
+ * beside a Sun ZX taken as 1.0x. The ZX's figures are measurements, not
+ * specifications: the long profile of xglbench 0.9.50, December 2026, on a
+ * SPARCstation 10 with two 60 MHz SM61s (xglbench draws from one) in a
+ * 320x240 window, as docs/hardware.md records it. Each is worked out as the
+ * sheet works out the board's own, so that run on that machine gives 1.0x. */
+#define XB_ZX_TRIANGLE_US 4.331    /* 2,048 unlit smooth triangles of 22 pixels in 8.87 ms */
+#define XB_ZX_STRIP32_US 3.209     /* the same as 64 strips of 32, 6.57 ms */
+#define XB_ZX_STRIP8_US 3.182      /* as 256 strips of 8, 6.52 ms */
+#define XB_ZX_CALL_US .4           /* 0.2, 0.1 and 0.8 in three runs: within the scatter */
+#define XB_ZX_LIT_US 1.9233        /* ambient light only, 12.81 ms, less the unlit time */
+#define XB_ZX_LIGHT_US 1.849       /* one point light 15.7 ms, sixteen 72.5 ms */
+#define XB_ZX_STATE_US 509.0       /* 16 changes a frame 20.21 ms, 2 changes 13.08 ms: the run of
+                                    * 0.9.48, as this one stopped before the case */
+#define XB_ZX_FILL_MPIXEL 26.4     /* 512 triangles of 1,086 pixels in 21.0 ms */
+#define XB_ZX_CLEAR_MS .513        /* the board's fast clear: the same at 640x480 */
+#define XB_ZX_DEPTH_CLEAR_MPIXEL 27.2 /* 320x240 in 2.82 ms: grows with the window; of 0.9.48 */
+#define XB_ZX_BLEND_TIMES 1.24     /* four large layers, 7.93 ms blended against 6.42 opaque */
+#define XB_ZX_FRAME_MS 13.16       /* frame/cached/depth-1 with 2,048 triangles */
+#define XB_ZX_FRAME_TRIANGLES 2048
+#define XB_ZX_LOGO_MS 92.85        /* the moving opening image, 4,072 triangles */
+#define XB_ZX_LOGO_TRIANGLES 4072
+#define XB_ZX_SWITCH_MS 15.06      /* of 0.9.48: this run's two trials gave 15.05 and 20.33 */
+/* A cost under this many microseconds is within the scatter of the trials
+ * it comes from: it is shown, and nothing is set beside it. */
+#define XB_SUMMARY_LEAST_US .5
+
+/* A whole number with commas: a rate to three figures, a count as it is. */
+static const char *summary_number(double value, int exact, char *text)
+{
+    double unit;
+    unsigned long n;
+    unit = 1;
+    while (!exact && value / unit >= 1000) unit *= 10;
+    n = (unsigned long)(floor(value / unit + .5) * unit + .5);
+    if (n >= 1000000000UL)
+        sprintf(text, "%lu,%03lu,%03lu,%03lu", n / 1000000000UL, n / 1000000UL % 1000UL,
+                n / 1000UL % 1000UL, n % 1000UL);
+    else if (n >= 1000000UL)
+        sprintf(text, "%lu,%03lu,%03lu", n / 1000000UL, n / 1000UL % 1000UL, n % 1000UL);
+    else if (n >= 1000UL) sprintf(text, "%lu,%03lu", n / 1000UL, n % 1000UL);
+    else sprintf(text, "%lu", n);
+    return text;
+}
+
+/* How many times as fast as the ZX: above 1 is faster. */
+static const char *summary_times(double zx, double here, char *text)
+{
+    double times;
+    if (!(zx > 0) || !(here > 0)) { text[0] = '\0'; return text; }
+    times = zx / here;
+    if (times >= 9999.5) strcpy(text, ">9999");   /* the column is five wide */
+    else sprintf(text, times >= 9.95 ? "%.0fx" : times >= .995 ? "%.1fx" : "%.2fx", times);
+    return text;
+}
+
+/* Triangles a second and the microseconds of one, or the rate alone where
+ * both would not fit the column. */
+static const char *summary_rate(double us, char *text)
+{
+    char n[32];
+    sprintf(text, "%s/s, %.2f us", summary_number(1e6 / us, 0, n), us);
+    if (strlen(text) > 20) sprintf(text, "%s/s", n);
+    return text;
+}
+
+/* The sheet is for an 80-column terminal: these columns come to 79, and the
+ * texts put in them are worded to fit. */
+#define XB_SUMMARY_ROW "%-33s %-20s %-18s %5s"
+
+/* Where the report is kept in a file or sent down a pipe, the sheet is also
+ * written beside the progress lines, unless they go to the same place. */
+static FILE *sheet_console;
+
+static void sheet_begin(void)
+{
+    struct stat report, progress;
+    sheet_console = NULL;
+    if (isatty(1) || fstat(1, &report) != 0 || fstat(2, &progress) != 0) return;
+    if (report.st_dev == progress.st_dev && report.st_ino == progress.st_ino) return;
+    sheet_console = stderr;
+}
+
+static void sheet(const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    vprintf(format, arguments);
+    va_end(arguments);
+    if (!sheet_console) return;
+    va_start(arguments, format);
+    vfprintf(sheet_console, format, arguments);
+    va_end(arguments);
+}
+
+static void summary_row(int *rows, const char *measure, const char *here,
+                        const char *zx, const char *beside)
+{
+    char line[256];
+    size_t n;
+    if (!(*rows)++) {
+        sprintf(line, XB_SUMMARY_ROW, "Measure", "This board", "Sun ZX", "ZX=1x");
+        sheet("%s\n", line);
+    }
+    sprintf(line, XB_SUMMARY_ROW, measure, here, zx ? zx : "not measured", beside);
+    for (n = strlen(line); n && line[n - 1] == ' '; --n) line[n - 1] = '\0';
+    sheet("%s\n", line);
+}
+
+static void summary(const xb_result *r, int count, int width, int height, const char *device)
+{
+    static const char *const strip_names[2] = {"probe/mesh/strips-32", "probe/mesh/strips-8"};
+    static const int strip_lengths[2] = {32, 8};
+    static const char *const point_names[4] = {
+        "probe/lighting/lit-point-16", "probe/lighting/lit-point-8",
+        "probe/lighting/lit-point-4", "probe/lighting/lit-point-1"
+    };
+    static const int point_counts[4] = {16, 8, 4, 1};
+    const xb_result *a, *b;
+    char here[96], zx[96], beside[32], n1[32], n2[32], measure[64];
+    double unlit, lit, one, more, few, many, value, low, high, area;
+    int rows, i;
+    rows = 0;
+    area = (double)width * height;
+    sheet("\nSummary for %dx%d on %s%s(synthetic tests, not Quake FPS)\n", width, height, device,
+           strlen(device) > 28 ? "\n" : " ");
+    sheet("Sun ZX: in a SPARCstation 10 with two 60 MHz SM61s, measured at 320x240.\n"
+           "ZX=1x: how many times as fast as the ZX this board is; above 1 is faster.\n"
+           "/s: in one second. us: microseconds. Mpixel: a million pixels.\n");
+    if (width != 320 || height != 240)
+        sheet("This window has %.1f times the pixels of the ZX's, so its triangles are that\n"
+               "much larger: the triangle rows are not like for like.\n", area / 76800.0);
+    unlit = mesh_microseconds(r, count, width, height, "probe/lighting/unlit-color-points", &low, &high);
+    if (unlit > 0) {
+        summary_rate(unlit, here);
+        summary_rate(XB_ZX_TRIANGLE_US, zx);
+        summary_row(&rows, "Small smooth triangles, unlit", here, zx,
+                    summary_times(XB_ZX_TRIANGLE_US, unlit, beside));
+    }
+    for (i = 0; i < 2; ++i) {
+        value = mesh_microseconds(r, count, width, height, strip_names[i], &low, &high);
+        if (!(value > 0)) continue;
+        sprintf(measure, "The same in strips of %d", strip_lengths[i]);
+        more = i ? XB_ZX_STRIP8_US : XB_ZX_STRIP32_US;
+        summary_rate(more, zx);
+        /* A time that would print as nothing gives no rate worth the name. */
+        if (value < .005) {
+            summary_row(&rows, measure, "too small to measure", zx, "");
+            break;
+        }
+        summary_rate(value, here);
+        summary_row(&rows, measure, here, zx, summary_times(more, value, beside));
+        break;
+    }
+    few = mesh_microseconds(r, count, width, height, "probe/mesh/polygons-8", &low, &high);
+    many = mesh_microseconds(r, count, width, height, "probe/mesh/polygons", &low, &high);
+    if (few > 0 && many > 0) {
+        value = mesh_call_cost(few, many, 8, 256);
+        if (value > 0) sprintf(here, "%.1f us", value);
+        else strcpy(here, "too small to measure");
+        sprintf(zx, "%.1f us", XB_ZX_CALL_US);
+        /* The ZX's is too small to set anything beside; so may this board's be. */
+        summary_row(&rows, "One drawing call", here, zx,
+                    summary_times(XB_ZX_CALL_US >= XB_SUMMARY_LEAST_US ? XB_ZX_CALL_US : 0,
+                                  value >= XB_SUMMARY_LEAST_US ? value : 0, beside));
+    }
+    lit = mesh_microseconds(r, count, width, height, "probe/lighting/lit-lights-off-1", &low, &high);
+    if (unlit > 0 && lit > 0) {
+        sprintf(here, "%+.2f us a triangle", lit - unlit);
+        sprintf(zx, "%+.2f us", XB_ZX_LIT_US);
+        summary_row(&rows, "Illumination, no light on", here, zx,
+                    summary_times(XB_ZX_LIT_US, lit - unlit, beside));
+    }
+    one = mesh_microseconds(r, count, width, height, point_names[3], &low, &high);
+    more = 0;
+    for (i = 0; i < 3 && !(more > 0); ++i)
+        more = mesh_microseconds(r, count, width, height, point_names[i], &low, &high);
+    if (one > 0 && (more > 0 || lit > 0)) {
+        value = more > 0 ? (more - one) / (point_counts[i - 1] - 1) : one - lit;
+        sprintf(here, "%+.2f us a triangle", value);
+        sprintf(zx, "%+.2f us", XB_ZX_LIGHT_US);
+        summary_row(&rows, "Each point light", here, zx,
+                    summary_times(XB_ZX_LIGHT_US, value, beside));
+    }
+    a = find_result(r, count, width, height, "probe/state/lit-unlit-grouped");
+    b = find_result(r, count, width, height, "probe/state/lit-unlit-alternating");
+    if (a && b && a->render_median > 0 && b->render_median > 0) {
+        value = (b->render_median - a->render_median) * 1e6 / 14;
+        if (value >= .5) sprintf(here, "%.0f us", value);
+        else strcpy(here, "too small to measure");
+        sprintf(zx, "%.0f us", XB_ZX_STATE_US);
+        summary_row(&rows, "Change between lit and unlit", here, zx,
+                    summary_times(XB_ZX_STATE_US, value >= .5 ? value : 0, beside));
+    }
+    a = find_result(r, count, width, height, "fill/large/z-on");
+    if (a && a->render_median > 0 && a->area_mean > 0) {
+        value = a->triangles * a->area_mean / a->render_median / 1e6;
+        if (value < 100) sprintf(here, "%.1f Mpixel/s", value);
+        else sprintf(here, "%s Mpixel/s", summary_number(value, 0, n2));
+        sprintf(measure, "Filling, %s-pixel triangles", summary_number(a->area_mean, 1, n1));
+        sprintf(zx, "%.1f Mpixel/s", XB_ZX_FILL_MPIXEL);
+        summary_row(&rows, measure, here, zx, summary_times(value, XB_ZX_FILL_MPIXEL, beside));
+    }
+    a = find_result(r, count, width, height, "overhead/color-depth-clear");
+    if (a && a->median > 0) {
+        sprintf(here, "%.2f ms", a->median * 1000);
+        sprintf(zx, "%.2f ms", XB_ZX_CLEAR_MS);
+        summary_row(&rows, "Clear, color and depth", here, zx,
+                    summary_times(XB_ZX_CLEAR_MS, a->median * 1000, beside));
+    }
+    a = find_result(r, count, width, height, "overhead/depth-clear");
+    if (a && a->median > 0) {
+        value = area / XB_ZX_DEPTH_CLEAR_MPIXEL / 1000;
+        /* The ZX's time is for this window's pixels at its 27.2 Mpixel a second. */
+        sprintf(here, "%.2f ms", a->median * 1000);
+        sprintf(zx, "%.2f ms", value);
+        summary_row(&rows, "Clear, depth only", here, zx,
+                    summary_times(value, a->median * 1000, beside));
+    }
+    a = find_result(r, count, width, height, "transparency/opaque/far-to-near");
+    b = find_result(r, count, width, height, "transparency/blended-zfreeze/far-to-near");
+    if (a && b && a->render_median > 0 && b->render_median > 0) {
+        /* A share of the opaque time on each board, so nothing is set beside it. */
+        sprintf(here, "%.2fx opaque time", b->render_median / a->render_median);
+        sprintf(zx, "%.2fx opaque time", XB_ZX_BLEND_TIMES);
+        summary_row(&rows, "Blending, four large layers", here, zx, "");
+    }
+    a = find_result(r, count, width, height, "frame/cached/depth-1");
+    if (a && a->render_median > 0) {
+        sprintf(here, "%.1f ms to draw", a->render_median * 1000);
+        sprintf(measure, "Frame: %s triangles and HUD", summary_number((double)a->triangles, 1, n1));
+        /* The ZX's frame had 2,048 triangles: another count has nothing beside it. */
+        if (a->triangles == XB_ZX_FRAME_TRIANGLES) {
+            sprintf(zx, "%.1f ms to draw", XB_ZX_FRAME_MS);
+            summary_row(&rows, measure, here, zx,
+                        summary_times(XB_ZX_FRAME_MS, a->render_median * 1000, beside));
+        } else summary_row(&rows, measure, here, NULL, "");
+    }
+    a = &xb_logo_result[0];
+    if (!(a->passed && a->width == width && a->height == height)) a = &xb_logo_result[1];
+    if (a->passed && a->width == width && a->height == height) {
+        sprintf(measure, "Logo moving, %s lit triangles", summary_number((double)a->triangles, 1, n1));
+        sprintf(here, "%s/s, %.1f ms",
+                summary_number((double)a->triangles / a->median, 0, n2), a->median * 1000);
+        if (strlen(here) > 20) sprintf(here, "%s/s", n2);
+        /* The ZX's was the picture at detail 2, before there was glass. */
+        if (a->triangles == XB_ZX_LOGO_TRIANGLES) {
+            sprintf(zx, "%s/s, %.1f ms",
+                    summary_number(XB_ZX_LOGO_TRIANGLES * 1000.0 / XB_ZX_LOGO_MS, 0, n1), XB_ZX_LOGO_MS);
+            summary_row(&rows, measure, here, zx,
+                        summary_times(XB_ZX_LOGO_MS, a->median * 1000, beside));
+        } else summary_row(&rows, measure, here, NULL, "");
+    }
+    a = find_result(r, count, width, height, "overhead/swap");
+    if (a && a->median > 0) {
+        sprintf(here, "%.1f/s, %.2f ms", 1 / a->median, a->median * 1000);
+        sprintf(zx, "%.1f/s, %.2f ms", 1000 / XB_ZX_SWITCH_MS, XB_ZX_SWITCH_MS);
+        summary_row(&rows, "Buffer switches (display's rate)", here, zx, "");
+    }
+    if (!rows) sheet("None of the cases this sheet draws on completed at this size.\n");
+}
+
 int main(int argc, char **argv)
 {
     xb_options o;
@@ -1811,11 +2270,15 @@ int main(int argc, char **argv)
     int valid[XB_METHODS], order[XB_MAX_CASES], planned, attempted, failures[XB_FAILURE_NOT_RUN + 1];
     enum xb_failure validation_failure[XB_METHODS];
     double run_start, active_start, active, nominal, budget;
-    char validation[XB_METHODS][160];
+    char validation[XB_METHODS][160], device[80];
     struct utsname host;
+    int report, quiet;
     parsed = options(argc, argv, &o);
     if (parsed == 2) return 0;
     if (!parsed) { usage(stderr); return 2; }
+#ifndef XB_NO_DEMO
+    if (o.demo) return xb_demo(&o);
+#endif
     count = make_cases(cases);
     for (i = 0; i < count; ++i) {
         cases[i].sim_fps = o.sim_fps;
@@ -1827,23 +2290,43 @@ int main(int argc, char **argv)
         for (i = 0; i < selected; ++i) puts(cases[order[i]].name);
     if (!selected) { fprintf(stderr, "No test names match the filter.\n"); return 2; }
     if (o.list_only) return 0;
+    /* With -summary everything but the sheet is written to nowhere: the
+     * report is made as ever, so the run and its CSV are the same. */
+    report = -1;
+    if (o.summary_only) {
+        fflush(stdout);
+        report = dup(1);
+        quiet = open("/dev/null", O_WRONLY);
+        if (report < 0 || quiet < 0 || dup2(quiet, 1) < 0) { perror("-summary"); return 1; }
+        close(quiet);
+        xb_summary_only = 1;
+    }
     sizes = o.force_size || o.profile <= XB_MEDIUM ? 1 : 2;
     planned = selected * sizes;
     active = o.warmup + o.seconds * o.repeats;
     nominal = active * 2;
-    if (nominal < o.pause) nominal = o.pause;
+    if (nominal < o.rest || o.norest) nominal = o.rest;
     nominal = planned * active + (planned - 1) * nominal;
     budget = profile_budget(&o);
+    if (o.norest && !norest_agreed(nominal)) {
+        fprintf(stderr, "Not run.\n");
+        return 1;
+    }
     printf("Profile: %s; %d selected cases x %d resolution(s) = %d planned\n",
         profile_name(o.profile), selected, sizes, planned);
-    printf("Nominal active + minimum idle: %.1f seconds before setup, validation and slow-frame overhead.\n",
+    printf("Nominal active + minimum rest: %.1f seconds before setup, validation and slow-frame overhead.\n",
         nominal);
     if (budget > 0)
-        printf("Time limit: %.0f seconds including setup and idle; incomplete tests are discarded.\n", budget);
-    if (o.custom_timing) printf("Custom trial/idle settings; profile time limit is unchanged.\n");
-    printf("Idle after setup and between cases: at least %.2f seconds or twice preceding active time.\n"
-           "Idle time is outside measurements; no temperature monitoring or thermal guarantee.\n"
-           "Watchdog: force process exit after 10 seconds of shutdown grace.\n", o.pause);
+        printf("Time limit: %.0f seconds including setup and rests; incomplete tests are discarded.\n", budget);
+    if (o.custom_timing) printf("Custom trial/rest settings; profile time limit is unchanged.\n");
+    if (o.norest)
+        printf("No rest after setup or between cases, with -norest: the device is not rested for\n"
+               "twice the time it worked, as it is without. The cases and trials are the profile's.\n");
+    else
+        printf("Rest after setup and between cases: at least %.2f seconds or twice preceding active time.\n",
+               o.rest);
+    printf("Rest time is outside measurements; no temperature monitoring or thermal guarantee.\n"
+           "Watchdog: force process exit after 10 seconds of shutdown grace.\n");
     fflush(stdout);
     csv = NULL;
     if (o.csv_path) {
@@ -1875,7 +2358,17 @@ int main(int argc, char **argv)
         xb_backend_close(); free(results); if (csv) fclose(csv);
         xb_watchdog_stop(); return 1;
     }
-    printf("xglbench " XB_VERSION " - native XGL geometry and lighting investigation\n");
+    device[0] = '\0';
+    strncat(device, xb_backend_device(), sizeof(device) - 1);
+    /* The opening image: five seconds of the run's time in motion, made
+     * and set off the same way every run so that its time can be compared. */
+#ifndef XB_NO_DEMO
+    if (!o.nologo) {
+        xb_logo_chance(0);
+        xb_logo_show(&o, XB_LOGO_SECONDS, 1, &xb_logo_result[0]);
+    }
+#endif
+    printf("xglbench %s - native XGL geometry and lighting investigation\n", xb_version);
     if (uname(&host) == 0)
         printf("Host: %s %s %s %s\n", host.nodename, host.sysname, host.release, host.machine);
     printf("Build: %s %s; pointer %lu bytes; float %lu bytes\n", __DATE__, __TIME__,
@@ -1936,7 +2429,7 @@ int main(int argc, char **argv)
     if (!xb_backend_has_hardware())
         printf("FALLBACK/TEST RUN: results do not establish the accelerated ZX performance path.\n");
     nresult = 0; successes = 0;
-    for (s = 0; s < sizes && !xb_quit && !budget_expired(); ++s) {
+    for (s = 0; s < sizes && !xb_quit && !xb_budget_expired(); ++s) {
         active_start = s ? xb_now() : run_start;
         w = o.force_size ? o.width : (s ? 640 : 320);
         h = o.force_size ? o.height : (s ? 480 : 240);
@@ -1944,8 +2437,16 @@ int main(int argc, char **argv)
             fprintf(stderr, "Resize failed: %s\n", xb_backend_error()); xb_quit = 1; break;
         }
         xb_backend_dimensions(&w, &h);
+        /* The picture again at a further size, as it opened the run: the
+         * same motion from its start. */
+#ifndef XB_NO_DEMO
+        if (s && s < 2 && !o.nologo) {
+            xb_logo_chance(0);
+            xb_logo_show(&o, XB_LOGO_SECONDS, 1, &xb_logo_result[s]);
+        }
+#endif
         printf("\nDrawable: %dx%d\n", w, h);
-        for (m = 0; m < XB_METHODS && !budget_expired(); ++m) {
+        for (m = 0; m < XB_METHODS && !xb_budget_expired(); ++m) {
             validation[m][0] = '\0';
             valid[m] = xb_backend_validate((enum xb_method)m, validation[m], sizeof(validation[m]));
             validation_failure[m] = valid[m] ? XB_FAILURE_NONE : xb_backend_failure();
@@ -1957,9 +2458,10 @@ int main(int argc, char **argv)
         rest_after_work(&o, xb_now() - active_start, w, h);
         printf("%-38s %9s %9s %9s %9s %10s %6s\n", "Test", "total_ms", "prep_ms",
             "render_ms", "swap_ms", "done/sec", "calls");
-        for (i = 0; i < selected && !xb_quit && !budget_expired(); ++i) {
+        if (s < 2 && xb_logo_result[s].triangles) print_logo(csv, &xb_logo_result[s]);
+        for (i = 0; i < selected && !xb_quit && !xb_budget_expired(); ++i) {
             r = &results[nresult++]; r->test = cases[order[i]]; r->width = w; r->height = h;
-            fprintf(stderr, "[%dx%d] %s\n", w, h, r->test.name);
+            if (!xb_summary_only) fprintf(stderr, "[%dx%d] %s\n", w, h, r->test.name);
             active_start = xb_now();
             measure(&o, r, valid, validation_failure, validation);
             active = xb_now() - active_start;
@@ -1998,7 +2500,22 @@ int main(int argc, char **argv)
            planned, successes, failures[XB_FAILURE_API], failures[XB_FAILURE_VALIDATION],
            failures[XB_FAILURE_UNSUPPORTED], failures[XB_FAILURE_ERROR],
            failures[XB_FAILURE_TIME_LIMIT], failures[XB_FAILURE_NOT_RUN]);
-    printf("Elapsed run time: %.1f seconds (including setup and idle).\n", xb_now() - run_start);
+    printf("Elapsed run time: %.1f seconds (including setup and rests).\n", xb_now() - run_start);
+    if (o.summary_only) {
+        fflush(stdout);
+        if (dup2(report, 1) < 0) perror("-summary");
+        close(report);
+        sheet_begin();
+        sheet("xglbench %s; profile %s\n", xb_version, profile_name(o.profile));
+    } else {
+        fflush(stdout);
+        sheet_begin();
+    }
+    for (s = 0; s < sizes && s * selected < attempted; ++s)
+        summary(results, attempted, results[s * selected].width, results[s * selected].height, device);
+    sheet("\n%d of %d planned cases completed%s\n", successes, planned,
+        xb_quit ? "; the run was interrupted." :
+        xb_budget_reached ? "; the run stopped at its time limit." : ".");
     xb_backend_close();
     free(results);
     if (csv && fclose(csv) != 0) { perror("closing CSV"); xb_watchdog_stop(); return 1; }

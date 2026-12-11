@@ -112,3 +112,8 @@ XGLQuake has its own version in `WinQuake/xgl_version.h`, starting at
 carries it too. The last part goes up by one before every push to the
 repository; after 99 it returns to 0 and the middle part goes up, so 0.1.99
 is followed by 0.2.0.
+
+[xglbench](../xglbench/README.md) has a version of its own in
+`xglbench/xglbench.h`, printed as the first line of every report, and it
+moves by the same rule when xglbench changes: 0.9.9 is followed by 0.9.10,
+and 0.9.99 by 0.10.0.

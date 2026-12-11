@@ -15,7 +15,9 @@ On the Sun ZX a frame lasts a whole number of 13.12 ms retrace periods, so
 the frame rate moves in steps (12.7, 15.2, 19.1 FPS); see
 [Measured on the Sun ZX](hardware.md#the-buffer-switch-waits-for-retrace).
 A saving shows in the timedemo result only when it carries frames across one
-of those boundaries.
+of those boundaries. `-xglnowait` times a demo with no buffer switch, and so
+without those steps; see
+[timing without the retrace](render.md#timing-without-the-retrace).
 
 ### Reading a report
 
@@ -52,7 +54,8 @@ times and per-frame counts:
 - `swap`: the buffer switch, which waits for retrace. With the switch on a
   thread of its own (`xgl_swapthread 1`, the default since 0.1.26) this is
   the time the main thread waited for that thread before its first drawing
-  call, and smaller: the rest of the wait was spent on the next frame.
+  call, and smaller: the rest of the wait was spent on the next frame. With
+  `-xglnowait` no switch is made.
 - `state`: time in the attribute calls that change between illuminated and
   unlit drawing, select lights or change blending; `state changes` counts
   them. The device
