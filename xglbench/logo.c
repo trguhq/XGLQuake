@@ -438,8 +438,9 @@ static void logo_sun(int detail)
  * zig-zag in-line package standing on its edge, by logo_zip, 27 the back of
  * a 13W3 socket behind the bracket, by logo_back, 28 a tantalum capacitor
  * dipped in yellow, by logo_ceramic, 29 an SBus connector as 17 is but
- * with its contacts as two bars, and 30 a chip as 26 is but with both ends
- * of its top cut away, by logo_zipends. A row with no depth on the board's
+ * with its contacts as two bars, 30 a chip as 26 is but with both ends of
+ * its top cut away, by logo_zipends, and 31 a 13W3 socket's coaxial pins
+ * behind it, by logo_coax. A row with no depth on the board's
  * far side, at positive z, faces that way. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
@@ -530,6 +531,7 @@ static const short logo_gxp[][11] = {
     {-284,  289,   8,  -56,  294,  13,  6 + LOGO_WHOLE, 2, 1, 340, 0},
     {-292,  294, -49,  -84,  318,   1, 14, 1, 1, 0, 0},
     {-296,  237, -45,  -81,  289,  -3, 27, 1, 1, 0, 0},
+    {-257,  228, -35, -120,  259,  -3, 31, 1, 1, 0, 0},
     {-330,  294, -57, -322,  294, -48, 15, 3, 1, 326, 0},
     {-328,  294, -24, -320,  294, -16, 15, 2, 1, 648, 0},
     { -20,  294, -24,  -12,  294, -16, 15, 2, 1,  32, 0},
@@ -679,6 +681,7 @@ static const short logo_gx[][11] = {
     { 302,  289, -77,  316,  294, -65,  6, 1, 1, 0, 0},
     {-291,  294, -49,  -83,  318,   1, 14, 1, 1, 0, 0},
     {-296,  240, -45,  -78,  289,  -3, 27, 1, 1, 0, 0},
+    {-255,  237, -35, -119,  262,  -3, 31, 1, 1, 0, 0},
     {  78,  294, -33,   92,  298, -17, 15, 2, 1, 194, 0},
     {  71,  285, -45,   99,  289,  -3,  6, 2, 1, 194, 0},
     {  71,  258,  -7,   99,  285,  -3,  6, 2, 1, 194, 0},
@@ -1313,22 +1316,51 @@ static void logo_zipends(const double *a, const double *b, int detail)
     }
 }
 
+/* A 13W3 socket's three coaxial pins behind it, from their row: the
+ * socket's cut face at the row's high y and the board at its high z, the
+ * pins laid out along x about the row's middle as they are in the socket's
+ * face. Each is round, 0.22 inch thick, and comes out of the cut at the
+ * row's low z, then turns down through a right angle 0.11 round, in one
+ * step or at the most detail two, to stand on the board with its outside at
+ * the row's low y. The one at the end is tin and the two at the other dark;
+ * at the least detail they are left to the socket's plain box. */
+static void logo_coax(const double *a, const double *b, int detail)
+{
+    static const double coax[3] = {-57.1, 29.9, 57.1};
+    double r = 11, z = a[2] + r, down = a[1] + r, bend = down + r, t, f, y, h, ny, nz;
+    int i, j, n, k = detail < 3 ? 1 : 2, rings = k + 3;
+    if (detail < 2) return;
+    for (n = 0; n < 3; ++n) {
+        logo_paint = logo_paints[n ? 12 : 4];
+        for (i = 0; i < rings; ++i) {
+            t = i == 0 ? 0 : i == rings - 1 ? LOGO_PI / 2 : (i - 1) * LOGO_PI / 2 / k;
+            y = i == 0 ? b[1] : i == rings - 1 ? down : bend - r * sin(t);
+            h = i == rings - 1 ? b[2] : z + r - r * cos(t);
+            for (j = 0; j <= 8; ++j) {
+                f = j * LOGO_PI / 4;
+                ny = sin(f) * sin(t); nz = sin(f) * cos(t);
+                logo_corner((a[0] + b[0]) / 2 + coax[n] + r * cos(f), y + r * ny, h + r * nz,
+                            cos(f), ny, nz);
+            }
+        }
+        logo_sheet(rings - 1, 8);
+    }
+}
+
 /* The back of a 13W3 socket behind a board's bracket, its plastic and its
  * leads, from its row: as long as the row along x and as deep along y, the
  * bracket at the row's high y, its top at the row's low z and the board at
  * its high. Its top is a slab 0.09 inch thick over all of it, and under the
  * slab between blocks 0.31 long at its ends it is cut back 0.22 from its
- * inner face. Out of the cut come the coaxial pins' backs, round, 0.22
- * across, where they turn down to the board, the one at the end tin and the
- * two at the other dark, 0.21 inch up as the pins are in the socket's face;
- * and its ten other pins, in two rows 0.056 above and below them, each turn
+ * inner face. Out of the cut come its three coaxial pins, by logo_coax, and
+ * its ten other pins, in two rows 0.056 above and below the coaxial ones'
+ * middles, 0.21 inch up as the pins are in the socket's face; each turns
  * down 0.15 or 0.04 out from the cut, the upper row the further. A hole in
  * each end block's inner face shows the end of the screw from the socket's
  * post there. All as the socket's face is laid out; at the least detail it
  * is a plain box, and the leads' turns and the holes show only at the most. */
 static void logo_back(const double *a, const double *b, int detail)
 {
-    static const double zero[4][2], coax[3] = {-57.1, 29.9, 57.1};
     double p[3], q[3], c[3], mid = (a[0] + b[0]) / 2, x, y, z, u;
     int i, m, side;
     logo_paint = logo_paints[3];
@@ -1349,15 +1381,7 @@ static void logo_back(const double *a, const double *b, int detail)
     logo_faces(p, q, 1 << 2);
     p[1] = a[1]; q[1] = a[1] + 22; q[2] = p[2];
     logo_faces(p, q, 1 << 5);
-    c[1] = 0; c[2] = b[2] - 21;
-    for (i = 0; i < 3; ++i) {
-        c[0] = mid + coax[i];
-        logo_paint = logo_paints[i ? 12 : 4];
-        logo_ring(c, zero, 11, 2, 1, a[1] + 22, 1, 0);
-        logo_ring(c, zero, 11, 2, 1, a[1] + 14, 1, 0);
-        logo_sheet(1, 12);
-        logo_lid(c, 12, 1, a[1] + 14, -1);
-    }
+    c[2] = b[2] - 21;
     logo_paint = logo_paints[4];
     for (i = 0; i < 10; ++i) {
         u = i < 5 ? 2.77 * (i - 3) : 2.77 * (i - 8.5);
@@ -1473,6 +1497,7 @@ static void logo_card(int which, int detail)
                 if (paint == 21) { logo_fingers(a, b, detail); continue; }
                 if (paint == 26) { logo_zip(a, b, detail); continue; }
                 if (paint == 30) { logo_zipends(a, b, detail); continue; }
+                if (paint == 31) { logo_coax(a, b, detail); continue; }
                 if (paint == 27) { logo_back(a, b, detail); continue; }
                 if (paint > 12 && paint < 22) { logo_dsub(a, b, paint, detail); continue; }
                 if (paint > 21) paint -= 8;
