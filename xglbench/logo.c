@@ -425,9 +425,12 @@ static void logo_sun(int detail)
  * -z, the side the logo shows first, and it is laid out as a photograph of
  * that side is: x to the right and y down, as the room's y goes. A part that sits on a board has no
  * face against it; one marked LOGO_WHOLE has all six; one with no depth is
- * only its face toward -z. A board itself, of the first two colors, is cut
- * into squares of about two inches for the lamps' light, and a chip of the
- * third color has a row of pins along each long side when there is detail.
+ * only its face toward -z. One marked LOGO_FINE is left out at the least
+ * detail, as one with no depth is, and one marked LOGO_FINEST at all but
+ * the most: parts hidden between boards. A board itself, of the first two
+ * colors, is cut into squares of about two inches for the lamps' light on
+ * its faces that look away from z = 0 here, and a chip of the third color
+ * has a row of pins along each long side when there is detail.
  * Color 13 is a 9-pin D-sub socket, 14 a 13W3 and 15 a screw's round head
  * or, with no depth, a hole, made by logo_dsub; 16 is a PC's bracket for two
  * slots, made by logo_bracket, and 17 an SBus card's connector, by logo_sbus;
@@ -440,9 +443,12 @@ static void logo_sun(int detail)
  * dipped in yellow, by logo_ceramic, 29 an SBus connector as 17 is but
  * with its contacts as two bars, 30 a chip as 26 is but with both ends of
  * its top cut away, by logo_zipends, and 31 a 13W3 socket's coaxial pins
- * behind it, by logo_coax. A row with no depth on the board's
- * far side, at positive z, faces that way. */
-#define LOGO_WHOLE 32
+ * behind it, by logo_coax. 32 to 34 are plain boxes of the palette's
+ * colors from 18 on, the last the PGC's board again, uncut. A row with no
+ * depth on the board's far side, at positive z, faces that way. */
+#define LOGO_WHOLE 64
+#define LOGO_FINE 128
+#define LOGO_FINEST 256
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
     {.07f, .07f, .08f}, {.07f, .07f, .08f},             /* a chip; black, without pins */
@@ -452,7 +458,9 @@ static const float logo_paints[][3] = {
     {.50f, .48f, .55f}, {.72f, .70f, .76f},             /* grey ceramic; the SunGX's lid */
     {.17f, .17f, .18f}, {.10f, .13f, .42f},             /* a socket's face; navy */
     {.53f, .48f, .70f}, {.80f, .70f, .48f},             /* purple ceramic; tan */
-    {.70f, .36f, .16f}, {.42f, .38f, .35f}              /* orange glass; taupe ceramic */
+    {.70f, .36f, .16f}, {.42f, .38f, .35f},             /* orange glass; taupe ceramic */
+    {.45f, .27f, .20f}, {.75f, .12f, .10f},             /* brown ceramic; red */
+    {.36f, .31f, .23f}                                  /* the PGC's board */
 };
 static const short logo_pgc[][11] = {
     /* the front board and the back one, each with edge fingers for its own
@@ -460,7 +468,7 @@ static const short logo_pgc[][11] = {
      * two slots; its 9-pin socket, the socket's body behind it, and the
      * bracket's two screws */
     {-666, -195, -43,  640,  195, -37,  0, 1, 1, 0, 0},
-    {-666, -195,  -3,  170,  195,   3,  0, 1, 1, 0, 0},
+    {-650, -195,  -3,   35,  195,   3, 34 + LOGO_WHOLE, 1, 1, 0, 0},
     {-666, -195,  37,  640,  195,  43,  0, 1, 1, 0, 0},
     { 210,  195, -43,  520,  225, -37, 21, 1, 1, 0, 0},
     { 210,  195,  37,  520,  225,  43, 21, 1, 1, 0, 0},
@@ -468,50 +476,152 @@ static const short logo_pgc[][11] = {
     { 647, -170, -15,  682,  -50,  35, 13, 1, 1, 0, 0},
     { 600, -170, -15,  644,  -50,  37,  3, 1, 1, 0, 0},
     { 647, -200, -75,  655, -176, -51, 15, 1, 2, 0, 350},
-    /* on the front, 78 chips: 320 KB of memory in 40, eight more in a
-     * column on one side of it and five on the other; then from the left
-     * end six, eight, a large one and four, and six */
-    {  10, -176, -58,   88, -151, -43,  2, 5, 8, 99, 47},
-    {-110, -176, -58,   -5, -151, -43,  2, 1, 8, 0, 47},
-    { 518,  -94, -58,  618,  -69, -43,  2, 1, 5, 0, 59},
-    {-625,  -80, -58, -550,  -55, -43,  2, 1, 6, 0, 47},
-    {-540, -180, -58, -425, -155, -43,  2, 1, 1, 0, 0},
-    {-525, -130, -58, -445, -105, -43,  2, 1, 2, 0, 47},
-    {-515,  -32, -58, -405,   -7, -43,  2, 1, 4, 0, 48},
-    {-515,  160, -58, -425,  185, -43,  2, 1, 1, 0, 0},
-    {-435, -135, -58, -295,  -75, -43,  2, 1, 1, 0, 0},
-    {-390,  -32, -58, -300,   -7, -43,  2, 1, 4, 0, 48},
-    {-275, -132, -58, -165, -107, -43,  2, 1, 6, 0, 47},
-    /* its bus bars, a resistor pack, and a small capacitor by each chip */
-    {-140, -135, -50, -120,  135, -43,  7, 1, 1, 0, 0},
-    { 495, -145, -50,  515,  165, -43,  7, 1, 1, 0, 0},
-    { 520, -175, -52,  595, -150, -43,  7, 1, 1, 0, 0},
-    {-640,  -78, -44, -630,  -57, -44,  7, 1, 6, 0, 47},
-    {-540, -128, -44, -530, -107, -44,  7, 1, 7, 0, 47},
-    {-290,  -30, -44, -280,   -9, -44,  7, 1, 4, 0, 48},
-    {-165, -130, -44, -155, -109, -44,  7, 1, 6, 0, 47},
-    {  -5, -174, -44,    5, -153, -44,  7, 1, 8, 0, 47},
-    /* the headers along its edges, and between the boards */
-    {-420, -187, -63, -160, -157, -43,  3, 1, 2, 0, 347},
-    {-418, -183, -64, -162, -161, -64,  4, 1, 2, 0, 347},
-    {-395, -195, -37, -135, -165,  -3,  3, 1, 2, 0, 353},
-    {-395, -195,   3, -135, -165,  37,  3, 1, 2, 0, 353},
-    /* the middle board's chips that show at its edges: the character ROM,
-     * eight at its left end and nine at its right, and one more */
-    {-544, -185, -18, -402, -139,  -3,  3, 1, 1, 0, 0},
-    {-655, -156, -18, -555, -132,  -3,  3, 1, 8, 0, 43},
-    {  29, -184, -18,  152, -160,  -3,  3, 1, 9, 0, 42},
-    {-536,  143, -18, -440,  171,  -3,  3, 1, 1, 0, 0},
-    /* the back board's, facing in: the 8088 and a chip by it, the two
-     * firmware chips, the DAC, the jumper, and a row along its top */
-    { 295,  -75,  22,  500,  -15,  37,  2, 1, 1, 0, 0},
-    { 290, -150,  22,  420, -100,  37,  2, 1, 1, 0, 0},
-    {  50,   15,  22,  115,  155,  37,  2, 2, 1, 80, 0},
-    { 480, -190,   7,  590,  -65,  37,  6, 1, 1, 0, 0},
-    { 275, -190,  15,  290, -165,  37,  8, 1, 1, 0, 0},
-    {-600, -185,  22, -510, -160,  37,  2, 1, 1, 0, 0},
-    {-493, -185,  30, -406, -160,  37,  7, 1, 1, 0, 0},
-    {-123, -185,  22,  -44, -160,  37,  2, 4, 1, 103, 0}
+    /* on the front, from the left end: a place for a chip left empty, five
+     * chips with their capacitors, and a crystal lying down; another empty
+     * place and seven chips, six with capacitors; a large chip; four chips
+     * and six, with theirs; a bus bar in three; eight chips; 320 KB of
+     * memory in 40, a capacitor by each; a bus bar in four, a resistor
+     * pack, five pads, a post, and five chips by the bracket */
+    {-630, -137, -44, -560, -131, -44,  4, 1, 2, 0, 31},
+    {-632,  -83, -58, -555,  -58, -43,  2, 1, 5, 0, 47},
+    {-647,  -80, -44, -638,  -60, -44, 32, 1, 5, 0, 47},
+    {-628,  150, -61, -550,  192, -43,  6, 1, 1, 0, 0},
+    {-540, -185, -44, -450, -179, -44,  4, 1, 2, 0, 31},
+    {-549, -131, -58, -469, -106, -43,  2, 1, 2, 0, 49},
+    {-559, -129, -44, -550, -108, -44, 32, 1, 2, 0, 49},
+    {-530,  -36, -58, -426,  -11, -43,  2, 1, 1, 0, 0},
+    {-531,   12, -58, -426,   37, -43,  2, 1, 3, 0, 47},
+    {-545,   14, -44, -535,   35, -44, 32, 1, 3, 0, 47},
+    {-531,  157, -58, -446,  182, -43,  2, 1, 1, 0, 0},
+    {-546,  159, -44, -536,  180, -44, 32, 1, 1, 0, 0},
+    {-462, -130, -58, -316,  -80, -43,  2, 1, 1, 0, 0},
+    {-407,  -36, -58, -327,  -11, -43,  2, 1, 4, 0, 47},
+    {-321,  -34, -44, -313,  -13, -44, 32, 1, 4, 0, 47},
+    {-300, -132, -58, -195, -107, -43,  2, 1, 6, 0, 48},
+    {-190, -130, -44, -183, -109, -44, 32, 1, 6, 0, 48},
+    {-172, -137, -50, -148,  -52, -43,  7, 1, 3, 0, 89},
+    {-133, -180, -58,  -33, -155, -43,  2, 1, 8, 0, 47},
+    { -24, -179, -44,  -17, -156, -44, 32, 1, 8, 0, 47},
+    {  -6, -183, -58,   71, -158, -43,  2, 5, 8, 100, 48},
+    {  76, -184, -44,   83, -157, -44, 32, 5, 8, 100, 48},
+    { 491, -176, -50,  515,  -90, -43,  7, 1, 4, 0, 92},
+    { 522, -184, -52,  604, -160, -43,  7, 1, 1, 0, 0},
+    { 536, -131, -44,  584, -125, -44,  4, 1, 1, 0, 0},
+    { 604, -145, -55,  639, -117, -43,  6, 1, 1, 0, 0},
+    { 526, -104, -58,  629,  -79, -43,  2, 1, 5, 0, 63},
+    /* its red capacitors, the headers along its edges, their pins, and the
+     * posts holding the boards apart */
+    {-656, -166, -60, -640, -150, -43, 33 + LOGO_FINE, 1, 1, 0, 0},
+    {-168,  140, -60, -152,  158, -43, 33 + LOGO_FINE, 1, 1, 0, 0},
+    { 241,  180, -60,  257,  194, -43, 33 + LOGO_FINE, 1, 1, 0, 0},
+    { 552,  178, -60,  568,  194, -43, 33 + LOGO_FINE, 2, 1, 50, 0},
+    { 615, -190, -60,  633, -172, -43, 33 + LOGO_FINE, 1, 1, 0, 0},
+    {-415, -188, -63, -165, -163, -43,  3, 1, 2, 0, 353},
+    {-413, -184, -64, -167, -167, -64,  4, 1, 2, 0, 353},
+    {-415, -189, -37, -165, -163,  -3,  3, 1, 2, 0, 353},
+    {-415, -189,   3, -165, -163,  37,  3, 1, 2, 0, 353},
+    {-166, -186, -52, -149, -165, -43,  6 + LOGO_FINE, 1, 2, 0, 352},
+    {-164, -183, -37, -151, -170,  37,  6 + LOGO_FINE, 1, 2, 0, 353},
+    /* the middle board's, facing the front: the character ROM, eight chips
+     * at its left end and nine at its right; between, columns of six, six,
+     * six, and five under a DIP switch, of which only those by its edges
+     * show; and its red capacitors */
+    {-551, -178, -18, -431, -126,  -3,  3, 1, 1, 0, 0},
+    {-639, -140, -18, -559, -115,  -3,  3, 1, 7, 0, 42},
+    {-610,  154, -18, -559,  179,  -3,  3, 1, 1, 0, 0},
+    { -80, -172, -18,   23, -147,  -3,  3, 1, 9, 0, 41},
+    {-530,  -73, -18, -447,  -48,  -3,  3 + LOGO_FINEST, 1, 4, 0, 48},
+    {-553,  119, -18, -437,  144,  -3,  3 + LOGO_FINE, 1, 1, 0, 0},
+    {-526,  158, -18, -436,  183,  -3,  3 + LOGO_FINE, 1, 1, 0, 0},
+    {-425, -110, -18, -327,  -85,  -3,  3 + LOGO_FINEST, 1, 1, 0, 0},
+    {-422,  -72, -18, -340,  -47,  -3,  3 + LOGO_FINEST, 1, 5, 0, 48},
+    {-309, -126, -18, -219, -101,  -3,  3 + LOGO_FINEST, 1, 6, 0, 49},
+    {-182, -118, -16, -112,  -93,  -3,  8 + LOGO_FINE, 1, 1, 0, 0},
+    {-182,  -76, -18, -112,  -51,  -3,  3 + LOGO_FINEST, 1, 5, 0, 49},
+    {-626,  155, -20, -612,  171,  -3, 33 + LOGO_FINE, 1, 1, 0, 0},
+    {-619, -190, -20, -606, -173,  -3, 33 + LOGO_FINE, 1, 1, 0, 0},
+    {-127, -190, -20, -113, -173,  -3, 33 + LOGO_FINE, 1, 1, 0, 0},
+    {-112,  172, -20,  -98,  189,  -3, 33 + LOGO_FINE, 1, 1, 0, 0},
+    /* the back board's, facing in: the 8088 and a chip above it, the two
+     * firmware chips and a third beside them, the DAC and a chip below it,
+     * the jumper, a crystal, a row of chips and a resistor pack along its
+     * top, and at its right, where no middle board covers them, three rows
+     * of four and one of five */
+    { 305,  -90,  22,  495,  -40,  37,  2, 1, 1, 0, 0},
+    { 292, -160,  22,  425, -110,  37,  2, 1, 1, 0, 0},
+    {  57,   15,  22,  107,  155,  37,  2, 2, 1, 80, 0},
+    { -20,   45,  22,   30,  185,  37,  2 + LOGO_FINEST, 1, 1, 0, 0},
+    { 500, -190,   7,  595,  -70,  37,  6, 1, 1, 0, 0},
+    { 520,  -62,  22,  605,  -37,  37,  2, 1, 1, 0, 0},
+    { 295, -190,  15,  310, -165,  37,  8, 1, 1, 0, 0},
+    { 245,  -62,  25,  290,  -48,  37,  6 + LOGO_FINE, 1, 1, 0, 0},
+    {-635, -180,  22, -545, -155,  37,  2, 1, 1, 0, 0},
+    {-525, -180,  30, -440, -155,  37,  7, 1, 1, 0, 0},
+    {-125, -180,  22,  -48, -155,  37,  2, 1, 1, 0, 0},
+    { -15, -180,  22,   48, -155,  37,  2, 1, 1, 0, 0},
+    {  65, -180,  22,  162, -155,  37,  2, 2, 1, 107, 0},
+    { 205,    8,  22,  308,   33,  37,  3 + LOGO_FINEST, 1, 3, 0, 47},
+    { 315,    8,  22,  405,   33,  37,  3 + LOGO_FINEST, 1, 3, 0, 47},
+    { 414,    8,  22,  507,   33,  37,  3 + LOGO_FINEST, 1, 3, 0, 47},
+    { 522,    8,  22,  609,   33,  37,  3 + LOGO_FINEST, 1, 3, 0, 47},
+    { 192,  149,  22,  258,  174,  37,  3 + LOGO_FINE, 1, 1, 0, 0},
+    { 290,  149,  22,  328,  174,  37,  3 + LOGO_FINE, 1, 1, 0, 0},
+    { 335,  149,  22,  428,  174,  37,  3 + LOGO_FINE, 1, 1, 0, 0},
+    { 435,  149,  22,  524,  174,  37,  3 + LOGO_FINE, 1, 1, 0, 0},
+    { 552,  149,  22,  615,  174,  37,  3 + LOGO_FINE, 1, 1, 0, 0},
+    /* on the far side of the back board, flat: a stripe for each row of
+     * pins of the chips there, in rows and columns as they stand */
+    {-635, -184,  45, -545, -180,  45,  4, 1, 6, 0, 54},
+    {-635, -154,  45, -545, -150,  45,  4, 1, 6, 0, 54},
+    {-620,  140,  45, -545,  144,  45,  4, 1, 2, 0, 30},
+    {-525, -184,  45, -441, -180,  45,  4, 1, 2, 0, 324},
+    {-525, -154,  45, -441, -150,  45,  4, 1, 2, 0, 324},
+    {-537, -130,  45, -422, -126,  45,  4, 1, 3, 0, 54},
+    {-537, -100,  45, -422,  -96,  45,  4, 1, 3, 0, 54},
+    {-541,   32,  45, -440,   36,  45,  4, 1, 2, 0, 54},
+    {-541,   62,  45, -440,   66,  45,  4, 1, 2, 0, 54},
+    {-420,  -76,  45, -294,  -72,  45,  4, 1, 4, 0, 54},
+    {-420,  -46,  45, -294,  -42,  45,  4, 1, 4, 0, 54},
+    {-278, -130,  45, -178, -126,  45,  4, 1, 3, 0, 54},
+    {-278, -100,  45, -178,  -96,  45,  4, 1, 3, 0, 54},
+    {-275,   32,  45, -155,   36,  45,  4, 1, 2, 0, 54},
+    {-275,   62,  45, -155,   66,  45,  4, 1, 2, 0, 54},
+    {-125, -184,  45,  -48, -180,  45,  4, 1, 3, 0, 54},
+    {-125, -154,  45,  -48, -150,  45,  4, 1, 3, 0, 54},
+    {-158,  -22,  45,  -50,  -18,  45,  4, 1, 2, 0, 108},
+    {-158,    8,  45,  -50,   12,  45,  4, 1, 2, 0, 108},
+    {-125,   32,  45,  -42,   36,  45,  4, 1, 2, 0, 108},
+    {-125,   62,  45,  -42,   66,  45,  4, 1, 2, 0, 108},
+    { -15, -184,  45,   48, -180,  45,  4, 1, 3, 0, 54},
+    { -15, -154,  45,   48, -150,  45,  4, 1, 3, 0, 54},
+    { -42,  -22,  45,   55,  -18,  45,  4, 1, 2, 0, 30},
+    {  65, -184,  45,  162, -180,  45,  4, 1, 3, 0, 54},
+    {  65, -154,  45,  162, -150,  45,  4, 1, 3, 0, 54},
+    { 172, -184,  45,  264, -180,  45,  4, 1, 2, 0, 54},
+    { 172, -154,  45,  264, -150,  45,  4, 1, 2, 0, 54},
+    { 172,  -76,  45,  228,  -72,  45,  4, 1, 2, 0, 30},
+    {  50,   20,  45,   54,  150,  45,  4, 2, 1, 80, 0},
+    { -25,   50,  45,  -21,  180,  45,  4, 2, 1, 56, 0},
+    { 110,   20,  45,  114,  150,  45,  4, 2, 1, 80, 0},
+    { 205,    3,  45,  308,    7,  45,  4, 1, 3, 0, 47},
+    { 205,   33,  45,  308,   37,  45,  4, 1, 3, 0, 47},
+    { 315,    3,  45,  405,    7,  45,  4, 1, 3, 0, 47},
+    { 315,   33,  45,  405,   37,  45,  4, 1, 3, 0, 47},
+    { 414,    3,  45,  507,    7,  45,  4, 1, 3, 0, 47},
+    { 414,   33,  45,  507,   37,  45,  4, 1, 3, 0, 47},
+    { 522,    3,  45,  609,    7,  45,  4, 1, 3, 0, 47},
+    { 522,   33,  45,  609,   37,  45,  4, 1, 3, 0, 47},
+    { 192,  144,  45,  258,  148,  45,  4, 1, 2, 0, 30},
+    { 290,  144,  45,  328,  148,  45,  4, 1, 2, 0, 30},
+    { 335,  144,  45,  428,  148,  45,  4, 1, 2, 0, 30},
+    { 435,  144,  45,  524,  148,  45,  4, 1, 2, 0, 30},
+    { 552,  144,  45,  615,  148,  45,  4, 1, 2, 0, 30},
+    { 305,  -97,  45,  495,  -93,  45,  4, 1, 2, 0, 60},
+    { 292, -167,  45,  425, -163,  45,  4, 1, 2, 0, 60},
+    { 520,  -67,  45,  605,  -63,  45,  4, 1, 2, 0, 30},
+    { 616, -133,  45,  620,  -87,  45,  4, 2, 1, 11, 0},
+    {-413, -187,  45, -167, -183,  45,  4, 1, 2, 0, 10},
+    {-413,  166,  45, -167,  170,  45,  4, 1, 2, 0, 10}
 };
 static const short logo_gxp[][11] = {
     /* the board; under its back edge the two SBus connectors where SBus
@@ -822,22 +932,25 @@ static const float logo_card_gloss[4] = {.35f, 20, .63f, 1};
 static const float logo_metal_gloss[4] = {1, 7, .6f, .6f};
 
 /* A box from corner a to corner b: every face, or all but the one toward
- * +z, or for one with no depth its face toward -z; its faces across z cut
- * `columns` by `rows`. */
+ * +z, or for one with no depth its face toward -z, as bit 1 of `whole`
+ * says; its face across z toward -z cut `columns` by `rows` if bit 2 is
+ * set, and the one toward +z if bit 4 is. */
 static void logo_box(const double *a, const double *b, int columns, int rows, int whole)
 {
     double o[3], u[3], v[3], n[3];
-    int k, side;
+    int k, side, cut;
     for (k = 0; k < 3; ++k)
         for (side = 0; side < 2; ++side) {
-            if (a[2] == b[2] ? k < 2 || side != (a[2] > 0) : k == 2 && side && !whole) continue;
+            if (a[2] == b[2] ? k < 2 || side != (a[2] > 0) : k == 2 && side && !(whole & 1))
+                continue;
+            cut = k == 2 && whole >> (side + 1) & 1;
             memset(u, 0, sizeof(u)); memset(v, 0, sizeof(v)); memset(n, 0, sizeof(n));
             memcpy(o, a, sizeof(o));
             if (side) o[k] = b[k];
             n[k] = side ? 1 : -1;
             u[(k + 1) % 3] = b[(k + 1) % 3] - a[(k + 1) % 3];
             v[(k + 2) % 3] = b[(k + 2) % 3] - a[(k + 2) % 3];
-            logo_flat(o, u, v, n, k == 2 ? columns : 1, k == 2 ? rows : 1);
+            logo_flat(o, u, v, n, cut ? columns : 1, cut ? rows : 1);
         }
 }
 
@@ -1487,7 +1600,9 @@ static void logo_card(int which, int detail)
                     if (pass) { a[k] -= (low[k] + high[k]) / 2; b[k] -= (low[k] + high[k]) / 2; }
                     else { if (a[k] < low[k]) low[k] = a[k]; if (b[k] > high[k]) high[k] = b[k]; }
                 }
-                if (!pass || (row[i][2] == row[i][5] && detail < 2)) continue;
+                if (!pass || ((row[i][2] == row[i][5] || row[i][6] & LOGO_FINE) && detail < 2)
+                    || (row[i][6] & LOGO_FINEST && detail < 3))
+                    continue;
                 paint = row[i][6] % LOGO_WHOLE;
                 if (paint == 16) { logo_bracket(a, b, detail); continue; }
                 if (paint == 17 || paint == 29) { logo_sbus(a, b, detail, paint == 29); continue; }
@@ -1500,11 +1615,12 @@ static void logo_card(int which, int detail)
                 if (paint == 31) { logo_coax(a, b, detail); continue; }
                 if (paint == 27) { logo_back(a, b, detail); continue; }
                 if (paint > 12 && paint < 22) { logo_dsub(a, b, paint, detail); continue; }
-                if (paint > 21) paint -= 8;
+                if (paint > 21) paint -= paint > 31 ? 14 : 8;
                 logo_paint = logo_paints[paint];
                 logo_box(a, b, paint < 2 ? ((int)(b[0] - a[0]) / 220 + 1) * detail : 1,
                          paint < 2 ? ((int)(b[1] - a[1]) / 200 + 1) * detail : 1,
-                         paint < 2 || row[i][6] >= LOGO_WHOLE);
+                         (paint < 2 || row[i][6] & LOGO_WHOLE) | (row[i][2] < 0) << 1
+                         | (row[i][5] > 0) << 2);
                 if (paint != 2 || detail < 2) continue;
                 logo_paint = logo_paints[4];
                 along = b[1] - a[1] > b[0] - a[0];
