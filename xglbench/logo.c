@@ -437,9 +437,10 @@ static void logo_sun(int detail)
  * boxes again, of the palette's colors from 14 on; 26 is a chip in a
  * zig-zag in-line package standing on its edge, by logo_zip, 27 the back of
  * a 13W3 socket behind the bracket, by logo_back, 28 a tantalum capacitor
- * dipped in yellow, by logo_ceramic, and 29 an SBus connector as 17 is but
- * with its contacts as two bars. A row with no depth on the board's far
- * side, at positive z, faces that way. */
+ * dipped in yellow, by logo_ceramic, 29 an SBus connector as 17 is but
+ * with its contacts as two bars, and 30 a chip as 26 is but with both ends
+ * of its top cut away, by logo_zipends. A row with no depth on the board's
+ * far side, at positive z, faces that way. */
 #define LOGO_WHOLE 32
 static const float logo_paints[][3] = {
     {.36f, .31f, .23f}, {.11f, .30f, .21f},             /* the PGC's boards, the GX's */
@@ -513,60 +514,151 @@ static const short logo_pgc[][11] = {
 };
 static const short logo_gxp[][11] = {
     /* the board; under its back edge the two SBus connectors where SBus
-     * puts them, and over each connector a handle */
+     * puts them, their contacts as bars, and over each connector a handle */
     {-335, -289,  -3,  335,  289,   3,  1, 1, 1, 0, 0},
-    {-312, -277,   3,  -33, -248,  40, 17, 2, 1, 340, 0},
+    {-312, -277,   3,  -33, -248,  40, 29, 2, 1, 340, 0},
     {-331, -289, -88,  -13, -266, -68,  9 + LOGO_WHOLE, 2, 1, 340, 0},
     {-321, -289, -68, -301, -272,  -3,  9, 2, 1, 340, 0},
     { -43, -289, -68,  -23, -272,  -3,  9, 2, 1, 340, 0},
     /* the backplate SBus specifies for two slots, its edge by the board
-     * reaching further along two stretches; the 13W3 socket; the plate's
-     * holes, three countersunk along its far edge and four tapped; the two
-     * screws holding the L brackets behind it, and the brackets, their feet
-     * on the board; the socket's body behind it */
+     * reaching further along two stretches; the 13W3 socket and its back;
+     * the plate's holes, three countersunk along its far edge and four
+     * tapped; the two screws holding the L brackets behind it, the brackets
+     * with their feet on the board, and the nut and the screw's end behind
+     * each */
     {-335,  289, -65,  335,  294,   8,  6 + LOGO_WHOLE, 1, 1, 0, 0},
     {-284,  289,   8,  -56,  294,  13,  6 + LOGO_WHOLE, 2, 1, 340, 0},
-    {-287,  294, -49,  -79,  318,   1, 14, 1, 1, 0, 0},
+    {-292,  294, -49,  -84,  318,   1, 14, 1, 1, 0, 0},
+    {-296,  237, -45,  -81,  289,  -3, 27, 1, 1, 0, 0},
     {-330,  294, -57, -322,  294, -48, 15, 3, 1, 326, 0},
     {-328,  294, -24, -320,  294, -16, 15, 2, 1, 648, 0},
     { -20,  294, -24,  -12,  294, -16, 15, 2, 1,  32, 0},
     {  77,  294, -33,   93,  298, -17, 15, 2, 1, 199, 0},
     {  71,  285, -45,   99,  289,  -3,  6, 2, 1, 199, 0},
     {  71,  265,  -7,   99,  285,  -3,  6, 2, 1, 199, 0},
-    {-287,  254, -50,  -79,  289,  -3,  3, 1, 1, 0, 0},
-    /* the SunGX: its socket, the ceramic chip and its lid */
-    {-218, -209, -15,  -32,  -19,  -3,  3, 1, 1, 0, 0},
-    {-210, -201, -24,  -40,  -27, -15, 10, 1, 1, 0, 0},
-    {-170, -161, -25,  -80,  -67, -25, 11, 1, 1, 0, 0},
-    /* the video memory: 32 chips standing on edge, two columns of 16 */
-    { 156,  253, -38,  300,  263,  -3,  3, 2, 4, -168, -25},
-    { 156,  150, -38,  300,  160,  -3,  3, 2, 6, -168, -60},
-    { 156,  130, -38,  300,  140,  -3,  3, 2, 6, -168, -60},
-    /* four oscillators; the RAMDAC; a square chip */
-    {-320,   -7, -28, -238,   43,  -3, 18, 1, 4, 0, -54},
+    {  76,  276, -34,   94,  285, -16,  6, 2, 1, 199, 0},
+    {  80,  262, -30,   90,  276, -20,  6, 2, 1, 199, 0},
+    /* the SunGX: the pins under its socket, the socket, the ceramic chip
+     * and its lid */
+    {-214, -218,  -7,  -42,  -46,  -3,  4, 1, 1, 0, 0},
+    {-216, -220, -27,  -40,  -44,  -7,  3, 1, 1, 0, 0},
+    {-220, -224, -36,  -36,  -40, -27, 10, 1, 1, 0, 0},
+    {-175, -179, -37,  -81,  -85, -37, 11, 1, 1, 0, 0},
+    /* the video memory: 32 chips standing on edge in two columns of 16,
+     * in six pairs and then four */
+    { -10, -163, -40,  134, -152,  -3, 30, 2, 6, 166, 54},
+    { -10, -143, -40,  134, -132,  -3, 30, 2, 6, 166, 54},
+    { -10,  163, -40,  134,  174,  -3, 30, 2, 4, 166, 20},
+    /* four oscillators; the RAMDAC; a square chip; an inductor */
+    {-327, -174, -28, -245, -122,  -3, 18, 1, 4, 0, 55},
     {-138,   54, -15,  -18,  174,  -3,  2, 1, 1, 0, 0},
-    {-207,   59, -15, -167,   99,  -3,  3, 1, 1, 0, 0},
+    {-204,   59, -15, -164,   99,  -3,  3, 1, 1, 0, 0},
+    {-246,  107,  -7, -213,  123,  -3,  3, 1, 1, 0, 0},
     /* small chips: along the back edge four and a little one, across the
      * middle three, down the side four, and three more */
-    {   5, -218,  -8,   51, -182,  -3,  2, 3, 1, 69, 0},
+    {   2, -218,  -8,   50, -187,  -3,  2, 3, 1, 70, 0},
     { 251, -218,  -8,  305, -182,  -3,  2, 1, 1, 0, 0},
-    { 198, -214,  -7,  234, -186,  -3,  2, 1, 1, 0, 0},
+    { 200, -215,  -7,  232, -190,  -3,  2, 1, 1, 0, 0},
     { -77,    3,  -8,  -45,   29,  -3,  2, 3, 1, -63, 0},
     {-317,  181,  -8, -277,  202,  -3,  2, 1, 4, 0, -37},
-    {-250,  207,  -8, -222,  228,  -3,  2, 1, 1, 0, 0},
-    {-228,  154,  -8, -203,  179,  -3,  2, 1, 1, 0, 0},
-    {-309, -211,  -8, -263, -175,  -3,  2, 1, 1, 0, 0},
-    /* the electrolytic capacitor, three ceramic ones, and six tantalums */
+    {-260,  192,  -8, -222,  213,  -3,  2, 1, 1, 0, 0},
+    {-249,  145,  -8, -216,  175,  -3,  2, 1, 1, 0, 0},
+    {-315, -221,  -8, -265, -191,  -3,  2, 1, 1, 0, 0},
+    /* the electrolytic capacitor, three ceramic ones, six tantalums, a
+     * row of nine diodes and resistors lying along y, and flat, small
+     * capacitors between the memory's columns and down its far side */
     {-201,  149, -48, -176,  174,  -3, 19, 1, 1, 0, 0},
     {-120,  203, -28, -100,  213,  -3, 20, 1, 1, 0, 0},
     {-143,  200, -28, -123,  210,  -3, 20, 1, 1, 0, 0},
     {-181,  203, -28, -161,  213,  -3, 20, 1, 1, 0, 0},
     { -43,  194, -13,  -24,  228,  -3,  7, 1, 1, 0, 0},
-    {-176,  154, -13, -162,  184,  -3,  7, 1, 1, 0, 0},
-    {-192,  117, -13, -162,  134,  -3,  7, 1, 1, 0, 0},
-    {-315,  217, -13, -285,  239,  -3,  7, 1, 1, 0, 0},
-    {-256, -200, -13, -234, -175,  -3,  7, 1, 1, 0, 0},
-    { 301, -168, -13,  323, -132,  -3,  7, 1, 1, 0, 0}
+    {-165,  156, -13, -151,  186,  -3,  7, 1, 1, 0, 0},
+    {-196,  113, -13, -168,  132,  -3,  7, 1, 1, 0, 0},
+    {-313,  219, -13, -273,  241,  -3,  7, 1, 1, 0, 0},
+    {-260, -218, -13, -241, -184,  -3,  7, 1, 1, 0, 0},
+    { 301, -175, -13,  323, -139,  -3,  7, 1, 1, 0, 0},
+    {-214,  191,  -9, -208,  203,  -3, 24, 4, 1, 12, 0},
+    {-163,  191,  -9, -157,  203,  -3, 24, 5, 1, 15, 0},
+    { 139, -110,  -5,  147,  -90,  -5, 23, 1, 4, 0, 54},
+    { 139,   91,  -5,  147,  109,  -5, 23, 1, 5, 0, 37},
+    { 309, -112,  -5,  317,  -92,  -5, 23, 1, 3, 0, 49},
+    { 309,   34,  -5,  317,   54,  -5, 23, 1, 3, 0, 43},
+    { 309,  172,  -5,  317,  192,  -5, 23, 1, 3, 0, 36},
+    /* on the far side, flat: the video memory's solder, a stripe for each
+     * row of a chip's pins; the SunGX's, four rings of 18 a side */
+    {  -8, -165,   5,  133, -161,   5,  4, 2, 6, 166, 54},
+    {  -8, -155,   5,  133, -151,   5,  4, 2, 6, 166, 54},
+    {  -8, -145,   5,  133, -141,   5,  4, 2, 6, 166, 54},
+    {  -8, -135,   5,  133, -131,   5,  4, 2, 6, 166, 54},
+    {  -8,  161,   5,  133,  165,   5,  4, 2, 8, 166, 10},
+    {-216, -220,   5, -212,  -45,   5,  4, 4, 1, 10, 0},
+    { -76, -220,   5,  -72,  -45,   5,  4, 4, 1, 10, 0},
+    {-216, -220,   5,  -41, -216,   5,  4, 1, 4, 0, 10},
+    {-216,  -80,   5,  -41,  -76,   5,  4, 1, 4, 0, 10},
+    /* its capacitors, and three parts in white by the plate */
+    {-315, -225,   5, -305, -209,   5, 23, 1, 1, 0, 0},
+    {   1, -225,   5,   11, -210,   5, 23, 1, 1, 0, 0},
+    {  55, -225,   5,   61, -212,   5, 23, 1, 1, 0, 0},
+    { 293, -226,   5,  304, -212,   5, 23, 1, 1, 0, 0},
+    { 207, -209,   5,  211, -197,   5, 23, 1, 1, 0, 0},
+    { 227, -212,   5,  238, -197,   5, 23, 1, 1, 0, 0},
+    { 247, -211,   5,  253, -197,   5, 23, 1, 1, 0, 0},
+    {-275, -203,   5, -269, -190,   5, 23, 1, 1, 0, 0},
+    {-238, -205,   5, -227, -190,   5, 23, 1, 1, 0, 0},
+    { 111, -201,   5,  121, -187,   5, 23, 1, 1, 0, 0},
+    { 186, -201,   5,  192, -186,   5, 23, 1, 1, 0, 0},
+    {-301, -180,   5, -295, -165,   5, 23, 1, 4, 0, 54},
+    {-235, -148,   5, -229, -134,   5, 23, 1, 1, 0, 0},
+    { -35, -147,   5,  -29, -131,   5, 23, 1, 1, 0, 0},
+    {-275, -135,   5, -265, -120,   5, 23, 1, 3, 0, 51},
+    { -37, -122,   5,  -26, -101,   5, 23, 1, 1, 0, 0},
+    { 139, -107,   5,  150,  -93,   5, 23, 1, 4, 0, 54},
+    { 307, -107,   5,  318,  -93,   5, 23, 1, 6, 0, 47},
+    {-236,  -66,   5, -229,  -53,   5, 23, 1, 1, 0, 0},
+    { -35,  -57,   5,  -29,  -43,   5, 23, 1, 1, 0, 0},
+    {-226,  -29,   5, -214,  -13,   5, 23, 1, 1, 0, 0},
+    {-201,  -29,   5, -195,  -13,   5, 23, 1, 1, 0, 0},
+    {-147,  -29,   5, -141,  -13,   5, 23, 1, 1, 0, 0},
+    {-235,  -28,   5, -229,  -15,   5, 23, 1, 1, 0, 0},
+    {-179,  -28,   5, -169,  -13,   5, 23, 1, 1, 0, 0},
+    { -54,  -28,   5,  -44,  -13,   5, 23, 1, 2, 0, 28},
+    {-125,    0,   5, -114,   16,   5, 23, 1, 1, 0, 0},
+    { -85,    0,   5,  -78,   15,   5, 23, 1, 1, 0, 0},
+    {-276,    6,   5, -264,   22,   5, 23, 1, 1, 0, 0},
+    {-146,    3,   5, -141,   14,   5, 23, 1, 1, 0, 0},
+    {-177,   45,   5, -172,   56,   5, 23, 1, 1, 0, 0},
+    { -32,   90,   5,  -26,  106,   5, 23, 1, 1, 0, 0},
+    {-146,  100,   5, -138,  120,   5, 23, 4, 1, 10, 0},
+    { -32,  120,   5,  -27,  131,   5, 23, 1, 1, 0, 0},
+    {-247,  131,   5, -240,  147,   5, 23, 1, 1, 0, 0},
+    { 139,   93,   5,  150,  109,   5, 23, 1, 2, 0, 37},
+    {-147,  140,   5, -139,  160,   5, 23, 6, 1, 10, 0},
+    {-176,  142,   5, -170,  155,   5, 23, 1, 1, 0, 0},
+    {-248,  158,   5, -238,  174,   5, 23, 2, 1, 16, 0},
+    {-315,  160,   5, -311,  170,   5, 23, 1, 1, 0, 0},
+    { 139,  164,   5,  150,  178,   5, 23, 1, 1, 0, 0},
+    { 308,  241,   5,  319,  259,   5, 23, 1, 1, 0, 0},
+    {-327,   49,   5, -318,   67,   5, 23, 1, 1, 0, 0},
+    {-284,   47,   5, -274,   69,   5, 23, 1, 1, 0, 0},
+    {-318,   89,   5, -309,  108,   5, 23, 1, 1, 0, 0},
+    {-296,   90,   5, -287,  112,   5, 23, 1, 1, 0, 0},
+    {-266,  189,   5, -256,  208,   5, 23, 1, 1, 0, 0},
+    {-237,  189,   5, -227,  211,   5, 23, 1, 1, 0, 0},
+    { -25,  227,   5,  -17,  248,   5, 10, 1, 1, 0, 0},
+    { 141,  228,   5,  150,  252,   5, 10, 1, 1, 0, 0},
+    /* the tails of the oscillators, the diodes and resistors and the
+     * 13W3's pins, the posts holding the 13W3 and the screws holding the
+     * L brackets */
+    {-318, -165,   5, -314, -161,   5,  4, 2, 4, 60, 55},
+    {-318, -135,   5, -314, -131,   5,  4, 2, 4, 60, 55},
+    {-213,  183,   5, -209,  187,   5,  4, 4, 2, 12, 25},
+    {-162,  183,   5, -158,  187,   5,  4, 5, 2, 15, 25},
+    {-223,  237,   5, -219,  241,   5,  4, 5, 1, 11, 0},
+    {-228,  246,   5, -224,  250,   5,  4, 5, 1, 11, 0},
+    {-247,  226,   5, -243,  251,   5,  4, 1, 1, 0, 0},
+    {-159,  226,   5, -155,  251,   5,  4, 2, 1, 26, 0},
+    {-287,  237,   5, -279,  245,   5,  6, 2, 1, 189, 0},
+    {  79,  264,   5,   91,  276,   5,  6, 2, 1, 199, 0}
 };
 /* The first GX, measured from photographs of a 501-1481 as its GX+ was,
  * with the GX+'s handles. */
@@ -1190,6 +1282,37 @@ static void logo_zip(const double *a, const double *b, int detail)
     }
 }
 
+/* A chip in a zig-zag in-line package standing on its edge, from its row,
+ * as logo_zip's but with both ends of its top cut away at 45 degrees, 0.07
+ * inch each way, as the GX+'s video memory chips are; at the least detail
+ * it is a plain box. */
+static void logo_zipends(const double *a, const double *b, int detail)
+{
+    double p[3], q[3], n = sqrt(.5), x, y, k = 7;
+    int i;
+    logo_paint = logo_paints[3];
+    if (detail < 2) { logo_box(a, b, 1, 1, 0); return; }
+    memcpy(p, a, sizeof(p)); memcpy(q, b, sizeof(q));
+    p[2] = a[2] + k;
+    logo_faces(p, q, 1 | 2 | 1 << 2 | 1 << 3);
+    p[0] = a[0] + k; q[0] = b[0] - k; p[2] = q[2] = a[2];
+    logo_faces(p, q, 1 << 4);
+    for (i = 0; i < 2; ++i) {
+        y = i ? b[1] : a[1];
+        logo_corner(a[0], y, a[2] + k, 0, i ? 1 : -1, 0);
+        logo_corner(b[0], y, a[2] + k, 0, i ? 1 : -1, 0);
+        logo_corner(a[0] + k, y, a[2], 0, i ? 1 : -1, 0);
+        logo_corner(b[0] - k, y, a[2], 0, i ? 1 : -1, 0);
+        logo_sheet(1, 1);
+        x = i ? b[0] : a[0];
+        logo_corner(x, a[1], a[2] + k, i ? n : -n, 0, -n);
+        logo_corner(x, b[1], a[2] + k, i ? n : -n, 0, -n);
+        logo_corner(i ? x - k : x + k, a[1], a[2], i ? n : -n, 0, -n);
+        logo_corner(i ? x - k : x + k, b[1], a[2], i ? n : -n, 0, -n);
+        logo_sheet(1, 1);
+    }
+}
+
 /* The back of a 13W3 socket behind a board's bracket, its plastic and its
  * leads, from its row: as long as the row along x and as deep along y, the
  * bracket at the row's high y, its top at the row's low z and the board at
@@ -1349,6 +1472,7 @@ static void logo_card(int which, int detail)
                 if (paint == 20 || paint == 28) { logo_ceramic(a, b, detail, paint); continue; }
                 if (paint == 21) { logo_fingers(a, b, detail); continue; }
                 if (paint == 26) { logo_zip(a, b, detail); continue; }
+                if (paint == 30) { logo_zipends(a, b, detail); continue; }
                 if (paint == 27) { logo_back(a, b, detail); continue; }
                 if (paint > 12 && paint < 22) { logo_dsub(a, b, paint, detail); continue; }
                 if (paint > 21) paint -= 8;
