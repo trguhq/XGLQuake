@@ -1435,16 +1435,16 @@ static void logo_zipends(const double *a, const double *b, int detail)
  * face. Each is round, 0.22 inch thick, and comes out of the cut at the
  * row's low z, then turns down through a right angle 0.11 round, in one
  * step or at the most detail two, to stand on the board with its outside at
- * the row's low y. The one at the end is tin and the two at the other dark;
- * at the least detail they are left to the socket's plain box. */
+ * the row's low y. All three are tin; at the least detail they are left to
+ * the socket's plain box. */
 static void logo_coax(const double *a, const double *b, int detail)
 {
     static const double coax[3] = {-57.1, 29.9, 57.1};
     double r = 11, z = a[2] + r, down = a[1] + r, bend = down + r, t, f, y, h, ny, nz;
     int i, j, n, k = detail < 3 ? 1 : 2, rings = k + 3;
     if (detail < 2) return;
+    logo_paint = logo_paints[4];
     for (n = 0; n < 3; ++n) {
-        logo_paint = logo_paints[n ? 12 : 4];
         for (i = 0; i < rings; ++i) {
             t = i == 0 ? 0 : i == rings - 1 ? LOGO_PI / 2 : (i - 1) * LOGO_PI / 2 / k;
             y = i == 0 ? b[1] : i == rings - 1 ? down : bend - r * sin(t);
