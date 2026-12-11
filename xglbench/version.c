@@ -10,4 +10,4 @@
  * then 0.10.0. */
 #include "xglbench.h"
 
-const char xb_version[] = "0.9.76";
+const char xb_version[] = "0.9.79";
