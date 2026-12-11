@@ -8,9 +8,9 @@ builds, shows it with its sound for as long as you like. It has been run on
 a Sun ZX and an Elite3D. `gmake XB_NO_DEMO=1` builds xglbench with none of
 it; see [Build on Solaris](README.md#build-on-solaris).
 
-Contents: [Image](#image), [Transparent solids](#transparent-solids),
-[Wall shadows](#wall-shadows), [Motion](#motion), [Sound](#sound),
-[cgsixdemo](#cgsixdemo), [Options](#options)
+Contents: [cgsixdemo](#cgsixdemo), [Image](#image), [Options](#options),
+[Transparent solids](#transparent-solids), [Wall shadows](#wall-shadows),
+[Motion](#motion), [Sound](#sound)
 
 ## cgsixdemo
 
