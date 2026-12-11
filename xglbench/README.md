@@ -6,7 +6,7 @@ XGL texture mapping, using procedural geometry and a generated RGB image.
 
 ## Contents
 
-- **Using it:** [Build on Solaris](#build-on-solaris), [Run](#run), [The opening image and cgsixdemo](#the-opening-image-and-cgsixdemo), [The summary sheet](#the-summary-sheet), [Reading the report](#reading-the-report)
+- **Using it:** [Build on Solaris](#build-on-solaris), [Run](#run), [Opening image and cgsixdemo](cgsix.md), [Summary sheet](#summary-sheet), [Reading the report](#reading-the-report)
 - **What the cases measure:** [Questions the suite addresses](#questions-the-suite-addresses), [Hardware probes](#hardware-probes), [Lighting and smooth shading](#lighting-and-smooth-shading), [Texture sampling and combined workloads](#texture-sampling-and-combined-workloads), [Native text and geometry UI](#native-text-and-geometry-ui), [Combined clears and transparency](#combined-clears-and-transparency), [Native XGL texture mapping](#native-xgl-texture-mapping), [Calibrated geometry and the whitepaper](#calibrated-geometry-and-the-whitepaper), [Bounded single-thread streaming](#bounded-single-thread-streaming)
 - **For developers:** [Portable checks](#portable-checks), [References and license](#references-and-license)
 
@@ -22,7 +22,7 @@ gmake
 ```
 
 `gmake demo` builds `cgsixdemo` beside it from the same sources: the
-[opening image](#the-opening-image-and-cgsixdemo) as a program of its
+[opening image](cgsix.md) as a program of its
 own. It takes the same `XGLHOME`, `OPENWINHOME` and `XGL_FIXED_HEADERS`
 settings as `gmake`. The image's showing and timing, and all of `-demo`,
 are in `demo.c`, which xglbench links and which is `cgsixdemo`'s
@@ -89,7 +89,7 @@ gmake XB_NO_DEMO=1
 
 `logo.c` and `sound.c` are left out, and with them the image's code in
 `demo.c`, `xgl.c` and `xglbench.c` and all of
-[its options](#opening-image-and-demo-options) but `-nologo`, which is
+[its options](cgsix.md#options) but `-nologo`, which is
 taken and changes nothing. `-help` says how the program was built. The
 cases, the report and the summary sheet are what `-nologo` gives.
 `cgsixdemo` is the image, so `gmake XB_NO_DEMO=1 demo` stops with an error.
@@ -110,7 +110,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.71`). Its last
+The version is the first line of every report (`xglbench 0.9.72`). Its last
 part goes up by one with every change pushed to the repository and runs to
 99 before the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
@@ -293,8 +293,7 @@ Choose extra-long when a filtered comparison needs more time, up to its
 45-minute limit.
 
 The benchmark's options are these. The opening image's and the demo's are
-listed apart, under
-[Opening image and demo options](#opening-image-and-demo-options).
+listed apart, with the image, in [cgsix.md](cgsix.md#options).
 
 | Option | Meaning |
 | --- | --- |
@@ -304,14 +303,14 @@ listed apart, under
 | `-warmup N` | Override unmeasured warm-up duration. |
 | `-repeats N` | Override trials per case, range 1 through 31. |
 | `-rest N` | Override the minimum rest in seconds, 1 or more; the adaptive two-to-one rest period still applies. A value below 1 is refused: use `-norest`. |
-| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#the-rests-between-cases). |
+| `-norest` | Do not rest at all after setup or between cases, where the profile rests 1.5 to 3 seconds and at least twice the time the case took. The cases, trials and time limit are the profile's. Warns that the board will draw nonstop and asks `Continue? [y/N]` before anything is drawn. Not with `-rest`. See [the rests](#rests-between-cases). |
 | `-triangles N` | Positive even base triangle count, at most 16384; default 512. Normal transparency cases use a fixed eight triangles; explicit transparency stress cases use this setting. |
 | `-queue N` | Maximum outstanding work items in streaming cases, 1 through 8; default 2. Serialized controls use one slot. |
 | `-sim-fps N` | Deterministic simulated frame rate for 10 Hz lightstyles, from 1 to 240; default 15. Use 60 for the previous cadence. This does not pace rendering or change the elapsed-time limits. |
 | `-test TEXT[,TEXT]` | Select names containing any of the comma-separated texts from the full registry, retaining the profile's other settings. |
 | `-list` | List selected case names without opening a display. |
 | `-csv PATH` | Save machine-readable results as well as the terminal report. |
-| `-summary` | Print only the [summary sheet](#the-summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
+| `-summary` | Print only the [summary sheet](#summary-sheet), with no report and no progress lines. A `-csv` file is still written in full. |
 | `-no-error-detection` | Leave XGL's own argument checking off for the run; see [XGL error detection](#xgl-error-detection). |
 | `-display DISPLAY` | Select an X display. Local DGA is the intended path. The demo takes it too. |
 | `-allow-fallback` | Permit a software/non-DGA configuration for diagnosis. The demo takes it too. |
@@ -351,7 +350,7 @@ seen: the size the window has, whether it is shown, and whether it is still
 partly covered. Leave room for a 640x480 window before a `-long` or
 `-extralong` run.
 
-### The rests between cases
+### Rests between cases
 
 After setup and after every case xglbench rests the device: for the
 profile's minimum pause or twice the time the case took, whichever is
@@ -394,44 +393,6 @@ The question does not get lost when output is redirected:
   supply it: `echo y | ./xglbench -medium -norest >board.txt 2>&1`.
 - With no input to read (`</dev/null`, or a job with no terminal) the
   answer counts as no and the program ends at once; it does not wait.
-
-## The opening image and cgsixdemo
-
-For its first 5 seconds xglbench shows an animation of the image a Sun GX
-(cgsix) board was known by: a room, the Sun logo floating in it and four
-lit solids. It is timed as a test (`logo/animated`), and shown again at each
-window size. `./xglbench -demo`, or the separate program `cgsixdemo` built
-by `gmake demo`, shows it for as long as you like, with sound.
-
-All of it is described in [cgsix.md](cgsix.md): the image, its
-[transparent solids](cgsix.md#transparent-solids),
-[wall shadows](cgsix.md#wall-shadows), [motion](cgsix.md#motion) and
-[sound](cgsix.md#sound), and [cgsixdemo](cgsix.md#cgsixdemo).
-`gmake XB_NO_DEMO=1` builds xglbench with none of it; see
-[Build on Solaris](#build-on-solaris).
-
-### Opening image and demo options
-
-These are the options of the opening image and of the demo, which is
-`xglbench -demo` and `cgsixdemo`. `-nologo` and `-demo` are xglbench's
-alone, and `-fps` and `-autoreset` the demo's alone; the others are for
-both. `cgsixdemo` also takes `-winsize W H`, `-display DISPLAY`,
-`-allow-fallback` and `-help`, as [xglbench](#run) does, and
-[switches](#run) follow the same rule.
-
-| Option | For | Meaning |
-| --- | --- | --- |
-| `-nologo` | xglbench | No opening image. Otherwise it moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
-| `-demo` | xglbench | Only the image, in motion, until Escape is pressed or the window is closed: no case is run and no report is written. The same as `cgsixdemo`. The window is 512x512, or the largest square the display has room for, and can be resized to any shape; `-winsize W H` sets the size it starts at. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
-| `-noanimate` | both | The image is kept still: the opening image for 3 seconds, timed as `logo/still`, and the demo for as long as it runs, silently. `-animate`, the default, undoes it. |
-| `-sound`, `-nosound` | both | The moving image's [sound](cgsix.md#sound). Off by default in the opening image, because the processor makes it and the time is then not the render's alone; the result's note says when it was on. On by default in the demo. |
-| `-detail N` | both | How finely the image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
-| `-trans`, `-notrans` | both | The four solids [seen through](cgsix.md#transparent-solids), or not. They are seen through by default on every device where XGL blends. |
-| `-glass` | both | Each solid that is seen through shows [its far side](cgsix.md#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
-| `-shadows` | both | [Shadows on the walls](cgsix.md#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
-| `-flash N`, `-noflash` | both | When a solid flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`; `-noflash` is `-flash 0`. |
-| `-fps` | demo | Frames a second in the top left corner, in XGL stroke text, renewed twice a second; for a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
-| `-autoreset [M]` | demo | If anything takes the Sun logo's place, the logo comes back by itself M minutes later, or 5 if no number is given. Off by default. |
 
 ## Questions the suite addresses
 
@@ -1093,7 +1054,9 @@ displayed frames or Quake FPS. A queue of one is a useful control; larger
 queues should be interpreted together with their outstanding-work bound,
 not as free throughput with no latency tradeoff.
 
-## The summary sheet
+<a id="the-summary-sheet"></a>
+
+## Summary sheet
 
 Every report ends with a summary sheet for each window size:
 what the board does in plain units, beside a Sun ZX taken as 1x (the last

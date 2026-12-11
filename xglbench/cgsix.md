@@ -1,14 +1,16 @@
 # Opening image and cgsixdemo
 
 Part of [xglbench](README.md) is an XGL demo: an animation of the image a
-Sun GX (cgsix) board showed at boot. xglbench opens every run with it and
-times it as a test; `./xglbench -demo`, or the separate program `cgsixdemo`,
-shows it for as long as you like. It has been run on a Sun ZX and an
-Elite3D.
+Sun GX (cgsix) board showed at boot. xglbench opens every run with it, and
+again at each window size, and times it as a test (`logo/animated`);
+`./xglbench -demo`, or the separate program `cgsixdemo` that `gmake demo`
+builds, shows it with its sound for as long as you like. It has been run on
+a Sun ZX and an Elite3D. `gmake XB_NO_DEMO=1` builds xglbench with none of
+it; see [Build on Solaris](README.md#build-on-solaris).
 
 Contents: [Image](#image), [Transparent solids](#transparent-solids),
 [Wall shadows](#wall-shadows), [Motion](#motion), [Sound](#sound),
-[cgsixdemo](#cgsixdemo)
+[cgsixdemo](#cgsixdemo), [Options](#options)
 
 ## Image
 
@@ -84,7 +86,7 @@ logo/animated                           ...
 
 `prep_ms` is the motion, `render_ms` the clear and the drawing, and
 `swap_ms` the buffer switch. The result is also in the CSV, as a trial row
-and a summary row, and in [the summary sheet](README.md#the-summary-sheet) as `Logo
+and a summary row, and in [the summary sheet](README.md#summary-sheet) as `Logo
 picture` or `Logo moving`. It is not one of the planned cases and is in none
 of their counts. If the window is exposed or covered meanwhile, the render
 is reported as not timed. A device whose XGL cannot light shows no image,
@@ -364,11 +366,34 @@ second were drawn. The window is 512x512, or the largest square the display
 has room for, and can be resized to any shape: the room follows it and the
 motion goes on. `-winsize W H` asks for another size to start with.
 
-Their options, and the opening image's, are listed once, in the README's
-[Opening image and demo options](README.md#opening-image-and-demo-options).
+Their options, and the opening image's, are listed once, under
+[Options](#options).
 
 The render and the demo have been run on a Sun ZX and an Elite3D, where
 they look and sound as intended. An SX has not been tried. The
 [portable checks](README.md#portable-checks) also draw the image with a renderer
 that applies XGL's documented lighting equations to exactly what is handed
 to XGL.
+
+## Options
+
+These are the options of the opening image and of the demo, which is
+`xglbench -demo` and `cgsixdemo`. `-nologo` and `-demo` are xglbench's
+alone, and `-fps` and `-autoreset` the demo's alone; the others are for
+both. `cgsixdemo` also takes `-winsize W H`, `-display DISPLAY`,
+`-allow-fallback` and `-help`, as [xglbench](README.md#run) does, and
+[switches](README.md#run) follow the same rule.
+
+| Option | For | Meaning |
+| --- | --- | --- |
+| `-nologo` | xglbench | No opening image. Otherwise it moves for 5 seconds before the first case, the same way every run, and is timed as `logo/animated`. |
+| `-demo` | xglbench | Only the image, in motion, until Escape is pressed or the window is closed: no case is run and no report is written. The same as `cgsixdemo`. The window is 512x512, or the largest square the display has room for, and can be resized to any shape; `-winsize W H` sets the size it starts at. A device that is not hardware-accelerated needs `-allow-fallback`, as it does for the benchmark. |
+| `-noanimate` | both | The image is kept still: the opening image for 3 seconds, timed as `logo/still`, and the demo for as long as it runs, silently. `-animate`, the default, undoes it. |
+| `-sound`, `-nosound` | both | The moving image's [sound](#sound). Off by default in the opening image, because the processor makes it and the time is then not the render's alone; the result's note says when it was on. On by default in the demo. |
+| `-detail N` | both | How finely the image is made: 1 (1,850 triangles), 2 (4,072) or 3 (6,258). The default goes by the XGL device. |
+| `-trans`, `-notrans` | both | The four solids [seen through](#transparent-solids), or not. They are seen through by default on every device where XGL blends. |
+| `-glass` | both | Each solid that is seen through shows [its far side](#transparent-solids) through its near side, as glass would: XGL draws it twice, each time 55% opaque instead of 75%. On by default; `-noglass` draws each once, 75% opaque. The result's note says `solids 55% opaque, glass`. |
+| `-shadows` | both | [Shadows on the walls](#wall-shadows) from all five lights, exact wherever they cross. The processor finds their edges for every frame and XGL lights them, so this is a good deal more work for both: the result's note says `shadows`. Off by default; it halves the rate on a ZX and costs an Elite3D a third. |
+| `-flash N`, `-noflash` | both | When a solid flashes for an instant: `0` never, `1` when two solids meet, both of them, `2` when a solid bumps into anything. The default is `1`; `-noflash` is `-flash 0`. |
+| `-fps` | demo | Frames a second in the top left corner, in XGL stroke text, renewed twice a second; for a still image, what its one drawing took. The native UI's font and layout are used, so a window under 320x200 shows none. |
+| `-autoreset [M]` | demo | If anything takes the Sun logo's place, the logo comes back by itself M minutes later, or 5 if no number is given. Off by default. |
