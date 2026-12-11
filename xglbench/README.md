@@ -111,8 +111,10 @@ requires builds and readback checks against those installed SDKs/runtimes.
 ## Run
 
 The version is the first line of every report (`xglbench 0.9.73`). Its last
-part goes up by one with every change pushed to the repository and runs to
-99 before the middle part goes up, as XGLQuake's does (0.1.99, then
+part goes up by one with every push that changes xglbench's code; a push
+that changes only its documents, such as this one or
+[cgsix.md](cgsix.md), leaves it as it is. The last part runs to 99 before
+the middle part goes up, as XGLQuake's does (0.1.99, then
 0.2.0): 0.9.9 is followed by 0.9.10, and 0.9.99 by 0.10.0. So 0.9.10 is
 later than 0.9.9, not earlier.
 
