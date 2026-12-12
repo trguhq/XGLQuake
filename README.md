@@ -1,6 +1,6 @@
 # XGLQuake
 
-XGLQuake is a port of WinQuake 1.06 to Sun XGL on Solaris, targeting a SPARCstation
+XGLQuake is a port of WinQuake 1.06 (see original [readme.md](readme.id)) to Sun XGL on Solaris, targeting a SPARCstation
 10 with a 60 MHz SM61 processor, 128 MB RAM, and Sun ZX (Leo) graphics (released July 5, 1993).
 Because the ZX lacks hardware-accelerated texture mapping, XGLQuake approximates textures
 with sampled-color polygons and draws the HUD and menus with native XGL text and geometry.
