@@ -1,8 +1,9 @@
 # xglbench
 
 `xglbench` is a standalone Sun XGL benchmark that was developed for choosing the rendering path
-for XGLQuake. It compares CPU-sampled material colors with optional native
-XGL texture mapping, using procedural geometry and a generated RGB image.
+for XGLQuake. First, a 3D animation is timed. Then a series of tests are run to determine the
+performance of different rendering modes. As a more realistic test and to ensure the system is
+working, the 3D animation with sound may be executed alone (`cgsixdemo`) or via `xglbench -demo`.
 
 ## Contents
 
