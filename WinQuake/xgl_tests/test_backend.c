@@ -322,12 +322,6 @@ void xgl_context_new_frame(Xgl_ctx context)
         assert(transparency == XGL_TRANSP_NONE && !freeze_z);
         native_event('C');
         ++clear_calls;
-        /* Cleared with the window mapped whole, not the last scene's view. */
-        {
-            assert(current_window.xmin == -1 && current_window.xmax == 1);
-            assert(current_window.ymin == -1 && current_window.ymax == 1);
-            assert(current_clip.ymin == -1 && current_clip.ymax == 1);
-        }
         clear_viewport = dc_viewport;
     }
 }

@@ -903,19 +903,12 @@ static int keep_viewport(int rows)
 /* The native part of BeginFrame: the clear. */
 static void begin_frame_native(void)
 {
-    Xgl_bounds_d3d whole;
     int rows;
     rows = xb.begin_rows;
     set_transparency(1, 1);
-    /* The clear is made with the window mapped whole, as xglbench makes it,
-     * not with the last scene's view window and clip, which a board may
-     * apply to the clear and so miss the window's edge rows. */
-    memset(&whole, 0, sizeof(whole));
-    whole.xmin = whole.ymin = -1; whole.xmax = whole.ymax = 1; whole.zmax = 1;
     xb.stage = "frame clear state";
     xgl_object_set(xb.scene,
         XGL_CTX_VDC_MAP, XGL_VDC_MAP_ALL,
-        XGL_CTX_VDC_WINDOW, &whole, XGL_CTX_VIEW_CLIP_BOUNDS, &whole,
         XGL_CTX_CLIP_PLANES, 0,
         XGL_3D_CTX_HLHSR_MODE, XGL_HLHSR_Z_BUFFER,
         XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_CLEAR | XGL_CTX_NEW_FRAME_HLHSR_ACTION, 0);
