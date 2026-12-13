@@ -187,8 +187,10 @@ static int xgl_surface_count, xgl_detail_used, xgl_detail_built, xgl_evict_hand;
  * is cut along shapes: see XGL_SelectWorldDetail. */
 static float xgl_detail_most;
 /* The same two counts for the faces of boxes cut along shapes, which have
- * allowances of their own: see XGL_SHAPED_BOXES. */
+ * allowances of their own: see XGL_SHAPED_BOXES. And for the map's doors,
+ * platforms and buttons, which have theirs: see XGL_SHAPED_ITEMS. */
 static int xgl_box_used, xgl_box_built;
+static int xgl_item_used, xgl_item_built;
 /* Frame before which a full cache is not searched again for room for an
  * illuminated copy: the search visits every face. */
 static int xgl_lit_retry;
@@ -1185,22 +1187,37 @@ static float XGL_Setting (float value, float low, float high)
  * and with them whole. */
 #define XGL_SHAPE_LIGHT_PASSES 4
 #define XGL_SHAPE_LIGHT_WHOLE 1000000.0f
-/* The two kinds of thing cut along shapes: the map's walls, its doors and
- * platforms among them, and the models loaded from files of their own,
- * which are the boxes of health and ammunition. A box is small and there
- * are few of them, but it is what the player looks for. It has at least
- * this many times the pieces for its distance, and this many times the
- * detail range, whatever the walls have. Its faces are built from an
- * allowance of their own, this share of the walls', so that they do not
- * wait behind the walls of the room; and drawn from one of their own, this
- * share of the walls', so that they are not left plain when the walls have
- * spent theirs. */
+/* The three kinds of thing cut along shapes: the map's walls; the models
+ * loaded from files of their own, which are the boxes of health and
+ * ammunition; and the parts of the map that are entities, its doors,
+ * platforms and buttons. A box is small and there are few of them, but it
+ * is what the player looks for. It has at least this many times the pieces
+ * for its distance, and this many times the detail range, whatever the
+ * walls have. Its faces are built from an allowance of their own, this
+ * share of the walls', so that they do not wait behind the walls of the
+ * room; and drawn from one of their own, this share of the walls', so that
+ * they are not left plain when the walls have spent theirs.
+ *
+ * A door is as much a landmark as a box, and is seen from farther off: the
+ * doors, platforms and buttons have the same terms, with allowances of
+ * their own as large as the boxes'. Each face of one is cut by itself, at
+ * its own distance: unlike the boxes of one model, no two of them share a
+ * mesh. */
 #define XGL_SHAPED_WALLS 0
 #define XGL_SHAPED_BOXES 1
+#define XGL_SHAPED_ITEMS 2
 #define XGL_BOX_DENSITY 4.0f
 #define XGL_BOX_REACH 2.0f
 #define XGL_BOX_BUILD .5f
 #define XGL_BOX_TRIANGLES .25f
+/* Pieces fall off as the square of the distance, and a door's pattern needs
+ * a couple of dozen to be known for what it is. While a face of a door, a
+ * platform or a button is within its range and at least so many pixels
+ * across, by the reckoning of XGL_SHAPE_PIXEL_DISTANCE, it is cut into no
+ * fewer than this many pieces in all, however far off it is: for each
+ * repeat of the texture, that many over the repeats the face shows. */
+#define XGL_ITEM_PIECES 24.0f
+#define XGL_ITEM_PIXELS 8.0f
 
 /* The pieces a repeat of the texture may have at each step: steps, so that
  * faces a little nearer or farther agree. Past the most pieces a division
@@ -1220,11 +1237,13 @@ static xgl_shape_tree_t *XGL_SurfaceShapes (const msurface_t *surface)
     return XGL_TextureShapes(surface->texinfo->texture);
 }
 
-/* Which kind a model's faces are. */
+/* Which kind a model's faces are. A door's faces are among the map's own,
+ * but its model is not the map. */
 static int XGL_ShapedKind (const model_t *model)
 {
-    return xgl_cached_world && model->surfaces != xgl_cached_world->surfaces ?
-        XGL_SHAPED_BOXES : XGL_SHAPED_WALLS;
+    if (!xgl_cached_world) return XGL_SHAPED_WALLS;
+    if (model->surfaces != xgl_cached_world->surfaces) return XGL_SHAPED_BOXES;
+    return model != xgl_cached_world ? XGL_SHAPED_ITEMS : XGL_SHAPED_WALLS;
 }
 
 /* How many times the detail range one of a kind is cut along shapes out
@@ -1232,14 +1251,14 @@ static int XGL_ShapedKind (const model_t *model)
 static float XGL_ShapeReach (int kind)
 {
     float reach = XGL_Setting(xgl_shapereach.value, 1, 4);
-    return kind == XGL_SHAPED_BOXES && reach < XGL_BOX_REACH ? XGL_BOX_REACH : reach;
+    return kind != XGL_SHAPED_WALLS && reach < XGL_BOX_REACH ? XGL_BOX_REACH : reach;
 }
 
 /* The triangle density its pieces are counted from. */
 static float XGL_ShapeDensity (int kind)
 {
     float times = XGL_Setting(xgl_shapedensity.value, 1, 16);
-    if (kind == XGL_SHAPED_BOXES && times < XGL_BOX_DENSITY) times = XGL_BOX_DENSITY;
+    if (kind != XGL_SHAPED_WALLS && times < XGL_BOX_DENSITY) times = XGL_BOX_DENSITY;
     return xgl_detaildensity.value * times;
 }
 
@@ -1352,6 +1371,24 @@ static int XGL_KeptShapeStep (xgl_shape_tree_t *tree, float distance_squared, in
     steps = XGL_ShapeSteps(tree, kind);
     for (i = 1; i < XGL_SHAPE_STEPS; ++i) if (steps[i]) return steps[i];
     return 0;
+}
+
+/* The least step a face of a door, a platform or a button is cut at while
+ * it is in range, from the squared distance of its middle: see
+ * XGL_ITEM_PIECES. Zero for a face too small on the screen, or one that
+ * shows so many repeats that the pieces come to under two for each. */
+static int XGL_ItemFloorStep (xgl_shape_tree_t *tree, const xgl_surface_cache_t *cache,
+                              float distance_squared)
+{
+    float across, repeats, pieces;
+    int step;
+    /* Twice its radius, as many pixels as texels at the pixel distance. */
+    across = 2 * cache->radius * XGL_SHAPE_PIXEL_DISTANCE;
+    if (across * across < distance_squared * XGL_ITEM_PIXELS * XGL_ITEM_PIXELS) return 0;
+    repeats = cache->area / ((float)tree->width * tree->height);
+    pieces = repeats > 1 ? XGL_ITEM_PIECES / repeats : XGL_ITEM_PIECES;
+    for (step = 0; step + 1 < XGL_SHAPE_STEPS && xgl_shape_levels[step + 1] <= pieces; ++step) {}
+    return XGL_ShapeSteps(tree, XGL_SHAPED_ITEMS)[step];
 }
 
 /* How far off a face is still considered for detail: one that is cut, a
@@ -1831,7 +1868,7 @@ static int XGL_BuildSubmit (model_t *model, msurface_t *surface, xgl_surface_cac
 {
     xgl_build_job_t *job;
     int i, most;
-    most = XGL_ShapedKind(model) == XGL_SHAPED_BOXES ? XGL_BUILD_JOBS :
+    most = XGL_ShapedKind(model) != XGL_SHAPED_WALLS ? XGL_BUILD_JOBS :
                                                        XGL_BUILD_JOBS - XGL_BUILD_JOBS_BOXES;
     if (xgl_build_hidden) most = XGL_BUILD_JOBS_HIDDEN;
     if (xgl_build_job_count >= most) return 0;
@@ -1986,11 +2023,12 @@ static void XGL_TryBuildDetail (model_t *model, msurface_t *surface,
         return;
     }
     /* What has been built this frame, and how much may be: for a face of a
-     * box cut along shapes, the boxes' own. */
+     * box cut along shapes, the boxes' own, and for one of a door, the
+     * doors'. */
     count = &xgl_detail_built;
     allowed = xgl_detailbuild.value;
-    if (shape_step > 0 && XGL_ShapedKind(model) == XGL_SHAPED_BOXES) {
-        count = &xgl_box_built;
+    if (shape_step > 0 && XGL_ShapedKind(model) != XGL_SHAPED_WALLS) {
+        count = XGL_ShapedKind(model) == XGL_SHAPED_BOXES ? &xgl_box_built : &xgl_item_built;
         allowed *= XGL_BOX_BUILD;
     }
     if (xgl_detailbuild.value > 0 && *count >= allowed) return;
@@ -3257,6 +3295,12 @@ static void XGL_DrawSurface (model_t *model, msurface_t *surface, entity_t *enti
                  * faces are, and may run as far over the allowance. Each
                  * face is a wall to itself. */
                 step = tree ? XGL_KeptShapeStep(tree, distance, cache->wall_step > 0, kind) : -1;
+                if (tree && kind == XGL_SHAPED_ITEMS) {
+                    /* A door in range is never cut into fewer pieces than
+                     * its pattern needs. */
+                    i = XGL_ItemFloorStep(tree, cache, distance);
+                    if (step < i) step = i;
+                }
                 cache->wall_step = (short)(step > 0 ? step : 0);
                 if (step > 0 && kind == XGL_SHAPED_BOXES) {
                     /* A box's faces neither wait for what the walls left
@@ -3264,6 +3308,10 @@ static void XGL_DrawSurface (model_t *model, msurface_t *surface, entity_t *enti
                     allowance *= XGL_BOX_TRIANGLES;
                     used = &xgl_box_used;
                     step = XGL_BoxStep(cache, step);
+                } else if (step > 0 && kind == XGL_SHAPED_ITEMS) {
+                    /* Nor do a door's, a platform's or a button's. */
+                    allowance *= XGL_BOX_TRIANGLES;
+                    used = &xgl_item_used;
                 } else if (step > 0) allowance *= XGL_SHAPE_OVER;
                 else if (cache->detail_want < XGL_DETAIL_WANT_MIN ||
                          (!step && (kind == XGL_SHAPED_BOXES ||
@@ -3617,6 +3665,7 @@ void XGL_DrawWorld (void)
     XGL_BuildCollect();
     xgl_detail_used = xgl_detail_built = 0;
     xgl_box_used = xgl_box_built = 0;
+    xgl_item_used = xgl_item_built = 0;
     xgl_water_count = 0;
     xgl_world_count = xgl_hidden_count = 0;
     currententity = &r_worldentity;

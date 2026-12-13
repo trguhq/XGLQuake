@@ -24,7 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_FIGURES_H
 
 /* Most corners an outline may have, and a hole in it. */
-#define XGL_FIGURE_OUTLINE 24
+#define XGL_FIGURE_OUTLINE 40
 #define XGL_FIGURE_HOLE 8
 /* Most holes kept in one figure, and corners in all: its outline's first,
  * then each hole's. */
@@ -60,6 +60,9 @@ typedef struct {
      * figure's box, is left when the figure is drawn; 0 all gone, 1 none. */
     float left;
     unsigned char color[3], kind;
+    /* Whether its outline is its own mirror image across the middle of its
+     * box: 1 left to right, 2 top to bottom, 3 both. */
+    unsigned char mirror;
 } xgl_figure_t;
 
 /* The figures of a texture of width by height texels, each a number of the

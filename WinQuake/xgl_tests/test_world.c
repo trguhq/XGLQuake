@@ -3314,18 +3314,22 @@ static void test_shaped_wall_too_far(void)
     XGL_WorldShutdown();
 
     /* A door is drawn apart from the world, by its own distance, and is
-     * treated the same way. The door is a second face of the map that no
-     * leaf shows, set well away from the world's own. */
+     * treated the same way where it is too far off for any cut. The door
+     * is a second face of the map that no leaf shows, set well away from
+     * the world's own. It has four times a wall's pieces for its distance,
+     * so it is cut from farther off; and this one shows sixteen repeats of
+     * its texture, too many for the pieces a door is never cut into fewer
+     * than to come to two for each. */
     setup_shapes();
     r_fullbright.value = 1;
     xgl_detaildensity.value = 160;
-    xgl_detaildistance.value = 768;
+    xgl_detaildistance.value = 2000;
     xgl_shapereach.value = 1.25f;
     pattern_material = 1;
     memset(wall_edges, 0, sizeof(wall_edges));
     wall_edge_count = 1;
     wall_face(0, 0, 0, 128, 128, NULL);
-    wall_face(1, 0, 0, 128, 128, NULL);
+    wall_face(1, 0, 0, 256, 256, NULL);
     wall_world(2);
     test_leaves[1].nummarksurfaces = 1;
     door = test_model;
@@ -3333,21 +3337,28 @@ static void test_shaped_wall_too_far(void)
     memset(&entity, 0, sizeof(entity));
     entity.model = &door;
     entity.origin[0] = 2000;
-    r_origin[0] = 2064; r_origin[2] = 500;
+    r_origin[0] = 2128; r_origin[1] = 128; r_origin[2] = 300;
+    begin_frame();
+    for (z = 3000; z > 1 && XGL_ShapeStep(XGL_SurfaceShapes(&wall_surfaces[1]), z * z, XGL_SHAPED_ITEMS) <= 0; z -= 1) {}
+    first_cut = z;
+    /* Farther than a wall's, and the cut is kept to 1.41 times that; a
+     * face of this size asks for a finer mesh out to 1144. */
+    assert(first_cut > 700 && first_cut < 800 && first_cut * 1.42f + 20 < 1140);
+    r_origin[2] = first_cut + 40;
     begin_frame();
     memset(profile_counts, 0, sizeof(profile_counts));
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
     assert(captured_count > 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail.vertices);
     assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES]);
-    r_origin[2] = 300;
+    r_origin[2] = first_cut - 100;
     begin_frame();
     memset(profile_counts, 0, sizeof(profile_counts));
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
     assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
     assert(profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] == 1);
-    r_origin[2] = 560;
+    r_origin[2] = first_cut * 1.42f + 20;
     begin_frame();
     memset(profile_counts, 0, sizeof(profile_counts));
     captured_count = 0;
@@ -3355,17 +3366,18 @@ static void test_shaped_wall_too_far(void)
     assert(captured_count > 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
     assert(!profile_counts[XGL_PROFILE_WORLD_SHAPE_SURFACES] && profile_counts[XGL_PROFILE_WORLD_MESH_BUILDS] == 1);
     /* Too small for a finer mesh: plain, and what it was cut into waits. */
-    r_origin[2] = 300;
+    r_origin[2] = first_cut - 100;
     begin_frame();
     XGL_DrawBrushModel(&entity);
     assert(XGL_SurfaceIsCut(&xgl_surfaces[1]));
     kept = xgl_surfaces[1].detail.vertices;
-    r_origin[2] = 600;
+    r_origin[2] = 1300;
     begin_frame();
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
     assert(captured_count == 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]) && xgl_surfaces[1].detail.vertices == kept);
-    /* Beyond the ordinary range, in the ring: the same. */
+    /* Beyond the ordinary range, in the ring: the same. The ring reaches
+     * 900 here, and 1.41 times that for a face that is cut. */
     xgl_detaildistance.value = 300;
     xgl_shapereach.value = 3;
     r_origin[2] = 280;
@@ -3373,7 +3385,8 @@ static void test_shaped_wall_too_far(void)
     XGL_DrawBrushModel(&entity);
     assert(XGL_SurfaceIsCut(&xgl_surfaces[1]));
     kept = xgl_surfaces[1].detail.vertices;
-    r_origin[2] = 560;
+    r_origin[2] = first_cut * 1.42f + 40;
+    assert(r_origin[2] < 1260);
     begin_frame();
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
@@ -3560,8 +3573,9 @@ static void test_shape_settings(void)
     xgl_shapes.value = 1;
     XGL_WorldShutdown();
 
-    /* A door is a wall: its faces are drawn apart from the world's, by
-     * their own distance, and have the walls' reach. The door here is a
+    /* A door's faces are drawn apart from the world's, by their own
+     * distance, and have the boxes' reach: twice the detail range whatever
+     * the walls have, and never less than they have. The door here is a
      * second face of the map that no leaf shows. */
     setup_shapes();
     r_fullbright.value = 1;
@@ -3580,22 +3594,29 @@ static void test_shape_settings(void)
     memset(&entity, 0, sizeof(entity));
     entity.model = &door;
     entity.origin[0] = 400; /* Well away from the world's own face. */
-    r_origin[0] = 464; r_origin[2] = 300;
-    begin_frame();
-    captured_count = 0;
-    XGL_DrawBrushModel(&entity);
-    assert(captured_count == 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
-    xgl_shapereach.value = 1.25f; /* In range to 312. */
+    r_origin[0] = 464; r_origin[2] = 480;
     begin_frame();
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
     assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
-    r_origin[2] = 320;
+    r_origin[2] = 520;
     XGL_WorldNewMap();
     begin_frame();
     captured_count = 0;
     XGL_DrawBrushModel(&entity);
     assert(captured_count == 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    xgl_shapereach.value = 3; /* In range to 750. */
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count > 6 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    r_origin[2] = 760;
+    XGL_WorldNewMap();
+    begin_frame();
+    captured_count = 0;
+    XGL_DrawBrushModel(&entity);
+    assert(captured_count == 6 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    xgl_shapereach.value = 1.25f;
     /* A door with no shapes has the detail range as it is, whatever it has
      * to show: plain at 300, the finer mesh at 240. */
     xgl_shapes.value = 0;
@@ -3641,7 +3662,8 @@ static void test_shape_settings(void)
 /* The boxes of health and ammunition are built and drawn from allowances
  * of their own: they neither wait behind the walls of the room nor are left
  * plain when the walls have spent theirs, and they take nothing from the
- * walls. A door is a wall, and has the walls' allowances. */
+ * walls. The doors, platforms and buttons have allowances of their own in
+ * the same way, as large as the boxes', and take nothing from either. */
 static int draw_brush(entity_t *entity)
 {
     captured_count = 0;
@@ -3677,9 +3699,10 @@ static void test_box_allowances(void)
         box_entity[i].model = &boxes[i];
     }
     r_origin[2] = 60;
-    /* Building: one mesh a frame for the walls, and one for the boxes. The
-     * wall takes the walls'; the first box is built all the same, the
-     * second waits for the next frame, and so does the door. */
+    /* Building: one mesh a frame for the walls, one for the boxes and one
+     * for the doors. The wall takes the walls'; the first box is built all
+     * the same, and the second waits for the next frame; the door is built
+     * from the doors' own. */
     xgl_detailbuild.value = 16;
     begin_frame();
     assert(XGL_SurfaceIsCut(&xgl_surfaces[0]) && xgl_detail_built >= 16 && !xgl_box_built);
@@ -3691,15 +3714,18 @@ static void test_box_allowances(void)
     assert(draw_brush(&box_entity[1]) == 2);
     face[1] = XGL_BrushModelFace(&boxes[1], &box_surfaces[1]);
     assert(!XGL_SurfaceIsCut(face[1]));
-    assert(draw_brush(&door_entity) == 2 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    used = xgl_box_built;
+    assert(!xgl_item_built && XGL_ShapedKind(&door) == XGL_SHAPED_ITEMS);
+    assert(draw_brush(&door_entity) == triangles && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(xgl_item_built == used && xgl_box_built == used && xgl_detail_built == built);
     begin_frame();
-    assert(!xgl_detail_built && !xgl_box_built);
+    assert(!xgl_detail_built && !xgl_box_built && !xgl_item_built);
     assert(draw_brush(&box_entity[0]) == triangles && !xgl_box_built);
     assert(draw_brush(&box_entity[1]) == triangles && XGL_SurfaceIsCut(face[1]));
     built = xgl_box_built;
     assert(built >= 8 && !xgl_detail_built);
     assert(draw_brush(&door_entity) == triangles && XGL_SurfaceIsCut(&xgl_surfaces[1]));
-    assert(xgl_detail_built >= 16 && xgl_box_built == built);
+    assert(!xgl_detail_built && xgl_box_built == built && !xgl_item_built);
     /* The boxes' is half the walls': with the walls allowed one and a half
      * times what a box's face comes to, the second box still waits. */
     xgl_detailbuild.value = built * 1.5f;
@@ -3707,7 +3733,7 @@ static void test_box_allowances(void)
     begin_frame();
     assert(draw_brush(&box_entity[0]) == triangles && xgl_box_built == built);
     assert(draw_brush(&box_entity[1]) == 2 && xgl_box_built == built);
-    assert(draw_brush(&door_entity) == triangles);
+    assert(draw_brush(&door_entity) == triangles && xgl_item_built == built && xgl_box_built == built);
     /* And with the walls allowed three times that, both are built. */
     xgl_detailbuild.value = built * 3.0f;
     XGL_WorldNewMap();
@@ -3715,30 +3741,147 @@ static void test_box_allowances(void)
     assert(draw_brush(&box_entity[0]) == triangles && xgl_box_built == built);
     assert(draw_brush(&box_entity[1]) == triangles && xgl_box_built == 2 * built);
     /* Drawing: the boxes have a quarter of the walls' triangles to
-     * themselves. Here that is just one box's worth: the first is drawn
-     * cut though the walls have spent all of theirs, the second plain, and
-     * the door plain. Nothing is taken from the walls'. */
+     * themselves, and so have the doors. Here that is just one face's
+     * worth: the first box is drawn cut though the walls have spent all of
+     * theirs, the second plain, and the door cut from the doors' own.
+     * Nothing is taken from the walls'. */
     xgl_detailbuild.value = 0;
     xgl_detailtris.value = (float)(4 * triangles);
     begin_frame();
-    assert(!xgl_box_used);
+    assert(!xgl_box_used && !xgl_item_used);
     xgl_detail_used = used = 8 * triangles;
     assert(draw_brush(&box_entity[0]) == triangles && xgl_box_used == triangles);
     assert(draw_brush(&box_entity[1]) == 2 && xgl_box_used == triangles);
-    assert(draw_brush(&door_entity) == 2);
-    assert(xgl_detail_used == used);
-    /* Each frame has the allowance afresh, and what the door takes is the
-     * walls'. */
+    assert(draw_brush(&door_entity) == triangles && xgl_item_used == triangles);
+    assert(xgl_detail_used == used && xgl_box_used == triangles);
+    /* Each frame has the allowances afresh, and what the door takes is
+     * neither the walls' nor the boxes'. */
     begin_frame();
     used = xgl_detail_used;
-    assert(used == triangles && !xgl_box_used);
+    assert(used == triangles && !xgl_box_used && !xgl_item_used);
     assert(draw_brush(&box_entity[1]) == triangles && xgl_detail_used == used);
-    assert(draw_brush(&door_entity) == triangles && xgl_detail_used == used + triangles);
-    assert(xgl_box_used == triangles);
-    /* With less than one box's worth a box is drawn plain. */
+    assert(draw_brush(&door_entity) == triangles && xgl_detail_used == used);
+    assert(xgl_box_used == triangles && xgl_item_used == triangles);
+    /* With less than one face's worth a box is drawn plain, and a door. */
     xgl_detailtris.value = (float)(4 * triangles - 4);
     begin_frame();
     assert(draw_brush(&box_entity[0]) == 2 && !xgl_box_used);
+    assert(draw_brush(&door_entity) == 2 && !xgl_item_used);
+    XGL_WorldShutdown();
+}
+
+/* A door, a platform or a button is a landmark seen from far off. It has
+ * the boxes' terms, and while a face of it is in range and large enough on
+ * the screen it is never cut into fewer than two dozen pieces in all,
+ * however far off: for each repeat of its texture, those over the repeats
+ * the face shows. */
+static void test_door_pieces(void)
+{
+    static model_t door, external;
+    static msurface_t external_surface;
+    entity_t entity;
+    xgl_surface_cache_t face;
+    xgl_shape_tree_t *tree;
+    const byte *steps;
+    float wall, box;
+    int floor_step, i, far_triangles;
+    setup_shapes();
+    r_fullbright.value = 1;
+    xgl_detaildensity.value = 160;
+    xgl_shapedensity.value = 2;
+    xgl_detaildistance.value = 1000;
+    xgl_shapereach.value = 1.25f;
+    memset(wall_edges, 0, sizeof(wall_edges));
+    wall_edge_count = 1;
+    wall_face(0, 0, 0, 128, 128, NULL);
+    wall_face(1, 0, 0, 128, 128, NULL); /* The door's: four repeats. */
+    wall_world(2);
+    test_leaves[1].nummarksurfaces = 1;
+    door = test_model;
+    door.firstmodelsurface = 1; door.nummodelsurfaces = 1;
+    external = test_model; external_surface = wall_surfaces[1];
+    external.surfaces = &external_surface;
+    external.numsurfaces = external.nummodelsurfaces = 1;
+    begin_frame();
+    /* Which kind each is, and the terms of each. */
+    assert(XGL_ShapedKind(&test_model) == XGL_SHAPED_WALLS);
+    assert(XGL_ShapedKind(&door) == XGL_SHAPED_ITEMS);
+    assert(XGL_ShapedKind(&external) == XGL_SHAPED_BOXES);
+    assert(XGL_ShapeDensity(XGL_SHAPED_ITEMS) == XGL_ShapeDensity(XGL_SHAPED_BOXES));
+    assert(XGL_ShapeDensity(XGL_SHAPED_ITEMS) == 2 * XGL_ShapeDensity(XGL_SHAPED_WALLS));
+    assert(XGL_ShapeReach(XGL_SHAPED_ITEMS) == 2 && XGL_ShapeReach(XGL_SHAPED_BOXES) == 2);
+    assert(XGL_ShapeReach(XGL_SHAPED_WALLS) == 1.25f);
+    wall = first_cut_distance(XGL_SHAPED_WALLS);
+    box = first_cut_distance(XGL_SHAPED_BOXES);
+    assert(box > 1.3f * wall && first_cut_distance(XGL_SHAPED_ITEMS) == box);
+    /* The least step, from a face's size and distance. One repeat: the
+     * step of 24 pieces. */
+    tree = XGL_SurfaceShapes(&wall_surfaces[1]);
+    steps = XGL_ShapeSteps(tree, XGL_SHAPED_ITEMS);
+    memset(&face, 0, sizeof(face));
+    face.area = 64 * 64; face.radius = 45;
+    for (i = 0; xgl_shape_levels[i] != 24; ++i) {}
+    assert(XGL_ItemFloorStep(tree, &face, 1500.0f * 1500.0f) == steps[i] && steps[i] > 0);
+    assert(xgl_shape_levels[i + 1] > XGL_ITEM_PIECES);
+    assert(XGL_ShapeStep(tree, 1500.0f * 1500.0f, XGL_SHAPED_ITEMS) == 0);
+    /* Four repeats: the step of six, which makes fewer cuts in this
+     * picture of seven pieces; twelve repeats, two; more, none. */
+    face.area = 4 * 64 * 64; face.radius = 90;
+    for (i = 0; xgl_shape_levels[i] != 6; ++i) {}
+    floor_step = XGL_ItemFloorStep(tree, &face, 1500.0f * 1500.0f);
+    assert(floor_step > 0 && floor_step == steps[i] && floor_step < steps[XGL_SHAPE_STEPS - 1]);
+    face.area = 12 * 64 * 64;
+    assert(XGL_ItemFloorStep(tree, &face, 1500.0f * 1500.0f) == steps[1]);
+    face.area = 12.5f * 64 * 64;
+    assert(XGL_ItemFloorStep(tree, &face, 1500.0f * 1500.0f) == 0);
+    /* Eight pixels across at least: twice the radius, at 160 units a pixel
+     * to the texel. A radius of 45 is that out to 1800. */
+    face.area = 4 * 64 * 64; face.radius = 45;
+    assert(XGL_ItemFloorStep(tree, &face, 1800.0f * 1800.0f) == floor_step);
+    assert(XGL_ItemFloorStep(tree, &face, 1801.0f * 1801.0f) == 0);
+    /* Drawn: the door at 1500 is cut at that step though its distance asks
+     * for none, where a box, which has the same terms otherwise, is plain. */
+    memset(&entity, 0, sizeof(entity));
+    entity.model = &door;
+    entity.origin[0] = 4000;
+    r_origin[0] = 4064; r_origin[1] = 64; r_origin[2] = 1500;
+    begin_frame();
+    far_triangles = draw_brush(&entity);
+    assert(far_triangles > 2 && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    assert(xgl_surfaces[1].shape_step == floor_step && xgl_item_used == far_triangles);
+    entity.model = &external;
+    assert(draw_brush(&entity) == 2);
+    assert(!XGL_SurfaceIsCut(XGL_BrushModelFace(&external, &external_surface)));
+    /* Nearer, the distance asks for a finer step than the least and has
+     * it: every cut of the picture. */
+    entity.model = &door;
+    r_origin[2] = 100;
+    begin_frame();
+    assert(XGL_ShapeStep(tree, 100.0f * 100.0f, XGL_SHAPED_ITEMS) > floor_step);
+    i = draw_brush(&entity);
+    assert(i > 2 && i != far_triangles);
+    assert(xgl_surfaces[1].shape_step == XGL_ShapeStep(tree, 100.0f * 100.0f, XGL_SHAPED_ITEMS));
+    /* Too small on the screen, and out of range, it is plain. The face's
+     * radius is 90.5: under eight pixels across from 3621. */
+    xgl_detaildistance.value = 2000;
+    r_origin[2] = 3600;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(draw_brush(&entity) == far_triangles && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    r_origin[2] = 3640;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(draw_brush(&entity) == 2 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    xgl_detaildistance.value = 700; /* In range to 1400. */
+    r_origin[2] = 1500;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(draw_brush(&entity) == 2 && !XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    r_origin[2] = 1390;
+    begin_frame();
+    assert(draw_brush(&entity) == far_triangles && XGL_SurfaceIsCut(&xgl_surfaces[1]));
+    /* The world's own walls have no such least. */
+    assert(xgl_surfaces[0].shape_need <= 0 && !XGL_SurfaceIsCut(&xgl_surfaces[0]));
     XGL_WorldShutdown();
 }
 
@@ -5517,6 +5660,7 @@ int main(void)
     test_shaped_wall_too_far();
     test_shape_settings();
     test_box_allowances();
+    test_door_pieces();
     test_box_too_far();
     test_small_face_of_shaped_wall();
     test_shape_map_change();

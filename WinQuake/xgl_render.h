@@ -216,10 +216,10 @@ typedef struct {
     byte cuts[XGL_SHAPE_PIECES + 1];
     /* Not the division's own: what the code that cuts walls along it has
      * worked out about its steps of detail, kept here to be found again,
-     * for each of the two kinds of thing it cuts. steps_key is zero when
+     * for each of the three kinds of thing it cuts. steps_key is zero when
      * the division is made. */
-    int steps_key[2];
-    byte steps[2][XGL_SHAPE_STEPS];
+    int steps_key[3];
+    byte steps[3][XGL_SHAPE_STEPS];
 } xgl_shape_tree_t;
 /* The division that walls of a texture are cut along, worked out the first
  * time it is asked for; NULL for a texture with no shapes worth following.

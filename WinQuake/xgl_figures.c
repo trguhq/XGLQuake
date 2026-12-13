@@ -29,11 +29,16 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  * texture's colors are gathered into a few classes; texels of one class
  * that touch are a region; a region of fit size that stands out from what
  * lies about it, in one color, is a figure; its outline is followed along
- * the edges of its texels and straightened (Douglas and Peucker's way)
- * into a polygon of few corners; and the polygon is divided into
- * triangles. A disc is told by its outline's keeping one distance from
- * its middle and gets a regular polygon; a figure with nothing cut into it
- * gets its hull.
+ * the edges of its texels and brought down to a polygon of few corners,
+ * the corner that costs the outline least going first (Visvalingam and
+ * Whyatt's way), with each side then laid along the edges it stands for;
+ * and the polygon is divided into triangles. A figure that is its own
+ * mirror image, left to right or top to bottom, gets an outline that is
+ * so exactly: its corners go and are placed two by two. One that is nearly
+ * so, as a sign whose shading the art laid on one side, is mended into the
+ * figure it and its image make together. A disc is told by its outline's
+ * keeping one distance from its middle and gets a regular polygon; a
+ * figure with nothing cut into it gets its hull.
  *
  * The texture repeats, and regions are followed across its borders.
  *
@@ -48,7 +53,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  * On the 314 wall textures of the shareware maps this finds 34 figures in
  * 31: the discs and diamonds of lights and buttons, the stars of the
  * shootable switches, the runes, the arrow, the arched doorways. It takes
- * about a third as long as the examination for straight cuts does. */
+ * about half as long as the examination for straight cuts does. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,15 +102,47 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_FIG_GROUPS 250
 /* Corners an outline may have before it is straightened. */
 #define XGL_FIG_POINTS 4096
-/* How far, in texels, a straightened side may lie from the outline: this
- * share of the square root of the figure's texels, between a least and a
- * most; and by how much that grows, how many times, for an outline of too
- * many corners. */
+/* How far, in texels, a roughly straightened side may lie from the
+ * outline: this share of the square root of the figure's texels, between a
+ * least and a most; by how much that grows, how many times, for an outline
+ * of too many corners; and the most corners, and corners of a hole, that
+ * is brought to. */
 #define XGL_FIG_NEAR 1.0f
 #define XGL_FIG_NEAR_SHARE .1f
 #define XGL_FIG_NEAR_LEAST .5f
 #define XGL_FIG_NEAR_GROWS 1.5f
 #define XGL_FIG_NEAR_TRIES 6
+#define XGL_FIG_ROUGH 24
+#define XGL_FIG_ROUGH_HOLE 8
+/* The rough outline is the one drawn when it leaves less than the careful
+ * one by this much, of the share XGL_FIG_LEFT is about. */
+#define XGL_FIG_ROUGH_BETTER .03f
+/* The outline a figure is drawn with is made with more care. A corner's
+ * cost is what the outline loses with it gone: the texels of the triangle
+ * it makes with the corners kept on either side of it, or, if that is
+ * more, the square of how far it stands from the line between them, which
+ * keeps a thin point that has little area. Corners go, the cheapest first,
+ * while one costs less than this, times the nearness above; and after that
+ * until few enough are left. A step of one texel costs half a texel. */
+#define XGL_FIG_WORTH 4.0f
+/* An outline that comes to few enough corners only by losing one that
+ * costs more than this keeps its rough corners. */
+#define XGL_FIG_WORTH_MOST 40.0f
+/* A corner is put where the sides that meet in it cross, each side laid
+ * through the edges of the outline it stands for, but no farther than this
+ * from where the outline had it, either way; texels. Sides that cross at
+ * less than this, as a sine, are too nearly one line to cross anywhere
+ * useful. */
+#define XGL_FIG_MOVE .5f
+#define XGL_FIG_CROSS .1f
+/* A figure is meant as its own mirror image, though the art's shading
+ * left one half short of the other, when this share of the texels of the
+ * figure and its image together belong to both, across a line within
+ * this share of its box's width of the middle of the box, and so many
+ * texels at least. Each half is then given what the other has. */
+#define XGL_FIG_MIRROR .65f
+#define XGL_FIG_MIRROR_OFF .125f
+#define XGL_FIG_MIRROR_OFF_LEAST 3
 /* A disc: nearly all the corners of its outline lie within this of one
  * distance from its middle, as a share of that distance and at least so
  * many texels; and it has this many texels, fewer being too few to tell a
@@ -151,8 +188,19 @@ static struct {
     unsigned char mask[XGL_FIG_CELLS], near1[XGL_FIG_CELLS], group[XGL_FIG_CELLS];
     int stack[XGL_FIG_CELLS];
     short point[XGL_FIG_POINTS][2];
+    /* Of the outline in hand: whether each corner is kept, the kept
+     * corners before and after it, and what it costs. */
     unsigned char keep[XGL_FIG_POINTS];
     int span[XGL_FIG_POINTS][2];
+    float cost[XGL_FIG_POINTS];
+    /* Where each kept corner stands, which is not where the outline had
+     * it once it has been joined with its image on the line they are
+     * mirrored in (`on` says which lines it lies on); and the corners of
+     * the outline at which the side that comes to it ends and the side
+     * that leaves it begins. */
+    float place[XGL_FIG_POINTS][2];
+    int side[XGL_FIG_POINTS][2];
+    unsigned char on[XGL_FIG_POINTS];
     const unsigned char *texels, *palette;
     int width, height;
 } xgl_fig;
@@ -353,10 +401,12 @@ static void XGL_FigureStraighten (int a, int b, int count, float near)
     }
 }
 
-/* The outline in xgl_fig.point, of `count` corners, straightened into at
- * most `most` corners: returns how many, or 0 when it will not come to so
- * few with sides near it. */
-static int XGL_FigureOutline (int count, int most, float near, float (*corner)[2])
+/* The outline in xgl_fig.point, of `count` corners, straightened roughly
+ * into at most `most` corners: returns how many, or 0 when it will not
+ * come to so few with sides near it. This is what tells whether a region
+ * is a figure at all, and what a figure keeps if XGL_FigureOutline gives
+ * it nothing better. */
+static int XGL_FigureRough (int count, int most, float near, float (*corner)[2])
 {
     float dx, dy, distance, far;
     int i, other, kept, attempt;
@@ -389,6 +439,213 @@ static int XGL_FigureOutline (int count, int most, float near, float (*corner)[2
     return kept;
 }
 
+/* What the outline in hand loses with corner i gone. */
+static float XGL_FigureCost (int i)
+{
+    float bx, by, cross, base, area, far;
+    int a, b;
+    a = xgl_fig.span[i][0]; b = xgl_fig.span[i][1];
+    bx = xgl_fig.place[b][0] - xgl_fig.place[a][0]; by = xgl_fig.place[b][1] - xgl_fig.place[a][1];
+    base = bx * bx + by * by;
+    if (!(base > 0)) {
+        /* Out and back by one way: all its length stands out. */
+        bx = xgl_fig.place[i][0] - xgl_fig.place[a][0]; by = xgl_fig.place[i][1] - xgl_fig.place[a][1];
+        return bx * bx + by * by;
+    }
+    cross = (xgl_fig.place[i][0] - xgl_fig.place[a][0]) * by - (xgl_fig.place[i][1] - xgl_fig.place[a][1]) * bx;
+    if (cross < 0) cross = -cross;
+    area = .5f * cross; far = cross * cross / base;
+    return area > far ? area : far;
+}
+
+/* The outline in hand, of `count` corners, is its own mirror image across
+ * the upright line (axis 0) or the level one (axis 1) at half of `twice`
+ * when corner i is the image of corner c - i, for one c and every i: an
+ * image goes round the other way. Returns that c, or -1. */
+static int XGL_FigureMirror (int count, int axis, int twice)
+{
+    int c, i, j;
+    for (c = 0; c < count; ++c) {
+        for (i = 0; i < count; ++i) {
+            j = c - i; if (j < 0) j += count;
+            if (xgl_fig.point[j][axis] != twice - xgl_fig.point[i][axis] ||
+                xgl_fig.point[j][!axis] != xgl_fig.point[i][!axis]) break;
+        }
+        if (i == count) return c;
+    }
+    return -1;
+}
+
+/* The line that lies nearest the edges of the outline in hand from corner
+ * `from` on to corner `to`, as a place on it and its direction. */
+static void XGL_FigureSide (int from, int to, int count, double *line)
+{
+    double length, total, sx, sy, sxx, syy, sxy, px, py, qx, qy, angle;
+    int i, j;
+    j = from + 1 < count ? from + 1 : 0;
+    line[0] = xgl_fig.point[from][0]; line[1] = xgl_fig.point[from][1];
+    if (j == to) {
+        /* One edge of the outline: the side is that edge exactly. */
+        line[2] = xgl_fig.point[to][0] != xgl_fig.point[from][0];
+        line[3] = xgl_fig.point[to][1] != xgl_fig.point[from][1];
+        return;
+    }
+    total = sx = sy = sxx = syy = sxy = 0;
+    for (i = from; i != to; i = j) {
+        j = i + 1 < count ? i + 1 : 0;
+        /* Measured from the side's first corner, to keep the sums small. */
+        px = xgl_fig.point[i][0] - line[0]; py = xgl_fig.point[i][1] - line[1];
+        qx = xgl_fig.point[j][0] - line[0]; qy = xgl_fig.point[j][1] - line[1];
+        length = fabs(qx - px) + fabs(qy - py);
+        total += length;
+        sx += length * (px + qx) / 2; sy += length * (py + qy) / 2;
+        sxx += length * (px * px + px * qx + qx * qx) / 3;
+        syy += length * (py * py + py * qy + qy * qy) / 3;
+        sxy += length * (2 * px * py + 2 * qx * qy + px * qy + qx * py) / 6;
+    }
+    sx /= total; sy /= total;
+    sxx = sxx / total - sx * sx; syy = syy / total - sy * sy; sxy = sxy / total - sx * sy;
+    angle = .5 * atan2(2 * sxy, sxx - syy);
+    line[0] += sx; line[1] += sy;
+    line[2] = cos(angle); line[3] = sin(angle);
+}
+
+/* The outline in xgl_fig.point, of `count` corners, brought down to at
+ * most `most`: returns how many, or 0 when it will not come to so few.
+ * `worth` is the cost under which a corner goes in any case. `middle` is
+ * twice the middle of the figure's box, across and down, and `mirror`
+ * says, for each of those, whether the figure is its own image across it,
+ * and comes back saying whether this outline is: the corners of such an
+ * outline go and are placed together with their images, so that what is
+ * left is its own image too. A corner next to its own image does not go
+ * with it, which would take off the point the two make between them: the
+ * two become one corner on the line they are mirrored in. */
+static int XGL_FigureOutline (int count, int most, float worth, const int *middle, int *mirror, float (*corner)[2])
+{
+    double before[4], after[4], cross, t, x, y, low, high;
+    float key, pick_key;
+    int turn[2], member[4], members, i, j, k, a, b, alive, pick, axis, kept, gone;
+    if (count < 3) return 0;
+    for (axis = 0; axis < 2; ++axis) {
+        turn[axis] = mirror[axis] ? XGL_FigureMirror(count, axis, middle[axis]) : -1;
+        mirror[axis] = turn[axis] >= 0;
+    }
+    for (i = 0; i < count; ++i) {
+        xgl_fig.span[i][0] = i ? i - 1 : count - 1; xgl_fig.span[i][1] = i + 1 < count ? i + 1 : 0;
+        xgl_fig.keep[i] = 1; xgl_fig.on[i] = 0;
+        xgl_fig.side[i][0] = xgl_fig.side[i][1] = i;
+        xgl_fig.place[i][0] = xgl_fig.point[i][0]; xgl_fig.place[i][1] = xgl_fig.point[i][1];
+    }
+    for (i = 0; i < count; ++i) xgl_fig.cost[i] = XGL_FigureCost(i);
+    alive = count;
+    for (;;) {
+        /* The cheapest; of several, the one nearest the middle, which is
+         * the same one in a figure and in its image. */
+        pick = -1; pick_key = 0;
+        for (i = 0; i < count; ++i) {
+            if (!xgl_fig.keep[i] || (pick >= 0 && xgl_fig.cost[i] > xgl_fig.cost[pick])) continue;
+            x = 2 * xgl_fig.place[i][0] - middle[0]; y = 2 * xgl_fig.place[i][1] - middle[1];
+            key = (float)(x * x + y * y);
+            if (pick >= 0 && xgl_fig.cost[i] == xgl_fig.cost[pick] && key >= pick_key) continue;
+            pick = i; pick_key = key;
+        }
+        if (alive <= most && xgl_fig.cost[pick] >= worth) break;
+        if (alive > most && xgl_fig.cost[pick] > XGL_FIG_WORTH_MOST) return 0;
+        /* It and its images. */
+        members = 0; member[members++] = pick;
+        for (k = 0; k < 3; ++k) {
+            if (k < 2 ? turn[k] < 0 : turn[0] < 0 || turn[1] < 0) continue;
+            j = k < 2 ? turn[k] - pick : turn[0] - turn[1] + pick;
+            j %= count; if (j < 0) j += count;
+            for (i = 0; i < members; ++i) if (member[i] == j) break;
+            if (i == members && xgl_fig.keep[j]) member[members++] = j;
+        }
+        if (alive - members < 3) {
+            if (alive > most) return 0;
+            break;
+        }
+        for (k = 0; k < members; ++k) {
+            i = member[k];
+            if (!xgl_fig.keep[i]) continue;
+            a = xgl_fig.span[i][0]; b = xgl_fig.span[i][1];
+            gone = i;
+            for (axis = 0; axis < 2; ++axis) {
+                if (turn[axis] < 0 || xgl_fig.on[i] & 1 << axis) continue;
+                j = (turn[axis] - i) % count; if (j < 0) j += count;
+                if (j != a && j != b) continue;
+                /* Its image is next to it: the two become one, on the line. */
+                gone = j;
+                xgl_fig.place[i][axis] = .5f * middle[axis]; xgl_fig.on[i] |= (unsigned char)(1 << axis);
+                xgl_fig.on[i] |= xgl_fig.on[j];
+                if (xgl_fig.on[j] & 1 << !axis) xgl_fig.place[i][!axis] = xgl_fig.place[j][!axis];
+                if (j == b) xgl_fig.side[i][1] = xgl_fig.side[j][1]; else xgl_fig.side[i][0] = xgl_fig.side[j][0];
+                break;
+            }
+            a = xgl_fig.span[gone][0]; b = xgl_fig.span[gone][1];
+            xgl_fig.keep[gone] = 0;
+            xgl_fig.span[a][1] = b; xgl_fig.span[b][0] = a;
+            xgl_fig.cost[a] = XGL_FigureCost(a); xgl_fig.cost[b] = XGL_FigureCost(b);
+            if (gone != i) xgl_fig.cost[i] = XGL_FigureCost(i);
+            --alive;
+        }
+    }
+    /* Each corner kept goes where its two sides cross. */
+    kept = 0;
+    for (i = 0; i < count; ++i) {
+        if (!xgl_fig.keep[i]) continue;
+        a = xgl_fig.span[i][0]; b = xgl_fig.span[i][1];
+        x = xgl_fig.place[i][0]; y = xgl_fig.place[i][1];
+        if (xgl_fig.side[a][1] != xgl_fig.side[i][0] && xgl_fig.side[i][1] != xgl_fig.side[b][0]) {
+            XGL_FigureSide(xgl_fig.side[a][1], xgl_fig.side[i][0], count, before);
+            XGL_FigureSide(xgl_fig.side[i][1], xgl_fig.side[b][0], count, after);
+            cross = before[2] * after[3] - before[3] * after[2];
+            if (fabs(cross) >= XGL_FIG_CROSS) {
+                t = ((after[0] - before[0]) * after[3] - (after[1] - before[1]) * after[2]) / cross;
+                x = before[0] + t * before[2]; y = before[1] + t * before[3];
+            }
+        }
+        for (axis = 0; axis < 2; ++axis) {
+            double *value = axis ? &y : &x;
+            low = xgl_fig.place[i][axis] - XGL_FIG_MOVE; high = xgl_fig.place[i][axis] + XGL_FIG_MOVE;
+            /* And stays on the line it is mirrored in, or on its own side
+             * of it. */
+            if (xgl_fig.on[i] & 1 << axis) low = high = xgl_fig.place[i][axis];
+            else if (turn[axis] >= 0) {
+                if (2 * xgl_fig.place[i][axis] > middle[axis]) { if (low < .5 * middle[axis]) low = .5 * middle[axis]; }
+                else if (high > .5 * middle[axis]) high = .5 * middle[axis];
+            }
+            if (*value < low) *value = low;
+            if (*value > high) *value = high;
+        }
+        corner[kept][0] = (float)x; corner[kept][1] = (float)y;
+        ++kept;
+    }
+    /* Where each lies among the corners kept; and the image of a corner
+     * is that corner's place mirrored, exactly. */
+    for (i = 0, k = 0; i < count; ++i) if (xgl_fig.keep[i]) xgl_fig.span[i][0] = k++;
+    for (i = 0; i < count; ++i) {
+        if (!xgl_fig.keep[i]) continue;
+        for (k = 0; k < 3; ++k) {
+            if (k < 2 ? turn[k] < 0 : turn[0] < 0 || turn[1] < 0) continue;
+            j = k < 2 ? turn[k] - i : turn[0] - turn[1] + i;
+            j %= count; if (j < 0) j += count;
+            if (j <= i || !xgl_fig.keep[j]) continue;
+            a = xgl_fig.span[i][0]; b = xgl_fig.span[j][0];
+            corner[b][0] = k != 1 ? (float)middle[0] - corner[a][0] : corner[a][0];
+            corner[b][1] = k != 0 ? (float)middle[1] - corner[a][1] : corner[a][1];
+        }
+    }
+    /* Corners brought to one place are one corner. */
+    for (i = 0, k = 0; i < kept; ++i) {
+        j = k ? k - 1 : -1;
+        if (j >= 0 && fabs(corner[i][0] - corner[j][0]) < 1e-3f && fabs(corner[i][1] - corner[j][1]) < 1e-3f) continue;
+        if (k != i) { corner[k][0] = corner[i][0]; corner[k][1] = corner[i][1]; }
+        ++k;
+    }
+    if (k > 1 && fabs(corner[0][0] - corner[k - 1][0]) < 1e-3f && fabs(corner[0][1] - corner[k - 1][1]) < 1e-3f) --k;
+    return k >= 3 ? k : 0;
+}
+
 /* Twice the area of a polygon, more than nothing for one that goes round
  * as outlines are followed here. */
 static float XGL_FigureArea2 (float (*corner)[2], int count)
@@ -401,6 +658,18 @@ static float XGL_FigureArea2 (float (*corner)[2], int count)
         area += corner[i][0] * corner[j][1] - corner[j][0] * corner[i][1];
     }
     return area;
+}
+
+/* Turns a polygon to go round as outlines are followed here. */
+static void XGL_FigureForward (float (*corner)[2], int count)
+{
+    float swap[2];
+    int i;
+    if (XGL_FigureArea2(corner, count) >= 0) return;
+    for (i = 0; i < count / 2; ++i) {
+        memcpy(swap, corner[i], sizeof(swap)); memcpy(corner[i], corner[count - 1 - i], sizeof(swap));
+        memcpy(corner[count - 1 - i], swap, sizeof(swap));
+    }
 }
 
 static float XGL_FigureTurn (const float *a, const float *b, const float *c)
@@ -563,17 +832,121 @@ static void XGL_FigureAxes (float (*corner)[2], int count, float off, float *str
     }
 }
 
-/* Looks at the region whose `count` texels lie in the queue from `first`
- * and whose extent is `box`: whether it is a figure, and what its outline
- * and triangles are. */
-static int XGL_FigureExamine (int first, int count, const int *box, int alone, xgl_figure_t *figure)
+/* Whether the figure in the region's grid, of gw by gh cells, is its own
+ * mirror image across the middle of its box: left to right for axis 0, top
+ * to bottom for axis 1. */
+static int XGL_FigureMirrored (int gw, int gh, int axis)
 {
-    double inside[3], outside[3], spread, d, cx, cy, plain, drawn;
+    int x, y, mx, my;
+    for (y = 0; y < (axis ? gh / 2 : gh); ++y)
+        for (x = 0; x < (axis ? gw : gw / 2); ++x) {
+            mx = axis ? x : gw - 1 - x; my = axis ? gh - 1 - y : y;
+            if (xgl_fig.mask[y * XGL_FIG_GRID + x] != xgl_fig.mask[my * XGL_FIG_GRID + mx]) return 0;
+        }
+    return 1;
+}
+
+/* The line, upright for axis 0 and level for axis 1, across which the
+ * figure in the region's grid comes nearest to being its own mirror image:
+ * twice where it lies, in the grid's cells, or -1 when across none near
+ * the middle of its box do enough of its `count` texels have their like. */
+static int XGL_FigureMirrorLine (int gw, int gh, int axis, int count)
+{
+    int x, y, m, twice, middle, best, most, both, off;
+    middle = axis ? gh : gw;
+    /* A half that is short puts the middle of the box off the line. */
+    off = (int)(XGL_FIG_MIRROR_OFF * (middle - 2 * XGL_FIG_MARGIN));
+    if (off < XGL_FIG_MIRROR_OFF_LEAST) off = XGL_FIG_MIRROR_OFF_LEAST;
+    best = -1; most = 0;
+    for (twice = middle - 2 * off; twice <= middle + 2 * off; ++twice) {
+        both = 0;
+        for (y = 0; y < gh; ++y)
+            for (x = 0; x < gw; ++x) {
+                if (!xgl_fig.mask[y * XGL_FIG_GRID + x]) continue;
+                m = twice - 1 - (axis ? y : x);
+                if (m < 0 || m >= (axis ? gh : gw)) continue;
+                if (xgl_fig.mask[axis ? m * XGL_FIG_GRID + x : y * XGL_FIG_GRID + m]) ++both;
+            }
+        /* Of several as good, the one nearest the middle. */
+        if (both > most || (both == most && best >= 0 && abs(twice - middle) < abs(best - middle))) { most = both; best = twice; }
+    }
+    /* Texels with their like, of all the figure and its image together. */
+    if (best < 0 || most < XGL_FIG_MIRROR * (2 * count - most)) return -1;
+    return best;
+}
+
+/* Divides the figure into triangles and finds what drawing it leaves, in
+ * the region's grid of gw by gh cells whose first texel is `box`'s, of the
+ * difference between the texture there and the ground, whose color is
+ * `outside`. Returns nothing when it will not divide. */
+static int XGL_FigureDrawn (xgl_figure_t *figure, int gw, int gh, const int *box, const double *inside, const double *outside)
+{
+    double plain, drawn, d;
+    const unsigned char *color;
+    float (*corner)[2] = figure->corner;
+    int i, x, y, c, tw, th;
+    tw = xgl_fig.width; th = xgl_fig.height;
+    if (!XGL_FigureTriangles(figure)) {
+        /* Without its holes, if it will not divide with them. */
+        if (!figure->holes) return 0;
+        figure->holes = 0;
+        if (!XGL_FigureTriangles(figure)) return 0;
+    }
+    /* What drawing it leaves of the difference from the ground. */
+    for (y = 0; y < gh; ++y) memset(xgl_fig.group + y * XGL_FIG_GRID, 0, (size_t)gw);
+    for (i = 0; i < figure->triangles; ++i) {
+        const float *a = corner[figure->triangle[i][0]], *b = corner[figure->triangle[i][1]], *e = corner[figure->triangle[i][2]];
+        float px, py, s0, s1, s2;
+        int low[2], high[2];
+        low[0] = (int)floor(a[0] < b[0] ? (a[0] < e[0] ? a[0] : e[0]) : (b[0] < e[0] ? b[0] : e[0]));
+        low[1] = (int)floor(a[1] < b[1] ? (a[1] < e[1] ? a[1] : e[1]) : (b[1] < e[1] ? b[1] : e[1]));
+        high[0] = (int)ceil(a[0] > b[0] ? (a[0] > e[0] ? a[0] : e[0]) : (b[0] > e[0] ? b[0] : e[0]));
+        high[1] = (int)ceil(a[1] > b[1] ? (a[1] > e[1] ? a[1] : e[1]) : (b[1] > e[1] ? b[1] : e[1]));
+        if (low[0] < 1) low[0] = 1;
+        if (low[1] < 1) low[1] = 1;
+        if (high[0] > gw - 1) high[0] = gw - 1;
+        if (high[1] > gh - 1) high[1] = gh - 1;
+        for (y = low[1]; y < high[1]; ++y)
+            for (x = low[0]; x < high[0]; ++x) {
+                px = x + .5f; py = y + .5f;
+                s0 = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+                s1 = (e[0] - b[0]) * (py - b[1]) - (e[1] - b[1]) * (px - b[0]);
+                s2 = (a[0] - e[0]) * (py - e[1]) - (a[1] - e[1]) * (px - e[0]);
+                if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)) xgl_fig.group[y * XGL_FIG_GRID + x] = 1;
+            }
+    }
+    plain = drawn = 0;
+    for (y = 1; y < gh - 1; ++y)
+        for (x = 1; x < gw - 1; ++x) {
+            color = xgl_fig.palette + 3 * xgl_fig.texels[XGL_FigureWrap(y - XGL_FIG_MARGIN + box[1], th) * tw +
+                                                         XGL_FigureWrap(x - XGL_FIG_MARGIN + box[0], tw)];
+            for (c = 0; c < 3; ++c) {
+                d = color[c] - outside[c]; plain += d * d;
+                if (xgl_fig.group[y * XGL_FIG_GRID + x]) d = color[c] - inside[c];
+                drawn += d * d;
+            }
+        }
+    figure->left = plain > 0 ? (float)(drawn / plain) : 1;
+    return 1;
+}
+
+/* Looks at the region whose `count` texels lie in the queue from `first`
+ * and whose extent is `region`: whether it is a figure, and what its
+ * outline and triangles are. With `mend`, it is looked at as the figure it
+ * would be with each half given what its mirror image has, and is none
+ * unless it is nearly its own image already. */
+static int XGL_FigureExamine (int first, int count, const int *region, int alone, int mend, xgl_figure_t *figure)
+{
+    double inside[3], outside[3], spread, d, cx, cy;
     const unsigned char *color;
     float radius, distance, tolerance, straight, whole, hull_area, area2, angle, (*corner)[2];
     int bw, bh, gw, gh, i, k, c, x, y, cell, dx, dy, top, ring, groups, size[XGL_FIG_GROUPS + 2], seed[XGL_FIG_GROUPS + 2];
-    int kept[XGL_FIGURE_HOLES], h, least, points, near, sides, w, tw, th;
+    int kept[XGL_FIGURE_HOLES], h, least, points, near, sides, w, tw, th, middle[2], mirror[2], hole_mirror[2];
+    int box[4], line[2], low, high, rough_outline, rough_hole[XGL_FIGURE_HOLES], rough_holes, rough_all, convex, careful;
+    float rough[XGL_FIGURE_CORNERS][2], hull[XGL_FIGURE_OUTLINE][2];
+    static xgl_figure_t other;
     tw = xgl_fig.width; th = xgl_fig.height;
+    memcpy(box, region, sizeof(box));
     bw = box[2] - box[0] + 1; bh = box[3] - box[1] + 1;
     if (bw >= tw || bh >= th || bw < XGL_FIG_NARROWEST || bh < XGL_FIG_NARROWEST) return 0;
     if (count < XGL_FIG_FILL * bw * bh) return 0;
@@ -597,6 +970,37 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
         for (c = 0; c < 3; ++c) inside[c] += color[c];
     }
     for (c = 0; c < 3; ++c) inside[c] /= count;
+    if (mend) {
+        /* The lines it mirrors in; its box grows to hold it and its image;
+         * and its texels go in again, each with its images. */
+        for (c = 0; c < 2; ++c) {
+            line[c] = XGL_FigureMirrored(gw, gh, c) ? -1 : XGL_FigureMirrorLine(gw, gh, c, count);
+            if (line[c] < 0) continue;
+            /* From the grid to the texture's texels. */
+            line[c] += 2 * (region[c] - XGL_FIG_MARGIN);
+            low = line[c] - 1 - region[c + 2]; high = line[c] - 1 - region[c];
+            if (low < box[c]) box[c] = low;
+            if (high > box[c + 2]) box[c + 2] = high;
+        }
+        if (line[0] < 0 && line[1] < 0) return 0;
+        bw = box[2] - box[0] + 1; bh = box[3] - box[1] + 1;
+        if (bw >= tw || bh >= th) return 0;
+        gw = bw + 2 * XGL_FIG_MARGIN; gh = bh + 2 * XGL_FIG_MARGIN;
+        for (y = 0; y < gh; ++y) {
+            memset(xgl_fig.mask + y * XGL_FIG_GRID, 0, (size_t)gw);
+            memset(xgl_fig.group + y * XGL_FIG_GRID, 0, (size_t)gw);
+        }
+        for (i = 0; i < count; ++i)
+            for (k = 0; k < 4; ++k) {
+                if ((k & 1 && line[0] < 0) || (k & 2 && line[1] < 0)) continue;
+                x = xgl_fig.queue_at[first + i][0]; y = xgl_fig.queue_at[first + i][1];
+                if (k & 1) x = line[0] - 1 - x;
+                if (k & 2) y = line[1] - 1 - y;
+                xgl_fig.mask[(y - box[1] + XGL_FIG_MARGIN) * XGL_FIG_GRID + x - box[0] + XGL_FIG_MARGIN] = 1;
+            }
+    }
+    middle[0] = 2 * XGL_FIG_MARGIN + bw; middle[1] = 2 * XGL_FIG_MARGIN + bh;
+    for (c = 0; c < 2; ++c) mirror[c] = XGL_FigureMirrored(gw, gh, c);
     spread = 0;
     for (i = 0; i < count; ++i) {
         color = xgl_fig.palette + 3 * xgl_fig.texels[xgl_fig.queue[first + i]];
@@ -690,6 +1094,7 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
     if (points < 3) return 0;
     /* A disc keeps one distance from its middle. */
     figure->kind = XGL_FIGURE_OTHER;
+    figure->mirror = 0;
     cx = cy = 0; w = 0;
     for (y = 0; y < gh; ++y)
         for (x = 0; x < gw; ++x)
@@ -709,6 +1114,7 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
     }
     if (figure->kind != XGL_FIGURE_ROUND && (!alone || count >= XGL_FIG_BOXED * bw * bh)) return 0;
     corner = figure->corner;
+    rough_outline = rough_holes = 0;
     if (figure->kind == XGL_FIGURE_ROUND) {
         /* As many sides as its size shows, of the disc's own area, with a
          * side and not a corner uppermost. */
@@ -724,91 +1130,82 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
         tolerance = XGL_FIG_NEAR_SHARE * (float)sqrt((double)count);
         if (tolerance < XGL_FIG_NEAR_LEAST) tolerance = XGL_FIG_NEAR_LEAST;
         if (tolerance > XGL_FIG_NEAR) tolerance = XGL_FIG_NEAR;
-        figure->outline = XGL_FigureOutline(points, XGL_FIGURE_OUTLINE, tolerance, corner);
-        if (!figure->outline) return 0;
-        {
-            float hull[XGL_FIGURE_OUTLINE][2];
+        /* Whether it is a figure is told from its rough outline; what it
+         * is drawn with is made after, from the same corners. */
+        rough_outline = XGL_FigureRough(points, XGL_FIG_ROUGH, tolerance, rough);
+        if (!rough_outline) return 0;
+        memcpy(hull, rough, (size_t)rough_outline * sizeof(hull[0]));
+        k = XGL_FigureHull(hull, rough_outline);
+        straight = whole = 0;
+        if (k >= 3) XGL_FigureAxes(hull, k, XGL_FIG_AXIS_EXACT, &straight, &whole);
+        if (!(whole > 0) || straight >= XGL_FIG_AXIS_HULL * whole) return 0;
+        area2 = XGL_FigureArea2(rough, rough_outline);
+        hull_area = k ? (float)fabs(XGL_FigureArea2(hull, k)) : 0;
+        convex = !figure->holes && k >= 3 && area2 >= XGL_FIG_CONVEX * hull_area;
+        figure->outline = XGL_FigureOutline(points, XGL_FIGURE_OUTLINE, XGL_FIG_WORTH * tolerance, middle, mirror, corner);
+        if (!figure->outline) {
+            memcpy(corner, rough, (size_t)rough_outline * sizeof(rough[0]));
+            figure->outline = rough_outline;
+            mirror[0] = mirror[1] = 0;
+        }
+        figure->mirror = (unsigned char)(mirror[0] | mirror[1] << 1);
+        if (convex) {
+            /* Nothing is cut into it: it is drawn as its hull, and is a
+             * figure if its rough hull is. */
+            XGL_FigureForward(hull, k);
+            memcpy(rough, hull, (size_t)k * sizeof(hull[0]));
+            rough_outline = k;
             memcpy(hull, corner, (size_t)figure->outline * sizeof(hull[0]));
             k = XGL_FigureHull(hull, figure->outline);
-            straight = whole = 0;
-            if (k >= 3) XGL_FigureAxes(hull, k, XGL_FIG_AXIS_EXACT, &straight, &whole);
-            if (!(whole > 0) || straight >= XGL_FIG_AXIS_HULL * whole) return 0;
-            area2 = XGL_FigureArea2(corner, figure->outline);
-            hull_area = k ? XGL_FigureArea2(hull, k) : 0;
-            if (hull_area < 0) {
-                for (i = 0; i < k / 2; ++i) {
-                    float swap[2];
-                    memcpy(swap, hull[i], sizeof(swap)); memcpy(hull[i], hull[k - 1 - i], sizeof(swap));
-                    memcpy(hull[k - 1 - i], swap, sizeof(swap));
-                }
-                hull_area = -hull_area;
-            }
-            if (!figure->holes && k >= 3 && area2 >= XGL_FIG_CONVEX * hull_area) {
+            if (k >= 3) {
+                XGL_FigureForward(hull, k);
                 memcpy(corner, hull, (size_t)k * sizeof(hull[0]));
                 figure->outline = k;
-                figure->kind = XGL_FIGURE_CONVEX;
             }
+            figure->kind = XGL_FIGURE_CONVEX;
         }
         /* Its holes, each from its own first cell; one that will not come
-         * to few corners is not kept. */
-        k = figure->outline; i = 0;
+         * to few corners roughly is not kept. */
+        k = figure->outline; i = 0; rough_all = rough_outline;
         for (h = 0; h < figure->holes; ++h) {
             points = XGL_FigureTrace(xgl_fig.group, kept[h], seed[kept[h]] % XGL_FIG_GRID, seed[kept[h]] / XGL_FIG_GRID);
-            figure->hole[i] = points >= 3 ? XGL_FigureOutline(points, XGL_FIGURE_HOLE, tolerance, corner + k) : 0;
-            if (!figure->hole[i]) continue;
-            k += figure->hole[i]; ++i;
+            rough_hole[i] = points >= 3 ? XGL_FigureRough(points, XGL_FIG_ROUGH_HOLE, tolerance, rough + rough_all) : 0;
+            if (!rough_hole[i]) continue;
+            /* A hole on the line its figure is mirrored in is mirrored in
+             * it too; one to a side is not, and its like across the line
+             * comes out its image by the order corners go in. */
+            hole_mirror[0] = mirror[0]; hole_mirror[1] = mirror[1];
+            figure->hole[i] = XGL_FigureOutline(points, XGL_FIGURE_HOLE, XGL_FIG_WORTH * tolerance, middle, hole_mirror, corner + k);
+            if (!figure->hole[i]) {
+                memcpy(corner + k, rough + rough_all, (size_t)rough_hole[i] * sizeof(rough[0]));
+                figure->hole[i] = rough_hole[i];
+            }
+            k += figure->hole[i]; rough_all += rough_hole[i]; ++i;
         }
-        figure->holes = i;
+        figure->holes = rough_holes = i;
         straight = whole = 0;
-        XGL_FigureAxes(corner, figure->outline, XGL_FIG_AXIS_OFF, &straight, &whole);
-        k = figure->outline;
+        XGL_FigureAxes(rough, rough_outline, XGL_FIG_AXIS_OFF, &straight, &whole);
+        k = rough_outline;
         for (h = 0; h < figure->holes; ++h) {
-            XGL_FigureAxes(corner + k, figure->hole[h], XGL_FIG_AXIS_OFF, &straight, &whole);
-            k += figure->hole[h];
+            XGL_FigureAxes(rough + k, rough_hole[h], XGL_FIG_AXIS_OFF, &straight, &whole);
+            k += rough_hole[h];
         }
         if (!(whole > 0) || straight >= XGL_FIG_AXIS * whole) return 0;
     }
-    if (!XGL_FigureTriangles(figure)) {
-        /* Without its holes, if it will not divide with them. */
-        if (!figure->holes) return 0;
-        figure->holes = 0;
-        if (!XGL_FigureTriangles(figure)) return 0;
-    }
-    /* What drawing it leaves of the difference from the ground. */
-    for (y = 0; y < gh; ++y) memset(xgl_fig.group + y * XGL_FIG_GRID, 0, (size_t)gw);
-    for (i = 0; i < figure->triangles; ++i) {
-        const float *a = corner[figure->triangle[i][0]], *b = corner[figure->triangle[i][1]], *e = corner[figure->triangle[i][2]];
-        float px, py, s0, s1, s2;
-        int low[2], high[2];
-        low[0] = (int)floor(a[0] < b[0] ? (a[0] < e[0] ? a[0] : e[0]) : (b[0] < e[0] ? b[0] : e[0]));
-        low[1] = (int)floor(a[1] < b[1] ? (a[1] < e[1] ? a[1] : e[1]) : (b[1] < e[1] ? b[1] : e[1]));
-        high[0] = (int)ceil(a[0] > b[0] ? (a[0] > e[0] ? a[0] : e[0]) : (b[0] > e[0] ? b[0] : e[0]));
-        high[1] = (int)ceil(a[1] > b[1] ? (a[1] > e[1] ? a[1] : e[1]) : (b[1] > e[1] ? b[1] : e[1]));
-        if (low[0] < 1) low[0] = 1;
-        if (low[1] < 1) low[1] = 1;
-        if (high[0] > gw - 1) high[0] = gw - 1;
-        if (high[1] > gh - 1) high[1] = gh - 1;
-        for (y = low[1]; y < high[1]; ++y)
-            for (x = low[0]; x < high[0]; ++x) {
-                px = x + .5f; py = y + .5f;
-                s0 = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
-                s1 = (e[0] - b[0]) * (py - b[1]) - (e[1] - b[1]) * (px - b[0]);
-                s2 = (a[0] - e[0]) * (py - e[1]) - (a[1] - e[1]) * (px - e[0]);
-                if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0)) xgl_fig.group[y * XGL_FIG_GRID + x] = 1;
-            }
-    }
-    plain = drawn = 0;
-    for (y = 1; y < gh - 1; ++y)
-        for (x = 1; x < gw - 1; ++x) {
-            color = xgl_fig.palette + 3 * xgl_fig.texels[XGL_FigureWrap(y - XGL_FIG_MARGIN + box[1], th) * tw +
-                                                         XGL_FigureWrap(x - XGL_FIG_MARGIN + box[0], tw)];
-            for (c = 0; c < 3; ++c) {
-                d = color[c] - outside[c]; plain += d * d;
-                if (xgl_fig.group[y * XGL_FIG_GRID + x]) d = color[c] - inside[c];
-                drawn += d * d;
-            }
+    if (!XGL_FigureDrawn(figure, gw, gh, box, inside, outside)) careful = 0;
+    else careful = 1;
+    if (rough_outline) {
+        /* With its rough outline too: that is kept if it leaves clearly
+         * less, and the careful one otherwise. */
+        other = *figure;
+        memcpy(other.corner, rough, sizeof(other.corner));
+        other.outline = rough_outline; other.holes = rough_holes; other.mirror = 0;
+        for (h = 0; h < rough_holes; ++h) other.hole[h] = rough_hole[h];
+        if (XGL_FigureDrawn(&other, gw, gh, box, inside, outside) && (!careful || other.left < figure->left - XGL_FIG_ROUGH_BETTER)) {
+            *figure = other; careful = 1;
         }
-    figure->left = plain > 0 ? (float)(drawn / plain) : 1;
+    }
+    if (!careful) return 0;
     if (figure->left > (alone ? XGL_FIG_LEFT : XGL_FIG_LEFT_ROUND)) return 0;
     /* From the region's grid to the texture's texels. */
     k = figure->outline;
@@ -823,7 +1220,7 @@ static int XGL_FigureExamine (int first, int count, const int *box, int alone, x
 XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int height,
                                      const unsigned char *palette, xgl_figure_t *figures, int most)
 {
-    static xgl_figure_t figure;
+    static xgl_figure_t figure, mended;
     static struct { int first, count, box[4], label; } region[XGL_FIG_REGIONS];
     unsigned char class_of[256];
     int x, y, count, found, first, box[4], i, r, regions, least, largest, classes, label;
@@ -861,8 +1258,14 @@ XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int
     found = 0;
     for (r = 0; r < regions; ++r) {
         if (fit[region[r].label] < XGL_FIG_OWN * all[region[r].label]) continue;
-        if (!XGL_FigureExamine(region[r].first, region[r].count, region[r].box,
-                               region[r].count >= XGL_FIG_ALONE * all[region[r].label], &figure)) continue;
+        /* As it is, and as its own mirror image if it is nearly that: the
+         * one that leaves less of its box unaccounted for. */
+        i = XGL_FigureExamine(region[r].first, region[r].count, region[r].box,
+                              region[r].count >= XGL_FIG_ALONE * all[region[r].label], 0, &figure);
+        if (i && XGL_FigureExamine(region[r].first, region[r].count, region[r].box,
+                                   region[r].count >= XGL_FIG_ALONE * all[region[r].label], 1, &mended) &&
+            mended.left <= figure.left) figure = mended;
+        if (!i) continue;
         /* Kept in order of size, the largest first. */
         if (found < most) i = found++;
         else if (figures[most - 1].area < figure.area) i = most - 1;

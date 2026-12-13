@@ -1,6 +1,5 @@
 /* Host contracts of finding a texture's figures: discs, stars and other
- * closed shapes of one color. Nothing here draws; the renderer does not
- * use the finder yet. */
+ * closed shapes of one color. Nothing here draws. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -59,6 +58,37 @@ static int star(int side, float outer, float inner, int level)
     return count;
 }
 
+/* The thick part of a ring below a level cut, open upward like a U, or
+ * open to the left when `turned`: the ring is about cx, cy (down, across
+ * when turned) between the two radii, and what lies more than `cut` above
+ * its middle is left out. Returns its texels. */
+static int crescent(unsigned char *into, int side, float cx, float cy, float outer, float inner, float cut, int turned, int level)
+{
+    int x, y, count = 0;
+    double dx, dy, d;
+    for (y = 0; y < side; ++y)
+        for (x = 0; x < side; ++x) {
+            dx = (turned ? y : x) + .5 - cx; dy = (turned ? x : y) + .5 - cy;
+            d = sqrt(dx * dx + dy * dy);
+            if (d <= outer && d >= inner && dy >= cut) { into[y * side + x] = (unsigned char)level; ++count; }
+        }
+    return count;
+}
+
+/* Whether each corner of the outline has another, or itself, as its image
+ * across the upright line (axis 0) or the level one (axis 1) at `line`. */
+static int mirrored_across(const xgl_figure_t *figure, int axis, float line)
+{
+    int i, j;
+    for (i = 0; i < figure->outline; ++i) {
+        for (j = 0; j < figure->outline; ++j)
+            if (fabs(figure->corner[j][axis] - (2 * line - figure->corner[i][axis])) < 1e-3 &&
+                fabs(figure->corner[j][!axis] - figure->corner[i][!axis]) < 1e-3) break;
+        if (j == figure->outline) return 0;
+    }
+    return 1;
+}
+
 /* The area the figure's triangles cover, and that each names corners it has. */
 static float triangles_area(const xgl_figure_t *figure)
 {
@@ -113,7 +143,7 @@ static void test_disc_across_border(void)
 
 static void test_star(void)
 {
-    int count, corners;
+    int count, corners, i, on_line;
     float area;
     fill(SIDE, GROUND);
     count = star(SIDE, 26, 11, BRIGHT);
@@ -127,6 +157,125 @@ static void test_star(void)
     area = triangles_area(&found[0]);
     assert(fabs(area - count) < .08 * count);
     assert(found[0].left < .25f);
+    /* Each of its five points has a corner: a point is thin, and is kept
+     * for how far it stands out, not for its area. */
+    for (i = 0; i < 5; ++i) {
+        double angle = 3.14159265358979 * (2 * i / 5.0 - .5), tx = 32 + 26 * cos(angle), ty = 32 + 26 * sin(angle), d, near = 99;
+        int j;
+        for (j = 0; j < corners; ++j) {
+            d = sqrt((found[0].corner[j][0] - tx) * (found[0].corner[j][0] - tx) + (found[0].corner[j][1] - ty) * (found[0].corner[j][1] - ty));
+            if (d < near) near = d;
+        }
+        assert(near < 2.5);
+    }
+    /* It is its own image left to right, and so is its outline, exactly:
+     * every corner has its like across the middle. */
+    assert(found[0].mirror == 1 && mirrored_across(&found[0], 0, 32));
+    assert(!mirrored_across(&found[0], 1, 32));
+    /* The two corners of the notch between its lower points, one texel
+     * either side of the middle, are one corner on the middle. */
+    on_line = 0;
+    for (i = 0; i < corners; ++i)
+        if (found[0].corner[i][0] == 32) { ++on_line; assert(found[0].corner[i][1] > 42 && found[0].corner[i][1] < 44); }
+    assert(on_line == 1);
+}
+
+/* A curve gets corners enough to follow it, more than the 24 an outline
+ * is first brought to, and no more than an outline may have. */
+static void test_curves(void)
+{
+    static unsigned char large[128 * 128];
+    const xgl_figure_t *figure = &found[0];
+    double mx, my, d, off, worst;
+    int count, i, j;
+    fill(SIDE, GROUND);
+    count = crescent(texels, SIDE, 32, 30, 24, 15, -8, 0, BRIGHT);
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) == 1);
+    assert(figure->kind == XGL_FIGURE_OTHER && figure->holes == 0 && figure->area >= count - 6);
+    assert(figure->outline >= 20 && figure->outline <= XGL_FIGURE_OUTLINE);
+    assert(figure->triangles == figure->outline - 2);
+    assert(fabs(triangles_area(figure) - count) < .03 * count);
+    assert(figure->mirror == 1 && mirrored_across(figure, 0, 32));
+    /* The middle of each side lies near one circle or the other; the two
+     * sides that close its ends, along the cut, are not on either. A rough
+     * straightening leaves sides a texel off. */
+    worst = 0;
+    for (i = 0; i < figure->outline; ++i) {
+        j = (i + 1) % figure->outline;
+        if (figure->corner[i][1] < 22.6f && figure->corner[j][1] < 22.6f) continue;
+        mx = .5 * (figure->corner[i][0] + figure->corner[j][0]); my = .5 * (figure->corner[i][1] + figure->corner[j][1]);
+        d = sqrt((mx - 32) * (mx - 32) + (my - 30) * (my - 30));
+        off = fabs(d - 24) < fabs(d - 15) ? fabs(d - 24) : fabs(d - 15);
+        if (off > worst) worst = off;
+    }
+    assert(worst < .75);
+    assert(figure->left < .05f);
+    /* On its side it is its own image top to bottom. */
+    fill(SIDE, GROUND);
+    count = crescent(texels, SIDE, 32, 30, 24, 15, -8, 1, BRIGHT);
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) == 1);
+    assert(figure->mirror == 2 && mirrored_across(figure, 1, 32) && !mirrored_across(figure, 0, 38));
+    assert(figure->left < .05f);
+    /* A large one has more corners than the rough 24. */
+    memset(large, GROUND, sizeof(large));
+    count = crescent(large, 128, 64, 60, 52, 36, -20, 0, BRIGHT);
+    assert(XGL_FiguresFind(large, 128, 128, palette, found, XGL_FIGURES) == 1);
+    assert(figure->outline > 24 && figure->outline <= XGL_FIGURE_OUTLINE);
+    assert(figure->triangles == figure->outline - 2 && figure->left < .03f);
+    assert(figure->mirror == 1 && mirrored_across(figure, 0, 64));
+    assert(XGL_FIGURE_OUTLINE == 40 && XGL_FIGURE_CORNERS == 56 && XGL_FIGURE_TRIANGLES <= 255);
+}
+
+/* A diamond is its own image both ways, and is drawn to its edges. */
+static void test_diamond(void)
+{
+    int x, y, count = 0;
+    fill(SIDE, GROUND);
+    for (y = 0; y < SIDE; ++y)
+        for (x = 0; x < SIDE; ++x)
+            if (abs(x - 32) + abs(y - 32) <= 13) { texels[y * SIDE + x] = BRIGHT; ++count; }
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) == 1);
+    assert(found[0].kind == XGL_FIGURE_CONVEX && found[0].mirror == 3);
+    assert(mirrored_across(&found[0], 0, 32.5f) && mirrored_across(&found[0], 1, 32.5f));
+    assert(found[0].outline == 8 && found[0].triangles == 6);
+    /* Sides through the corners of its texels, as a rough straightening
+     * lays them, leave a tenth of it undrawn. */
+    assert(found[0].left < .03f);
+    assert(fabs(triangles_area(&found[0]) - count) < .03 * count);
+}
+
+/* A figure meant as its own image, of which the art shaded one part into
+ * another color, is given that part back from its image. */
+static void test_mended(void)
+{
+    int x, y, count, shaded;
+    fill(SIDE, GROUND);
+    count = star(SIDE, 26, 11, BRIGHT);
+    shaded = 0;
+    for (y = 0; y < 30; ++y)
+        for (x = 46; x < SIDE; ++x) if (texels[y * SIDE + x] == BRIGHT) { texels[y * SIDE + x] = 150; ++shaded; }
+    assert(shaded > 30 && shaded < 60);
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) == 1);
+    /* Its own texels are what they were; its box and its outline are the
+     * whole star's. */
+    assert(found[0].area <= count - shaded && found[0].area >= count - shaded - 10);
+    assert(found[0].box[0] == 9 && found[0].box[2] == 55);
+    assert(found[0].mirror == 1 && mirrored_across(&found[0], 0, 32));
+    assert(fabs(triangles_area(&found[0]) - count) < .08 * count);
+    /* With that part gone to the ground instead, mending would draw what
+     * is not there: it is left as it is. */
+    for (y = 0; y < 30; ++y)
+        for (x = 46; x < SIDE; ++x) if (texels[y * SIDE + x] == 150) texels[y * SIDE + x] = GROUND;
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) == 1);
+    assert(found[0].mirror == 0 && found[0].box[2] == 47 && !mirrored_across(&found[0], 0, 32));
+    assert(fabs(triangles_area(&found[0]) - (count - shaded)) < .08 * count);
+    /* And one with too little of an image is no image at all. */
+    fill(SIDE, GROUND);
+    star(SIDE, 26, 11, BRIGHT);
+    for (y = 0; y < SIDE; ++y)
+        for (x = 38; x < SIDE; ++x) if (texels[y * SIDE + x] == BRIGHT) texels[y * SIDE + x] = 150;
+    assert(XGL_FiguresFind(texels, SIDE, SIDE, palette, found, XGL_FIGURES) >= 1);
+    assert(found[0].mirror == 0 && found[0].box[2] == 38);
 }
 
 static void test_ring(void)
@@ -227,6 +376,9 @@ int main(void)
     test_disc();
     test_disc_across_border();
     test_star();
+    test_curves();
+    test_diamond();
+    test_mended();
     test_ring();
     test_tiles_and_bars_have_none();
     test_rough_and_faint_have_none();

@@ -582,11 +582,25 @@ are made depends on a step of detail that follows the distance:
   so that they do not wait behind the walls of a room just entered, and
   drawn from one of their own, a quarter of `xgl_detailtris`, so that they
   are not left plain when the walls have spent theirs. Neither takes
-  anything from the walls. Doors and platforms are walls. Every box of one
+  anything from the walls. Every box of one
   model has the same meshes, so all of them in view are cut as the nearest
   asks: until 0.1.47 each asked for the cut of its own distance, and with
   one near and one far the mesh was built over every few frames and the
   near box flickered, as the shell boxes did where `demo3` begins.
+- The map's doors, platforms and buttons have the boxes' terms from 0.1.58:
+  a door is as much a landmark as a box and is seen from farther off. Until
+  then they were walls, and the doors where `e1m1` begins, well cut from
+  near by, went plain a room away. Each has at least four times the pieces
+  for its distance and twice the detail range, and their faces are built
+  and drawn from allowances of their own, as large as the boxes' and apart
+  from them, so that a door waits behind neither the walls nor the boxes.
+  And while a face of one is in range and at least 8 pixels across, it is
+  cut into no fewer than 24 pieces in all, however far off: pieces fall off
+  as the square of the distance, and a door's pattern needs a couple of
+  dozen to be known for what it is. Where the face shows the texture more
+  than once, that is 24 over the repeats for each. Unlike the boxes of one
+  model, no two doors share a mesh, and each face is cut at its own
+  distance.
 
 An animated texture keeps one division for all its frames, that of the
 frame with the most pieces, and each piece takes the color it has in the
@@ -695,10 +709,35 @@ is also looked over for such figures, the way contours are commonly found
 in pictures (`xgl_figures.c`): its colors are gathered into five or six
 classes, touching texels of one class are a region, and a region that
 stands out from its surroundings, alone of its color or round, has its
-outline followed and straightened into a polygon of at most 24 corners; a
+outline followed and brought down to a polygon of at most 40 corners; a
 disc becomes a regular polygon of 8 to 16 sides. Tiles, bars, panels and
 upright crosses are not figures and are left to the straight cuts; rock,
 vines, bricks and machinery give none.
+
+The outline is made twice from 0.1.58. A rough one of at most 24 corners,
+straightened as before, decides whether the region is a figure at all, so
+the same regions are figures as were. The one drawn is made with more care:
+corners are taken off one at a time, the one whose loss changes the outline
+least going first (the way of Visvalingam and Whyatt, with the corner's
+distance from the line that replaces it counted as well as the area lost,
+so that the thin point of a star stays), down to at most 40; and each
+corner left is put where its two sides cross, each side laid by least
+squares along the edges of texels it stands for, and moved at most half a
+texel. A curve gets evenly spaced corners that way, where the rough outline
+spent its corners unevenly and left the Quake sign of the buttons jagged.
+The rough outline is still the one drawn where it leaves clearly less of
+the texture unaccounted for.
+
+A figure that is its own mirror image across the middle of its box, left
+to right, top to bottom or both, gets an outline that is so exactly: its
+corners are taken off and placed together with their images, and a corner
+on the mirror line stays on it. The art is seldom exact: the Quake sign is
+shaded on one side, and the region found for it is lopsided by a texel or
+two. So where at least 65% of the texels of a figure and of its image
+across a line near the middle of its box belong to both, the figure is
+mended into the two together, and that is kept if it accounts for the
+texture no worse than the figure as found. A star-burst mended so loses
+the small holes at its middle, which are not alike on both sides.
 
 A figure is then carved into the texture's division: a run of cuts along
 its sides, made one after another, which takes its turn among the other
@@ -724,6 +763,17 @@ stay as they were. Replayed off the machine, `e1m1`, `e1m5` and `start`
 draw 3, 0 and 6 more wall triangles a frame with it on, and the same color
 error to a hundredth of a level: it changes a few walls, not the scene.
 
+Those counts are from before 0.1.58. Its outlines find the same figures in
+the same 30 textures of the nine shareware maps, with 595 corners among
+them where there were 485, and what the figures leave unaccounted for
+falls from 44% to 40% on average; the nine Quake signs go from 18 to 24
+corners each to 27 to 32, all mirrored. At `medium` 28 of the maps' 285
+textures are divided differently, counting each frame of a button, and one
+that had no cuts has them (`mswtch_3`); all 285 together have 5,482 pieces
+where they had 5,352. A Quake sign also holds its pieces farther off: at
+128 units `+0butnn` is cut into 50 where it was cut into 8. With
+`xgl_shapefigures 0` every division is as it was.
+
 It costs load time. On the build host, one thread, examining the textures
 of a map takes 24% (`e1m1`) to 231% (`e1m7`) longer with it on, 11 to 23
 milliseconds more a map, and 64% longer over all 314 textures at `medium`
@@ -739,7 +789,10 @@ rounding saves on the machine, whose library call is far dearer, has not
 been timed.) It has not been timed on the machine; by the one timing there
 is of the examination there, it would be some seconds more for a map whose
 textures are all new, and about four tenths less than that with a second
-processor.
+processor. The outlines of 0.1.58 add to it: on the build host, examining
+the textures of the nine shareware maps takes 11% longer than in 0.1.57
+with figures on (0.41 seconds of processor time against 0.37), and the
+same with them off. That has not been timed on the machine either.
 `xgl_shapefigures 0` takes all of it off again, and the engine reports the
 time at each map load either way. It was on at `medium` in 0.1.39 and off
 there from 0.1.40 to 0.1.45, waiting to be timed on the SPARCstation 10.
