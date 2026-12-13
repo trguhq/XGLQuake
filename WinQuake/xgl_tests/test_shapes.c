@@ -147,8 +147,12 @@ static int near_value(int value, int wanted) { return abs(value - wanted) <= 3; 
 static void check_tree(const xgl_shape_tree_t *tree)
 {
     const xgl_shape_node_t *node;
-    int i, leaves, pairs;
+    int i, leaves, pairs, halves;
     assert(tree->count >= 3 && (tree->count & 1) && tree->count <= 2 * XGL_SHAPE_PIECES - 1);
+    /* A division of mirrored halves begins with the cut between them, and
+     * every other cut is followed by its mirror image. */
+    halves = (tree->nodes[0].flags & XGL_SHAPE_AXIS) == 0 && tree->nodes[0].d * 2 == tree->width &&
+             !tree->origin[0] && (tree->count & 3) == 3;
     assert(tree->origin[0] >= 0 && tree->origin[0] < tree->width);
     assert(tree->origin[1] >= 0 && tree->origin[1] < tree->height);
     assert(tree->colors && !tree->steps_key[0] && !tree->steps_key[1]);
@@ -167,7 +171,8 @@ static void check_tree(const xgl_shape_tree_t *tree)
             /* The band's other side is cut from the far part at once. */
             ++pairs;
             assert(tree->nodes[node->child[1]].flags & XGL_SHAPE_SECOND);
-            assert(tree->nodes[node->child[1]].child[0] == node->child[1] + 1);
+            assert(tree->nodes[node->child[1]].child[0] == node->child[1] + 1 ||
+                   (halves && tree->nodes[node->child[1]].child[0] == node->child[1] + 3));
             assert(tree->nodes[node->child[1]].gain == node->gain);
         }
     }
@@ -1471,6 +1476,15 @@ static float area_beyond(const xgl_shape_piece_t *piece, int axis, float at, int
 static xgl_shape_piece_t cut_pieces[XGL_SHAPE_TRIANGLES];
 /* The most triangles check_cut allows a face. */
 static int cut_triangles = XGL_SHAPE_TRIANGLES_LEAST;
+
+/* Is this part of the division the one named, or does it hold it? */
+static int part_holds(const xgl_shape_tree_t *tree, int part, int node)
+{
+    if (part == node) return 1;
+    if (tree->nodes[part].child[0] < 0) return 0;
+    return part_holds(tree, tree->nodes[part].child[0], node) ||
+           part_holds(tree, tree->nodes[part].child[1], node);
+}
 static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *terms,
                      float (*st)[2], int count, float longest, int (*picture)(int, int))
 {
@@ -1478,7 +1492,7 @@ static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *term
     const xgl_shape_node_t *node;
     float area, face_area, low[2], high[2], dx, dy, length, along, across, fan, size, whole;
     const float *a, *b, *q;
-    int pieces, p, o, i, j, k, triangles, x, y, index, made;
+    int pieces, p, o, i, j, k, triangles, x, y, index, made, side;
     pieces = XGL_ShapeCutFace(tree, terms, st, count, longest, cut_triangles);
     if (pieces <= 0) {
         assert(!XGL_ShapePiece(0, &cut_pieces[0]));
@@ -1542,15 +1556,23 @@ static int check_cut(const xgl_shape_tree_t *tree, const xgl_shape_terms_t *term
         /* Counted from there, its middle is in the part of the division
          * it is said to be; and it runs across the repeats along just the
          * axes that no cut above that part is made on. (A part too thin
-         * to see is not cut off, so then the cuts above tell nothing.) */
+         * to see is not cut off, so then the cuts above tell nothing. And
+         * a piece too small to cut, with a cut through its very middle,
+         * lies half to each side and is said to be either.) */
         if (!(terms->thin > 0)) {
             made = 0;
             for (index = 0; index != piece->node;) {
                 node = &tree->nodes[index];
                 assert(node->child[0] >= 0);
                 made |= (node->flags & XGL_SHAPE_AXIS) == 2 ? 3 : 1 << (node->flags & XGL_SHAPE_AXIS);
-                index = node->child[node->a * (piece->middle[0] - piece->begin[0]) +
-                                    node->b * (piece->middle[1] - piece->begin[1]) >= node->d];
+                size = node->a * (piece->middle[0] - piece->begin[0]) +
+                       node->b * (piece->middle[1] - piece->begin[1]);
+                side = size >= node->d;
+                if (fabs(size - node->d) < .01f && !part_holds(tree, node->child[side], piece->node)) {
+                    assert(piece_area(piece) < 12.01f);
+                    side = !side;
+                }
+                index = node->child[side];
             }
             assert(piece->across == (~made & 3));
         }
@@ -2330,12 +2352,484 @@ static void test_large_textures(void)
     XGL_ShapesClear();
 }
 
+/* A double door, 128 texels by 96, with grain: its jambs, the gap where
+ * the leaves meet, and on each leaf either a panel and a plate or, braced,
+ * a brace across a corner and a panel. The right leaf is six levels
+ * lighter, or by as much as door_light says. The plate, or the braced
+ * door's panel, may be on one leaf only: 1 the left, 2 the right. With
+ * door_bars the unbraced door has a row of four bars alike along the foot
+ * of each leaf. */
+static int door_grain, door_braced, door_one_side, door_light = 6, door_bars;
+static int door(int x, int y)
+{
+    int from = x < 64 ? x : 127 - x, light = x < 64 ? 0 : door_light, value;
+    int both = !door_one_side || (door_one_side == 1) == (x < 64);
+    if (from >= 60) value = 10;
+    else if (from < 6) value = 40;
+    else if (!door_braced) {
+        if (from >= 16 && from < 40 && y >= 16 && y < 52) value = 200 + light;
+        else if (from >= 44 && from < 56 && y >= 60 && y < 80 && both) value = 150 + light;
+        else if (door_bars && y >= 84 && y < 92 && from >= 10 && from < 58 && (from - 10) % 12 < 5) value = 220 + light;
+        else value = 100 + light;
+    } else {
+        if (y - from > 40 && from >= 10 && from < 50) value = 200 + light;
+        else if (from >= 20 && from < 44 && y >= 8 && y < 30 && both) value = 40;
+        else value = 110 + light;
+    }
+    return value + grain(x, y, door_grain);
+}
+static int door_doubled(int x, int y) { return door(x / 2, y / 2); }
+static int rows_of_four(int x, int y) { (void)x; return y & 4 ? 60 : 200; }
+
+static void set_figure_box(int index, int x0, int y0, int x1, int y1)
+{
+    xgl_shape_figure[index].box[0] = x0; xgl_shape_figure[index].box[1] = y0;
+    xgl_shape_figure[index].box[2] = x1; xgl_shape_figure[index].box[3] = y1;
+}
+
+static texture_t *make_door(int index, int grain_most, int braced, int one_side)
+{
+    door_grain = grain_most; door_braced = braced; door_one_side = one_side; door_light = 6; door_bars = 0;
+    return make(index, 128, 96, door);
+}
+
+/* Whether a division is of mirrored halves: it begins with the cut down
+ * the middle, at the texture's own border, and every other cut has its
+ * mirror image. */
+static int is_mirrored(const xgl_shape_tree_t *tree)
+{
+    return (tree->nodes[0].flags & XGL_SHAPE_AXIS) == 0 && tree->nodes[0].d * 2 == tree->width &&
+           !tree->origin[0] && (tree->count & 3) == 3;
+}
+
+/* A part of the left half and its mirror image in the right, cut for cut
+ * all the way down. A level cut is the same in both. A tilted one leans
+ * the other way. An upright one is at the mirrored place with its parts
+ * changed over, and the thinner of them with it: counted in
+ * mirrored_thin, where it changed sides. An upright band is cut off from
+ * the other side: first what was beyond it, then the band; so its two
+ * cuts are as wide as the parts they now leave, not as their twins. */
+static int mirrored_thin;
+static void check_twins(const xgl_shape_tree_t *tree, int left, int right)
+{
+    const xgl_shape_node_t *near = &tree->nodes[left], *far = &tree->nodes[right], *second, *other;
+    float w = (float)tree->width;
+    assert((near->child[0] < 0) == (far->child[0] < 0));
+    if (near->child[0] < 0) return;
+    assert(near->gain == far->gain && (near->flags & XGL_SHAPE_AXIS) == (far->flags & XGL_SHAPE_AXIS));
+    if (near->flags & XGL_SHAPE_AXIS) {
+        assert(near->flags == far->flags && near->width == far->width && far->b == near->b && far->a == -near->a);
+        assert(fabs(far->d - (near->d - near->a * w)) < .001f);
+        check_twins(tree, near->child[0], far->child[0]);
+        check_twins(tree, near->child[1], far->child[1]);
+        return;
+    }
+    assert(far->a == 1 && far->b == 0);
+    if (!(near->flags & XGL_SHAPE_PAIRED)) {
+        assert(!(far->flags & XGL_SHAPE_PAIRED) && far->d == w - near->d && near->width == far->width);
+        assert(!(near->flags & XGL_SHAPE_THIN_FAR) || !(far->flags & XGL_SHAPE_THIN_FAR));
+        if (!(near->flags & XGL_SHAPE_THIN_FAR) && (far->flags & XGL_SHAPE_THIN_FAR)) ++mirrored_thin;
+        check_twins(tree, near->child[0], far->child[1]);
+        check_twins(tree, near->child[1], far->child[0]);
+        return;
+    }
+    second = &tree->nodes[near->child[1]]; other = &tree->nodes[far->child[1]];
+    assert((far->flags & XGL_SHAPE_PAIRED) && (second->flags & XGL_SHAPE_SECOND) && (other->flags & XGL_SHAPE_SECOND));
+    assert(!(second->flags & XGL_SHAPE_AXIS) && !(other->flags & XGL_SHAPE_AXIS));
+    assert(second->d > near->d && far->d == w - second->d && other->d == w - near->d);
+    assert(second->gain == near->gain && other->gain == near->gain);
+    check_twins(tree, second->child[1], far->child[0]);
+    check_twins(tree, second->child[0], other->child[0]);
+    check_twins(tree, near->child[0], other->child[1]);
+}
+
+/* A division of mirrored halves: at every step of detail the pieces of the
+ * right half are those of the left, mirrored, piece for piece. Returns how
+ * many steps there are. */
+static int check_mirrored(const xgl_shape_tree_t *tree)
+{
+    static short twin[2 * XGL_SHAPE_PIECES], back[2 * XGL_SHAPE_PIECES];
+    int pieces, cuts, last, steps, x, y, a, b;
+    assert(is_mirrored(tree));
+    check_tree(tree);
+    check_twins(tree, 1, 2);
+    /* Whatever is cut, the halves are cut apart first: the cut down the
+     * middle is worth as much as any. */
+    for (a = 1; a < tree->count; ++a)
+        assert(tree->nodes[a].child[0] < 0 || tree->nodes[0].gain >= tree->nodes[a].gain);
+    last = -1; steps = 0;
+    for (pieces = 1; pieces <= XGL_SHAPE_PIECES; ++pieces) {
+        cuts = tree->cuts[pieces];
+        if (cuts == last) continue;
+        last = cuts; ++steps;
+        /* No step shows the cut down the middle alone, which shows
+         * nothing, or a cut without its mirror image. */
+        assert(!cuts || (cuts >= 3 && (cuts & 1)));
+        memset(twin, -1, sizeof(twin)); memset(back, -1, sizeof(back));
+        for (y = 0; y < tree->height; ++y)
+            for (x = 0; x < tree->width / 2; ++x) {
+                a = node_under(tree, 2 * cuts, x, y);
+                b = node_under(tree, 2 * cuts, tree->width - 1 - x, y);
+                assert(cuts ? a != b : !a && !b);
+                assert(twin[a] < 0 || twin[a] == b);
+                assert(back[b] < 0 || back[b] == a);
+                twin[a] = (short)b; back[b] = (short)a;
+            }
+    }
+    assert((tree->cuts[XGL_SHAPE_PIECES] + 1) * 2 == tree->count + 1 || tree->count > 2 * XGL_SHAPE_PIECES - 3);
+    return steps;
+}
+
+static void test_mirrored(void)
+{
+    static double halves[XGL_SHAPE_PIECES + 1], whole[XGL_SHAPE_PIECES + 1];
+    static double sum[2 * XGL_SHAPE_PIECES];
+    static int texels[2 * XGL_SHAPE_PIECES];
+    xgl_shape_tree_t *tree, *plain, *second, *doubled;
+    xgl_shape_terms_t all;
+    texture_t *texture;
+    float st[4][2];
+    static byte right[2 * XGL_SHAPE_PIECES];
+    double lighter, darker, area, other_area, lean;
+    int i, x, y, calls, upright, tilted, bands, pieces;
+    XGL_ShapesClear();
+    XGL_ShapesJudge(0);
+    XGL_ShapesFigures(0);
+    all.most = 2 * (XGL_SHAPE_PIECES - 1); all.worth = 0; all.thin = 0;
+
+    /* The first look: block by block against the block opposite. Rows of
+     * 0 and of 100 on the left, and the same lighter by so much on the
+     * right: by 45 it is its own mirror image still, by 47 no longer. */
+    for (i = 0; i < 2; ++i) {
+        for (y = 0; y < 16; ++y)
+            for (x = 0; x < 64; ++x) images[0].texels[y * 64 + x] = (byte)((y & 4 ? 100 : 0) + (x >= 32 ? 45 + 2 * i : 0));
+        assert(XGL_ShapeMirrored(images[0].texels, 64, 16) == !i);
+    }
+    /* What lies on one side only counts for much; and the sides must
+     * divide into blocks, the texture be 32 texels across at least and no
+     * more than the examination holds. */
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x) images[0].texels[y * 64 + x] = (byte)(x < 32 && y < 32 ? 200 : 60);
+    assert(!XGL_ShapeMirrored(images[0].texels, 64, 64));
+    make(1, 64, 64, rows_of_four);
+    assert(XGL_ShapeMirrored(images[1].texels, 64, 64));
+    make(1, 32, 64, rows_of_four);
+    assert(XGL_ShapeMirrored(images[1].texels, 32, 64));
+    make(1, 64, 60, rows_of_four);
+    assert(XGL_ShapeMirrored(images[1].texels, 64, 60));
+    make(1, 256, 8, rows_of_four);
+    assert(XGL_ShapeMirrored(images[1].texels, 256, 8));
+    make(1, 24, 64, rows_of_four);
+    assert(!XGL_ShapeMirrored(images[1].texels, 24, 64));
+    make(1, 60, 64, rows_of_four);
+    assert(!XGL_ShapeMirrored(images[1].texels, 60, 64));
+    make(1, 64, 62, rows_of_four);
+    assert(!XGL_ShapeMirrored(images[1].texels, 64, 62));
+    make(1, 264, 8, rows_of_four);
+    assert(!XGL_ShapeMirrored(images[1].texels, 264, 8));
+    make(1, 64, 264, rows_of_four);
+    assert(!XGL_ShapeMirrored(images[1].texels, 64, 264));
+    /* One color is no one's mirror image. */
+    make(1, 64, 64, flat);
+    assert(!XGL_ShapeMirrored(images[1].texels, 64, 64));
+
+    /* The rule: the mirrored division's error, summed over the numbers of
+     * pieces both come to from four up, within the share of the other's;
+     * and its last within the share of the other's last. */
+    for (i = 0; i <= XGL_SHAPE_PIECES; ++i) halves[i] = whole[i] = -1;
+    halves[1] = whole[1] = 1000;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    halves[2] = 5000; whole[2] = 10; whole[3] = 10;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    halves[4] = 115; whole[4] = 100;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    halves[4] = 117;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    /* Summed: a worse start is made up for by an equal end. An odd number
+     * of pieces, which halves never come to, is not counted. */
+    halves[4] = 130; halves[6] = 100; whole[5] = 1; whole[6] = 100;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    halves[4] = 134;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    /* An end too far from the other's end is refused whatever the sum. */
+    halves[4] = 70; halves[6] = 120;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    /* What one alone comes to is not summed, but is where it ends. */
+    halves[4] = 100; halves[6] = 100; halves[8] = 100; halves[10] = 100;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    whole[7] = 86;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    whole[7] = 87;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    whole[7] = -1; whole[8] = 100; halves[8] = -1; halves[10] = 400;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+    halves[10] = 115;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    /* The sum ends at the first number one of them does not come to. */
+    for (i = 0; i <= XGL_SHAPE_PIECES; ++i) halves[i] = whole[i] = -1;
+    halves[4] = whole[4] = 100; halves[6] = 100;
+    halves[8] = 300; whole[8] = 100; halves[10] = 100; whole[9] = 100;
+    assert(XGL_ShapeMirrorFits(halves, whole));
+    whole[6] = 100;
+    assert(!XGL_ShapeMirrorFits(halves, whole));
+
+    /* The door as a picture is divided as two mirrored halves: the left
+     * leaf's cuts and their mirror images, each leaf in its own colors. */
+    assert(xgl_shape_mirror == 0);
+    texture = make_door(0, 24, 0, 0);
+    plain = XGL_ShapeMakeTree(images[0].texels, 128, 96, 1);
+    assert(plain && !is_mirrored(plain));
+    XGL_ShapesMirror(1);
+    assert(xgl_shape_mirror == 1);
+    XGL_ShapesSchedule(texture, 1);
+    XGL_ShapesExamineScheduled();
+    tree = XGL_TextureShapes(texture);
+    mirrored_thin = 0;
+    assert(tree && check_mirrored(tree) >= 20);
+    assert(mirrored_thin >= 2);
+    assert(tree->width == 128 && tree->height == 96 && tree->nodes[0].d == 64 && tree->shades);
+    upright = tilted = bands = 0;
+    for (i = 0; i < tree->count; ++i) {
+        if (tree->nodes[i].child[0] < 0) continue;
+        upright += (tree->nodes[i].flags & XGL_SHAPE_AXIS) == 0;
+        tilted += (tree->nodes[i].flags & XGL_SHAPE_AXIS) == 2;
+        bands += (tree->nodes[i].flags & (XGL_SHAPE_PAIRED | XGL_SHAPE_AXIS)) == XGL_SHAPE_PAIRED;
+    }
+    /* Among them upright bands, whose mirror images are bands too. */
+    assert(upright >= 9 && (upright & 1) && !tilted && bands >= 2 && !(bands & 1));
+    /* Each piece is the color of the texture where it lies: the right
+     * leaf's pieces are lighter than the left's by the six levels. */
+    memset(sum, 0, sizeof(sum)); memset(texels, 0, sizeof(texels)); memset(right, 0, sizeof(right));
+    for (y = 0; y < 96; ++y)
+        for (x = 0; x < 128; ++x) {
+            i = node_at(tree, x, y);
+            sum[i] += images[0].texels[y * 128 + x]; ++texels[i];
+            right[i] = (byte)(x >= 64);
+        }
+    lighter = darker = area = other_area = 0; pieces = 0;
+    for (i = 3; i < tree->count; ++i) {
+        if (tree->nodes[i].child[0] >= 0) continue;
+        assert(texels[i] > 0);
+        ++pieces;
+        assert(tree->colors[3 * i + 1] == tree->colors[3 * i] && tree->colors[3 * i + 2] == tree->colors[3 * i]);
+        if (texels[i] < 48) continue;
+        assert(fabs(tree->colors[3 * i] - sum[i] / texels[i]) <= 6);
+        /* The jambs and the gap are lit alike. */
+        if (sum[i] / texels[i] < 80) continue;
+        if (right[i]) { lighter += (double)tree->colors[3 * i] * texels[i]; area += texels[i]; }
+        else { darker += (double)tree->colors[3 * i] * texels[i]; other_area += texels[i]; }
+    }
+    assert(pieces == (tree->count + 1) / 2 && area > 3000 && other_area > 3000);
+    assert(lighter / area - darker / other_area > 4 && lighter / area - darker / other_area < 8);
+    /* A wall cut along it: every piece in its place, at every detail. */
+    set_square(st, -40, 30, 140);
+    cut_triangles = XGL_SHAPE_TRIANGLES;
+    assert(check_cut(tree, &all, st, 4, 256, NULL) > (tree->count + 1) / 2);
+    all.most = 2 * tree->cuts[12];
+    assert(check_cut(tree, &all, st, 4, 256, NULL) >= 12);
+    all.most = 2 * (XGL_SHAPE_PIECES - 1);
+    cut_triangles = XGL_SHAPE_TRIANGLES_LEAST;
+    /* The other copy of the examination divides it the same. */
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 128, 96, 1);
+    assert(second);
+    same_tree(tree, second);
+    free_tree(second);
+
+    /* As a wall material it is divided as any other, mirror image or not;
+     * and with the setting off, as a picture too. */
+    second = XGL_ShapeMakeTree(images[0].texels, 128, 96, 0);
+    assert(second && !is_mirrored(second));
+    check_tree(second);
+    free_tree(second);
+    calls = texel_calls;
+    XGL_ShapesMirror(1);
+    assert(XGL_TextureShapes(texture) == tree && texel_calls == calls);
+    XGL_ShapesMirror(0);
+    XGL_ShapesSchedule(texture, 1);
+    XGL_ShapesExamineScheduled();
+    tree = XGL_TextureShapes(texture);
+    assert(tree && texel_calls == calls + 1 && !is_mirrored(tree));
+    same_tree(tree, plain);
+    XGL_ShapesMirror(7);
+    assert(xgl_shape_mirror == 1);
+    XGL_ShapesSchedule(texture, 1);
+    XGL_ShapesExamineScheduled();
+    tree = XGL_TextureShapes(texture);
+    assert(tree && texel_calls == calls + 2 && is_mirrored(tree));
+    free_tree(plain);
+
+    /* The braced door: the brace's slanting cut is mirrored with the
+     * rest. */
+    make_door(1, 24, 1, 0);
+    tree = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    assert(tree);
+    check_mirrored(tree);
+    tilted = 0;
+    for (i = 3; i < tree->count; ++i) {
+        if (tree->nodes[i].child[0] < 0 || (tree->nodes[i].flags & XGL_SHAPE_AXIS) != 2) continue;
+        ++tilted;
+        /* One of each pair leans each way. */
+        lean = tree->nodes[i].a * tree->nodes[i].b;
+        assert(lean != 0);
+        bands = 0;
+        for (x = 3; x < tree->count; ++x)
+            if (tree->nodes[x].child[0] >= 0 && (tree->nodes[x].flags & XGL_SHAPE_AXIS) == 2 &&
+                tree->nodes[x].gain == tree->nodes[i].gain && tree->nodes[x].a * tree->nodes[x].b == -lean) ++bands;
+        assert(bands >= 1);
+    }
+    assert(tilted >= 2 && !(tilted & 1));
+    set_square(st, 10, -50, 140);
+    cut_triangles = XGL_SHAPE_TRIANGLES;
+    assert(check_cut(tree, &all, st, 4, 256, NULL) > (tree->count + 1) / 2);
+    cut_triangles = XGL_SHAPE_TRIANGLES_LEAST;
+    second = XGL_ShapeMakeTreeSecond(images[1].texels, 128, 96, 1);
+    assert(second);
+    same_tree(tree, second);
+    free_tree(second);
+    free_tree(tree);
+    /* Bars alike along the foot of each leaf are matched pieces in a
+     * division of halves as in any other: a step of detail shows all four
+     * of a leaf or none, and those of both leaves together. */
+    door_grain = 24; door_braced = 0; door_one_side = 0; door_bars = 1;
+    make(1, 128, 96, door);
+    door_bars = 0;
+    tree = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    assert(tree);
+    check_mirrored(tree);
+    upright = tilted = bands = 0;
+    for (pieces = 1; pieces <= XGL_SHAPE_PIECES; ++pieces) {
+        x = y = 0;
+        for (i = 0; i < 4; ++i) {
+            x += tree->colors[3 * node_under(tree, 2 * tree->cuts[pieces], 12 + 12 * i, 88)] > 200;
+            y += tree->colors[3 * node_under(tree, 2 * tree->cuts[pieces], 115 - 12 * i, 88)] > 200;
+        }
+        assert((x == 0 || x == 4) && y == x);
+        if (x) ++upright; else ++tilted;
+        /* A count of cuts that would have stopped among them. */
+        x = 0;
+        if (2 * pieces + 1 < tree->count)
+            for (i = 0; i < 4; ++i)
+                x += tree->colors[3 * node_under(tree, 2 * (2 * pieces + 1), 12 + 12 * i, 88)] > 200;
+        if (x > 0 && x < 4) ++bands;
+    }
+    assert(upright > 0 && tilted > 0 && bands >= 1);
+    free_tree(tree);
+    /* With its panel on the right leaf only, where the left leaf's cuts
+     * know nothing of it, it is divided as any other: as it is with the
+     * setting off. */
+    make_door(1, 24, 1, 2);
+    assert(XGL_ShapeMirrored(images[1].texels, 128, 96));
+    tree = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    XGL_ShapesMirror(0);
+    second = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    XGL_ShapesMirror(1);
+    assert(tree && second && !is_mirrored(tree));
+    same_tree(tree, second);
+    free_tree(second);
+    free_tree(tree);
+    /* And with one leaf in shadow, fifty levels darker: its cuts would
+     * mirror, but it does not look its own mirror image and is not tried. */
+    door_grain = 24; door_braced = 0; door_one_side = 0; door_light = -50;
+    make(1, 128, 96, door);
+    door_light = 6;
+    assert(!XGL_ShapeMirrored(images[1].texels, 128, 96));
+    tree = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    assert(tree && !is_mirrored(tree));
+    free_tree(tree);
+    /* So is the door without grain: its jambs are one piece across the
+     * border, which halves would make two of, and the few pieces it has
+     * are too few for that. */
+    make_door(1, 0, 0, 0);
+    assert(XGL_ShapeMirrored(images[1].texels, 128, 96));
+    tree = XGL_ShapeMakeTree(images[1].texels, 128, 96, 1);
+    assert(tree && !is_mirrored(tree) && tree->origin[0]);
+    free_tree(tree);
+
+    /* A door too large to examine as it is, is divided in its smaller
+     * copy as halves and the halves made its size. */
+    door_grain = 24; door_braced = 0; door_one_side = 0;
+    texture = make(2, 256, 192, door_doubled);
+    XGL_ShapesSchedule(texture, 1);
+    XGL_ShapesExamineScheduled();
+    doubled = XGL_TextureShapes(texture);
+    assert(doubled);
+    assert(XGL_ShapeReduction(256, 192) == 1 && is_mirrored(doubled));
+    texture = make(3, 512, 192, door_doubled);
+    assert(XGL_ShapeReduction(512, 192) == 2);
+    /* Twice the door side by side is not one door. */
+    XGL_ShapesSchedule(texture, 1);
+    XGL_ShapesExamineScheduled();
+    tree = XGL_TextureShapes(texture);
+    assert(!tree || !is_mirrored(tree) || tree->nodes[0].d == 256);
+
+    /* Figures and halves, in a texture 64 texels across. A figure across
+     * the middle or the border forbids halves. */
+    memset(xgl_shape_figure, 0, sizeof(xgl_shape_figure));
+    set_figure_box(0, 28, 10, 36, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == -1);
+    set_figure_box(0, 60, 10, 68, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == -1);
+    set_figure_box(0, -4, 10, 4, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == -1);
+    /* One that reaches the middle and no further does not. */
+    set_figure_box(0, 20, 10, 32, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == 1 && xgl_shape_figure[0].box[0] == 20);
+    /* One of the right half and its mirror image in the left are one
+     * figure, the left one, with what was known of it. */
+    set_figure_box(0, 44, 10, 56, 20);
+    set_figure_box(1, 8, 10, 20, 20);
+    xgl_shape.figure_width[0] = 3; xgl_shape.figure_width[1] = 5;
+    assert(XGL_ShapeMirrorFigures(2, 64) == 1);
+    assert(xgl_shape_figure[0].box[0] == 8 && xgl_shape_figure[0].box[2] == 20 && xgl_shape.figure_width[0] == 5);
+    /* Two texels out of place it is its image still; four it is not, to
+     * the side or up and down. Nor is one with nothing opposite. */
+    set_figure_box(0, 46, 12, 58, 22);
+    set_figure_box(1, 8, 10, 20, 20);
+    assert(XGL_ShapeMirrorFigures(2, 64) == 1);
+    set_figure_box(0, 48, 10, 60, 20);
+    set_figure_box(1, 8, 10, 20, 20);
+    assert(XGL_ShapeMirrorFigures(2, 64) == -1 && xgl_shape_figure[0].box[0] == 48);
+    set_figure_box(0, 44, 14, 56, 24);
+    assert(XGL_ShapeMirrorFigures(2, 64) == -1);
+    set_figure_box(0, 44, 10, 56, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == -1);
+    /* One of the left half alone is kept: the right half is cut as if it
+     * had it, and the division judged on that. */
+    assert(XGL_ShapeMirrorFigures(1, 64) == -1);
+    set_figure_box(0, 8, 10, 20, 20);
+    assert(XGL_ShapeMirrorFigures(1, 64) == 1);
+    assert(XGL_ShapeMirrorFigures(0, 64) == 0);
+
+    /* A figure that lies across the middle is not cut in two for it: the
+     * division stays as it would be. */
+    XGL_ShapesFigures(1);
+    XGL_ShapesClear();
+    assert(xgl_shape_mirror == 1);
+    make(4, 64, 64, figure_disc);
+    assert(XGL_ShapeMirrored(images[4].texels, 64, 64));
+    tree = XGL_ShapeMakeTree(images[4].texels, 64, 64, 1);
+    XGL_ShapesMirror(0);
+    second = XGL_ShapeMakeTree(images[4].texels, 64, 64, 1);
+    assert(tree && second && !is_mirrored(tree) && !figure_wrong(tree, figure_disc));
+    same_tree(tree, second);
+    free_tree(second);
+    free_tree(tree);
+    XGL_ShapesFigures(0);
+    XGL_ShapesClear();
+    /* As the tests before this one left things. */
+    assert(xgl_shape_mirror == 0);
+}
+
 int main(void)
 {
     int i;
     main_thread = pthread_self();
     for (i = 0; i < 256; ++i)
         xgl_palette[i * 3] = xgl_palette[i * 3 + 1] = xgl_palette[i * 3 + 2] = (byte)i;
+    /* The pictures of these tests are mostly their own mirror images, and
+     * the tests are of the ordinary division: test_mirrored has the other. */
+    assert(xgl_shape_mirror == 1);
+    XGL_ShapesMirror(0);
     test_what_has_shapes();
     test_bands_origin_and_slopes();
     test_animated_frames();
@@ -2351,6 +2845,7 @@ int main(void)
     test_figures();
     test_pictures();
     test_large_textures();
+    test_mirrored();
     puts("XGL texture shape contracts passed");
     return 0;
 }

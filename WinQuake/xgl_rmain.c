@@ -30,6 +30,7 @@ extern cvar_t xgl_subdivide, xgl_detailtris, xgl_detaildistance, xgl_detailbuild
 extern cvar_t xgl_detailerror, xgl_detailface, xgl_detailedge, xgl_detaildensity;
 extern cvar_t xgl_shapes, xgl_shapeworth, xgl_shapedensity, xgl_shapereach, xgl_shapeshade, xgl_shapegrain;
 extern cvar_t xgl_flatwall, xgl_detailcache, xgl_shapeface, xgl_shapefigures, xgl_shapepictures;
+extern cvar_t xgl_shapemirror;
 void V_SetContentsColor(int contents);
 
 void R_InitTextures (void)
@@ -260,6 +261,7 @@ void R_Init (void)
     Cvar_RegisterVariable(&xgl_shapegrain);
     Cvar_RegisterVariable(&xgl_shapefigures);
     Cvar_RegisterVariable(&xgl_shapepictures);
+    Cvar_RegisterVariable(&xgl_shapemirror);
     Cmd_AddCommand("timerefresh", XGL_TimeRefresh_f);
     Cmd_AddCommand("xgl_quality", XGL_Quality_f);
     Cmd_AddCommand("pointfile", R_ReadPointFile_f);

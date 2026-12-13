@@ -208,6 +208,7 @@ static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xg
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
 static float xgl_cache_figures;
 static float xgl_cache_pictures;
+static float xgl_cache_mirror;
 static float xgl_cache_flat, xgl_cache_shapeface;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
@@ -294,6 +295,10 @@ cvar_t xgl_shapefigures = {"xgl_shapefigures", "1", false, false, 0, NULL};
  * a smooth mesh: see XGL_ShapesSchedule. 0: every texture is judged as a
  * wall material. */
 cvar_t xgl_shapepictures = {"xgl_shapepictures", "1", false, false, 0, NULL};
+/* 1: a picture that is its own mirror image left to right, as most doors
+ * are, is divided as two mirrored halves where that fits it about as well:
+ * see XGL_ShapesMirror. 0: every texture is divided as a whole. */
+cvar_t xgl_shapemirror = {"xgl_shapemirror", "1", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
@@ -2758,7 +2763,8 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_shapeface != xgl_shapeface.value ||
            xgl_cache_grain != xgl_shapegrain.value ||
            xgl_cache_figures != xgl_shapefigures.value ||
-           xgl_cache_pictures != xgl_shapepictures.value;
+           xgl_cache_pictures != xgl_shapepictures.value ||
+           xgl_cache_mirror != xgl_shapemirror.value;
 }
 
 /* Which faces make up each wall: those in one plane, facing one way, with
@@ -2982,11 +2988,14 @@ static void XGL_WorldSetup (void)
     xgl_cache_grain = xgl_shapegrain.value;
     xgl_cache_figures = xgl_shapefigures.value;
     xgl_cache_pictures = xgl_shapepictures.value;
+    xgl_cache_mirror = xgl_shapemirror.value;
     /* Which textures have shapes depends on how those with grain are
      * judged: if that has changed they are all examined again, below. */
     XGL_ShapesJudge(xgl_shapegrain.value);
     /* And on whether they are looked over for figures. */
     XGL_ShapesFigures(xgl_shapefigures.value != 0);
+    /* And on whether those that mirror are divided as mirrored halves. */
+    XGL_ShapesMirror(xgl_shapemirror.value != 0);
     /* The steps of detail worked out for the old settings no longer hold. */
     ++xgl_shape_key;
     if (!xgl_cached_world || xgl_cached_world->numsurfaces <= 0) return;

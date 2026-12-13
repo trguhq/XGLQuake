@@ -276,6 +276,12 @@ void XGL_ShapesJudge(float grain);
  * rune, and divided along them where that describes the texture better.
  * When it changes, every division is forgotten. */
 void XGL_ShapesFigures(int on);
+/* Whether a picture that is nearly its own mirror image, left to right, is
+ * divided in one half and the cuts mirrored into the other, so that the
+ * two halves of a door are cut alike. It is, where that fits the texture
+ * about as well as dividing it whole; wall materials never are. Changing
+ * it forgets every division. */
+void XGL_ShapesMirror(int on);
 /* A new map's textures are loaded: forget the divisions of those that have
  * gone or changed, and keep the rest. */
 void XGL_ShapesSweep(void);

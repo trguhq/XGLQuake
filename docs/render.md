@@ -96,6 +96,7 @@ fared.
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
 | `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
 | `xgl_shapepictures` | 1 | Judge a wall texture that the map shows whole, such as a door, a sign, a switch or a window, as a picture: its walls are cut along shapes whenever the pieces are no worse than a smooth mesh. 0 judges every texture as a wall material; see [texture shapes](#texture-shapes). |
+| `xgl_shapemirror` | 1 | Divide a picture that is its own mirror image, left to right, as two mirrored halves where that fits it about as well as dividing it whole, so that the two leaves of a door are cut alike. 0 divides every texture as a whole; see [texture shapes](#texture-shapes). |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -122,10 +123,10 @@ fared.
 Changing `xgl_subdivide`, `xgl_detailerror`, `xgl_detailedge`,
 `xgl_detailface`, `xgl_detaildensity`, `xgl_shapes`, `xgl_shapeworth`,
 `xgl_shapedensity` or `xgl_shapeshade` rebuilds the mesh cache. Textures
-are not examined again for it. Changing `xgl_shapegrain` or
-`xgl_shapefigures` rebuilds it too, and has every wall texture examined
-again as when the map loaded: which of them have shapes, and how they are
-divided, was settled the other way. Changing `xgl_shapepictures` rebuilds
+are not examined again for it. Changing `xgl_shapegrain`,
+`xgl_shapefigures` or `xgl_shapemirror` rebuilds it too, and has every wall
+texture examined again as when the map loaded: which of them have shapes,
+and how they are divided, was settled the other way. Changing `xgl_shapepictures` rebuilds
 it as well, and has the textures the map shows whole examined again.
 
 Settings in configuration files or command-line options override these
@@ -479,6 +480,56 @@ Each wall texture is examined once, while the map loads:
   Quake sign of `start` gets 12 pieces that show its plate and none of
   its letters: they are too faint against their ground for any cut.
   Nothing else is divided differently. Computed off the machine, as above.
+- A picture that is its own mirror image is divided as two mirrored
+  halves, from 0.1.61. Divided as a whole, each leaf of a double door got
+  cuts of its own, and a face or a sign came out lopsided. A picture is
+  first divided as any other. If it then looks its own mirror image left
+  to right, it is divided a second time: cut down the middle, one half
+  divided, and every cut repeated as its mirror image in the other half.
+  Each piece still takes its color from its own side of the texture, so a
+  door lit from one side stays so. The second division is kept if it is
+  about as near the texture as the first, and otherwise the first stands.
+  `xgl_shapemirror 0` divides every texture as a whole, as before.
+
+  - The first look compares the texture's blocks of four texels square
+    with the blocks opposite: they may differ by about a third of how they
+    differ from the texture's mean color, squared, so grain and a light
+    from one side do not count against it. The texture must be 32 texels
+    wide at least.
+  - "About as near" is within 16% in squared color error, summed over
+    every number of pieces both divisions come to, and again with every
+    cut each has. Mirrored halves spend a cut on the middle, and two
+    pieces on whatever lies across it or runs the width of the texture.
+    That is nothing to a double door, whose leaves meet there, and too
+    much for a panel with one thing in its middle, a lamp or a single
+    button, which therefore stays as it was. The 16% is what the shareware
+    textures showed and is not derived from anything: within it the doors,
+    faces and signs looked better mirrored, and beyond it nothing did.
+  - A texture with figures is divided as halves only if no figure lies
+    across the middle or the border and those of one half match those of
+    the other.
+  - Wall materials are never divided so: the eye does not look for a
+    mirror image in brick laid side by side. Only left and right are
+    tried, not top and bottom.
+
+  In the nine shareware maps and the item boxes 31 textures are divided as
+  halves: nine of the twelve large doors and arches, the oval window, the
+  crucified figure of `e1m8`, three demon faces, the five frames of the
+  square button, two slipgate grilles, the switch with the Q on it, two
+  key plates, a crate top and half a dozen panels and box sides. None
+  gains or loses shapes. Over the 23 of them that are not animated, the
+  color error of the pieces rises by 1.4% on average and 4.9% at most, and
+  they have 8.5% more pieces, since a division as halves more often uses
+  all 96. What is lost is whatever one side has and the other has not: a
+  key's teeth, the rounded holes down one side of a grille. Examining the
+  maps' textures takes about a tenth longer on the build host, each such
+  texture being divided twice; that has not been timed on a SPARC.
+  Computed off the machine, as above.
+
+  An animated texture is drawn with the division of whichever of its
+  frames has the most cuts, as before, so it is divided as halves only if
+  that frame is: the floor switch and the shootable button have a frame
+  that would be, and are not.
 
 In the shareware episode this selects between none and nearly half of a
 map's wall area: about 44% in `e1m1`, 35% in `e1m5`, 18% in `start`, 15% in

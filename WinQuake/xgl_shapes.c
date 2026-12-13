@@ -88,6 +88,22 @@ xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int hei
  * within that: a side of 2048 texels at most. */
 #define XGL_SHAPE_REDUCE_MOST 8
 #define XGL_SHAPE_NODES (2 * XGL_SHAPE_PIECES)
+/* A texture is taken for its own mirror image, left to right, when the
+ * mean colors of its blocks of four texels square differ from those of the
+ * blocks opposite by no more than this share of how they differ from the
+ * texture's mean, both squared: grain and a light from one side then do
+ * not count against it. That is only a first look: such a texture is
+ * divided both ways, and the mirrored division is kept when it is no more
+ * than XGL_SHAPE_MIRROR_FIT times as far from the texture as the ordinary
+ * one, in squared error summed over every number of pieces both come to
+ * from four up, and no more than that with every cut each has. Mirrored
+ * halves spend a cut on the middle, and two pieces on whatever lies across
+ * it; that is nothing to a double door, whose leaves meet there, and too
+ * much for a panel with one thing in its middle. The share is what the
+ * shareware textures showed: within it the doors, faces and signs came out
+ * better mirrored, and beyond it nothing did. */
+#define XGL_SHAPE_MIRROR_NEAR .35
+#define XGL_SHAPE_MIRROR_FIT 1.16
 /* No part is cut thinner than this many texels along an axis. */
 #define XGL_SHAPE_LEAST 2
 /* A cut must remove this much squared error per texel of the repeat to be
@@ -220,10 +236,25 @@ extern int xgl_shape_figures;
 int xgl_shape_figures;
 #endif
 
+/* Whether a texture that is its own mirror image, left to right, is divided
+ * in one half only and the cuts mirrored into the other. Set by
+ * XGL_ShapesMirror, and like the grain never while a texture is being
+ * examined. */
+#ifdef XGL_SHAPES_SECOND
+extern int xgl_shape_mirror;
+#else
+int xgl_shape_mirror = 1;
+#endif
+
 static struct {
     int width, height, count;
     /* Whether the texture in hand is judged as a picture. */
     int picture;
+    /* Whether it is divided as two mirrored halves: the repeat is cut down
+     * the middle first, part 1 is the near half and the only one cut
+     * further, and part 2, the far half, has the same cuts mirrored when
+     * the division is done. See XGL_ShapeMirrored. */
+    int mirror;
     /* The grain of the texture, as a mean square: worked out only when
      * textures are judged by it. */
     double grain;
@@ -1483,7 +1514,13 @@ static int XGL_ShapeDivide (double smooth)
     xgl_shape_part_t *part, *rest_part;
     double whole, rest, pieces_error, plain_error, texels, stop_gain, gained;
     int i, best, leaves, pass, tilt, worse, first, judged, structured, enough, w, h, figure, added, cut;
+    int twice, nodes_most;
     w = xgl_shape.width; h = xgl_shape.height;
+    /* Of mirrored halves only one is cut here: each cut made stands for
+     * two, and gains twice, and there is room for half as many. leaves and
+     * rest are of the whole repeat as it will be. */
+    twice = xgl_shape.mirror ? 2 : 1;
+    nodes_most = xgl_shape.mirror ? XGL_SHAPE_NODES / 2 + 1 : XGL_SHAPE_NODES;
     texels = 3.0 * w * h;
     /* As many pieces as the triangles of the smooth mesh would pay for. */
     enough = (int)(2 * XGL_ShapeCells(w) * XGL_ShapeCells(h) / XGL_SHAPE_PIECE_TRIANGLES);
@@ -1515,7 +1552,24 @@ static int XGL_ShapeDivide (double smooth)
             xgl_shape.figure_pending[i] = (byte)(xgl_shape.figure_gain[i] >= XGL_SHAPE_STOP * w * h &&
                                                  xgl_shape.figure_gain[i] >= stop_gain);
         }
-        while (leaves < XGL_SHAPE_PIECES && xgl_shape.count + 2 <= XGL_SHAPE_NODES) {
+        if (xgl_shape.mirror) {
+            /* The cut between the halves, whatever it gains; the far half
+             * is never cut. */
+            part = &xgl_shape.part[0];
+            part->a = 1; part->b = 0; part->d = (float)(w / 2); part->d2 = 0;
+            part->axis = 0; part->band = 0; part->gain = part->total = 0;
+            XGL_ShapeTake(1, 0, 0);
+            XGL_ShapeTake(2, 0, 1);
+            part->child[0] = 1; part->child[1] = 2;
+            xgl_shape.count = 3; leaves = 2;
+            rest = XGL_ShapeError(xgl_shape.part[1].sum, xgl_shape.part[1].n) +
+                   XGL_ShapeError(xgl_shape.part[2].sum, xgl_shape.part[2].n);
+            part->gain = part->total = (float)(whole - rest);
+            pieces_error = sqrt((rest > 0 ? rest : 0) / texels);
+            XGL_ShapeBest(1);
+            if (tilt) XGL_ShapeCorner(1);
+        }
+        while (leaves + twice <= XGL_SHAPE_PIECES && xgl_shape.count + 2 <= nodes_most) {
             XGL_AudioUpdate();
             best = -1;
             for (i = 0; i < xgl_shape.count; ++i)
@@ -1530,7 +1584,7 @@ static int XGL_ShapeDivide (double smooth)
                  * before the verdict in any case. */
                 xgl_shape.figure_pending[figure] = 0;
                 first = xgl_shape.count;
-                added = XGL_ShapeFigureCarve(figure, XGL_SHAPE_PIECES - leaves, &gained);
+                added = XGL_ShapeFigureCarve(figure, (XGL_SHAPE_PIECES - leaves) / twice, &gained);
                 if (added && (gained / added < XGL_SHAPE_STOP * w * h || gained / added < stop_gain)) {
                     /* Among the cuts made already it gains too little. */
                     XGL_ShapeFigureUndo(first);
@@ -1540,7 +1594,7 @@ static int XGL_ShapeDivide (double smooth)
                 xgl_shape.figure_run[xgl_shape.carved][0] = (short)((first - 1) / 2 + 1);
                 xgl_shape.figure_run[xgl_shape.carved][1] = (short)((xgl_shape.count - 1) / 2);
                 ++xgl_shape.carved;
-                leaves += added; rest -= gained;
+                leaves += twice * added; rest -= twice * gained;
                 for (i = first; i < xgl_shape.count; ++i) {
                     if (xgl_shape.part[i].child[0] >= 0) continue;
                     XGL_ShapeBest(i);
@@ -1557,9 +1611,9 @@ static int XGL_ShapeDivide (double smooth)
             XGL_ShapeTake(first, best, 0);
             XGL_ShapeTake(first + 1, best, 1);
             part->child[0] = (short)first; part->child[1] = (short)(first + 1);
-            xgl_shape.count += 2; ++leaves;
-            rest -= part->total;
-            if (part->band && xgl_shape.count + 2 <= XGL_SHAPE_NODES) {
+            xgl_shape.count += 2; leaves += twice;
+            rest -= twice * part->total;
+            if (part->band && xgl_shape.count + 2 <= nodes_most) {
                 /* The band's other side, cut from the far part at once. */
                 rest_part = &xgl_shape.part[first + 1];
                 rest_part->a = part->a; rest_part->b = part->b; rest_part->d = part->d2;
@@ -1576,7 +1630,7 @@ static int XGL_ShapeDivide (double smooth)
                     XGL_ShapeCorner(first);
                     XGL_ShapeCorner(xgl_shape.count); XGL_ShapeCorner(xgl_shape.count + 1);
                 }
-                xgl_shape.count += 2; ++leaves;
+                xgl_shape.count += 2; leaves += twice;
             } else {
                 part->band = 0;
                 XGL_ShapeBest(first); XGL_ShapeBest(first + 1);
@@ -1704,12 +1758,258 @@ static void XGL_ShapeMatched (byte *parted)
     }
 }
 
-/* Examine one texture. Returns its division, or NULL when it has no shapes
- * worth following or there was no memory to look. parted, for
- * XGL_SHAPE_PIECES numbers of cuts, says where a step of detail may not
- * end: see XGL_ShapeMatched. */
-static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int height, int picture,
-                                           int *origin, int *count, byte **colors, byte *parted)
+/* Whether a texture is nearly its own mirror image, left to right: see
+ * XGL_SHAPE_MIRROR_NEAR. Its sides must divide into blocks. */
+static int XGL_ShapeMirrored (const byte *texels, int width, int height)
+{
+    static unsigned int block[(XGL_SHAPE_SIDE / 4) * (XGL_SHAPE_SIDE / 4)][3];
+    const unsigned int *near, *far;
+    const byte *rgb;
+    unsigned int *sum;
+    double mean[3], apart, spread, off;
+    int across, down, x, y, c;
+    if (width < 32 || (width & 7) || (height & 3) || width > XGL_SHAPE_SIDE || height > XGL_SHAPE_SIDE) return 0;
+    across = width / 4; down = height / 4;
+    memset(block, 0, (size_t)across * down * sizeof(block[0]));
+    mean[0] = mean[1] = mean[2] = 0;
+    for (y = 0; y < height; ++y)
+        for (x = 0; x < width; ++x) {
+            rgb = xgl_palette + 3 * texels[y * width + x];
+            sum = block[(y >> 2) * across + (x >> 2)];
+            sum[0] += rgb[0]; sum[1] += rgb[1]; sum[2] += rgb[2];
+            mean[0] += rgb[0]; mean[1] += rgb[1]; mean[2] += rgb[2];
+        }
+    for (c = 0; c < 3; ++c) mean[c] /= across * down;
+    apart = spread = 0;
+    for (y = 0; y < down; ++y)
+        for (x = 0; x < across / 2; ++x) {
+            near = block[y * across + x]; far = block[y * across + across - 1 - x];
+            for (c = 0; c < 3; ++c) {
+                off = (double)near[c] - far[c]; apart += off * off;
+                off = near[c] - mean[c]; spread += off * off;
+                off = far[c] - mean[c]; spread += off * off;
+            }
+        }
+    return spread > 0 && apart <= XGL_SHAPE_MIRROR_NEAR * spread;
+}
+
+/* The figures found in a texture that is to be divided as mirrored halves:
+ * those of the near half are kept, and their number returned; those of
+ * the far half are their mirror images and come of themselves. -1, and
+ * every figure as it was, when the texture cannot be divided so for its
+ * figures: one lies across the middle or the border, where the halves
+ * meet, or one of the far half has none like it in the near half. */
+static int XGL_ShapeMirrorFigures (int count, int width)
+{
+    const xgl_figure_t *figure, *other;
+    float middle, place, level;
+    int i, j, k, kept;
+    for (i = 0; i < count; ++i) {
+        figure = &xgl_shape_figure[i];
+        for (k = -1; k <= 3; ++k)
+            if (figure->box[0] < k * width * .5f && figure->box[2] > k * width * .5f) return -1;
+    }
+    for (i = 0; i < count; ++i) {
+        figure = &xgl_shape_figure[i];
+        middle = (figure->box[0] + figure->box[2]) * .5f;
+        middle -= width * (float)floor(middle / width);
+        if (middle < width * .5f) continue;
+        level = (figure->box[1] + figure->box[3]) * .5f;
+        for (j = 0; j < count; ++j) {
+            other = &xgl_shape_figure[j];
+            place = (other->box[0] + other->box[2]) * .5f;
+            place -= width * (float)floor(place / width);
+            if (place < width * .5f && fabs(width - middle - place) <= 2 &&
+                fabs((other->box[1] + other->box[3]) * .5f - level) <= 2) break;
+        }
+        if (j == count) return -1;
+    }
+    kept = 0;
+    for (i = 0; i < count; ++i) {
+        figure = &xgl_shape_figure[i];
+        middle = (figure->box[0] + figure->box[2]) * .5f;
+        middle -= width * (float)floor(middle / width);
+        if (middle >= width * .5f) continue;
+        if (kept != i) {
+            xgl_shape_figure[kept] = xgl_shape_figure[i];
+            xgl_shape.figure_width[kept] = xgl_shape.figure_width[i];
+        }
+        ++kept;
+    }
+    return kept;
+}
+
+/* How far the division just made is from the texture with each number of
+ * pieces, 1 to XGL_SHAPE_PIECES, as its cuts were made: the squared error
+ * of the pieces each in its mean color, and less than nothing for a number
+ * it does not come to. A mirrored division comes only to even numbers, a
+ * cut and its mirror image at a time, and its far half is measured as it
+ * is, not as the near half would have it. */
+static void XGL_ShapeCurve (double *curve)
+{
+    static double near[XGL_SHAPE_NODES], far[XGL_SHAPE_NODES], gained[XGL_SHAPE_NODES];
+    const xgl_shape_part_t *part;
+    const short (*span)[2];
+    const unsigned int *from, *to;
+    double sum[4];
+    int i, y, c, n, first, pieces, w = xgl_shape.width;
+    for (i = 0; i <= XGL_SHAPE_PIECES; ++i) curve[i] = -1;
+    for (i = 0; i < xgl_shape.count; ++i) {
+        part = &xgl_shape.part[i];
+        near[i] = XGL_ShapeError(part->sum, part->n);
+        far[i] = 0;
+        if (!xgl_shape.mirror || i == 0 || i == 2) continue;
+        /* The same texels, mirrored. */
+        span = XGL_SHAPE_SPANS(i);
+        sum[0] = sum[1] = sum[2] = sum[3] = 0; n = 0;
+        for (y = part->y0; y < part->y1; ++y) {
+            if (span[y][0] >= span[y][1]) continue;
+            from = XGL_SHAPE_ROW(w - span[y][1], y); to = XGL_SHAPE_ROW(w - span[y][0], y);
+            for (c = 0; c < 4; ++c) sum[c] += to[c] - from[c];
+            n += span[y][1] - span[y][0];
+        }
+        far[i] = XGL_ShapeError(sum, n);
+    }
+    first = xgl_shape.mirror ? 3 : 1;
+    for (i = 0; i < xgl_shape.count; ++i) {
+        part = &xgl_shape.part[i];
+        if (part->child[0] < first) continue;
+        gained[(part->child[0] - first) / 2] = near[i] - near[part->child[0]] - near[part->child[1]] +
+                                               far[i] - far[part->child[0]] - far[part->child[1]];
+    }
+    curve[1] = near[0];
+    pieces = 1;
+    if (xgl_shape.mirror) {
+        if (xgl_shape.count < 3) return;
+        curve[2] = near[1] + near[2];
+        pieces = 2;
+    }
+    for (i = 0; first + 2 * i + 1 < xgl_shape.count; ++i) {
+        n = pieces + (xgl_shape.mirror ? 2 : 1);
+        if (n > XGL_SHAPE_PIECES) break;
+        curve[n] = curve[pieces] - gained[i];
+        pieces = n;
+    }
+}
+
+/* A part as a node of the division. */
+static void XGL_ShapeNode (xgl_shape_node_t *node, int index)
+{
+    const xgl_shape_part_t *part = &xgl_shape.part[index];
+    float near_width, far_width;
+    node->a = part->a; node->b = part->b; node->d = part->d;
+    node->gain = part->gain; node->width = 0;
+    node->child[0] = part->child[0]; node->child[1] = part->child[1];
+    node->flags = part->axis;
+    if (part->child[0] < 0) return;
+    if (part->paired) node->flags |= XGL_SHAPE_PAIRED;
+    if (part->second) node->flags |= XGL_SHAPE_SECOND;
+    near_width = XGL_ShapeWidth(&xgl_shape.part[part->child[0]]);
+    far_width = XGL_ShapeWidth(&xgl_shape.part[part->child[1]]);
+    if (far_width < near_width) { node->flags |= XGL_SHAPE_THIN_FAR; node->width = far_width; }
+    else node->width = near_width;
+    /* A figure's cuts are all as wide as the figure: where it is
+     * too small to see, none of them is made. */
+    if (part->figure && xgl_shape.figures) node->width = xgl_shape.figure_width[part->figure - 1];
+}
+
+/* A mirrored division is made from the parts of one that cut the near half
+ * only. Its first node is the cut between the halves, with a half either
+ * side; then every cut of the near half is followed by its mirror image in
+ * the far half, so that no number of cuts shows more of one half than a
+ * cut more of the other. This is where the node of a part goes, in the
+ * near half or as its mirror image in the far one. */
+static int XGL_ShapeMirrorSlot (int index, int far)
+{
+    if (index < 3) return far ? 2 : 1;
+    return 3 + 4 * ((index - 3) >> 1) + ((index - 3) & 1) + (far ? 2 : 0);
+}
+
+static struct {
+    xgl_shape_node_t *nodes;
+    byte *colors;
+} xgl_shape_mirrored;
+
+/* The width of a cut whose two parts are this wide, and which is thinner;
+ * a figure's cut keeps the figure's width. */
+static void XGL_ShapeMirrorWidth (xgl_shape_node_t *node, float near_width, float far_width, int figure)
+{
+    node->flags &= ~XGL_SHAPE_THIN_FAR;
+    if (far_width < near_width) node->flags |= XGL_SHAPE_THIN_FAR;
+    if (!figure) node->width = far_width < near_width ? far_width : near_width;
+}
+
+/* Put a part's node, and those of all it is cut into, in their places in
+ * a mirrored division: as they are for the near half, mirrored for the far
+ * one. A level cut is its own mirror image. A tilted one leans the other
+ * way. An upright one stays upright, at the mirrored place, and its parts
+ * change sides, since the far part of any cut is the one at the greater
+ * place: with a band, that turns the two cuts about, so that the first
+ * cuts off what was the far part and the second parts band and near part.
+ * (A band too thin to see is then drawn with the part beyond it in one half
+ * and with the part before it in the other: out by its own width, which is
+ * what cannot be seen.) */
+static void XGL_ShapeMirrorCopy (int from, int to, int far)
+{
+    const xgl_shape_part_t *part = &xgl_shape.part[from], *second, *one, *two;
+    xgl_shape_node_t *node = &xgl_shape_mirrored.nodes[to], *other;
+    float w = (float)xgl_shape.width, width;
+    int first, band, x0, x1, y0, y1, longer, figure;
+    XGL_ShapeNode(node, from);
+    memcpy(xgl_shape_mirrored.colors + 3 * to, part->color, 3);
+    if (part->child[0] < 0) return;
+    first = XGL_ShapeMirrorSlot(part->child[0], far);
+    node->child[0] = (short)first; node->child[1] = (short)(first + 1);
+    if (!far || part->axis) {
+        if (far && part->axis == 2) { node->a = -part->a; node->d = part->d - part->a * w; }
+        XGL_ShapeMirrorCopy(part->child[0], first, far);
+        XGL_ShapeMirrorCopy(part->child[1], first + 1, far);
+        return;
+    }
+    figure = part->figure && xgl_shape.figures;
+    if (!part->paired) {
+        node->d = w - part->d;
+        XGL_ShapeMirrorCopy(part->child[1], first, 1);
+        XGL_ShapeMirrorCopy(part->child[0], first + 1, 1);
+        XGL_ShapeMirrorWidth(node, XGL_ShapeWidth(&xgl_shape.part[part->child[1]]),
+                             XGL_ShapeWidth(&xgl_shape.part[part->child[0]]), figure);
+        return;
+    }
+    second = &xgl_shape.part[part->child[1]];
+    band = XGL_ShapeMirrorSlot(second->child[0], 1);
+    one = &xgl_shape.part[second->child[0]]; two = &xgl_shape.part[part->child[0]];
+    /* The band and the near part together, which the first cut now leaves
+     * on its far side. */
+    x0 = one->x0 < two->x0 ? one->x0 : two->x0; x1 = one->x1 > two->x1 ? one->x1 : two->x1;
+    y0 = one->y0 < two->y0 ? one->y0 : two->y0; y1 = one->y1 > two->y1 ? one->y1 : two->y1;
+    longer = x1 - x0 > y1 - y0 ? x1 - x0 : y1 - y0;
+    width = longer > 0 ? (float)(one->n + two->n) / longer : 0;
+    node->d = w - second->d;
+    XGL_ShapeMirrorCopy(second->child[1], first, 1);
+    XGL_ShapeMirrorWidth(node, XGL_ShapeWidth(&xgl_shape.part[second->child[1]]), width, figure);
+    other = &xgl_shape_mirrored.nodes[first + 1];
+    XGL_ShapeNode(other, part->child[1]);
+    memcpy(xgl_shape_mirrored.colors + 3 * (first + 1), part->color, 3);
+    other->d = w - part->d;
+    other->child[0] = (short)band; other->child[1] = (short)(band + 1);
+    XGL_ShapeMirrorCopy(second->child[0], band, 1);
+    XGL_ShapeMirrorCopy(part->child[0], band + 1, 1);
+    XGL_ShapeMirrorWidth(other, XGL_ShapeWidth(one), XGL_ShapeWidth(two), second->figure && xgl_shape.figures);
+}
+
+/* Divide one texture, as a whole or, with mirror, as two mirrored halves.
+ * Returns its division, or NULL when it has no shapes worth following,
+ * when it cannot be divided as halves for its figures, or when there was
+ * no memory to look. parted, for XGL_SHAPE_PIECES numbers of cuts, says
+ * where a step of detail may not end: see XGL_ShapeMatched. curve is
+ * XGL_ShapeCurve's account of the division. *figures is how many figures
+ * the texture was found to have: dividing it as a whole says, and dividing
+ * it as halves, which must come second, is told, so that they are looked
+ * for once. The colors of a mirrored division are only near what they
+ * should be, those of the near half for both. */
+static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int height, int picture, int mirror,
+                                             int *origin, int *count, byte **colors, byte *parted, double *curve,
+                                             int *figures)
 {
     xgl_shape_part_t *part;
     xgl_shape_node_t *nodes, *node;
@@ -1718,11 +2018,19 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     double *table, *above;
     void *memory;
     double smooth, plain_rest;
-    float near_width, far_width;
     size_t texel_bytes, row_bytes, table_bytes, span_bytes;
-    int x, y, c, i, k, sx, sy, structured, plain, found, kept_count;
+    int x, y, c, i, k, sx, sy, structured, plain, found, kept_count, cuts;
     void *kept;
     size_t part_bytes, kept_bytes;
+    byte inner[XGL_SHAPE_PIECES];
+    /* Mirrored halves only if the figures allow. They are where the
+     * division as a whole left them. */
+    xgl_shape.mirror = mirror != 0;
+    found = -1;
+    if (xgl_shape.mirror) {
+        found = *figures ? XGL_ShapeMirrorFigures(*figures, width) : 0;
+        if (found < 0) return NULL;
+    }
     texel_bytes = (size_t)width * height * sizeof(xgl_shape.texel[0]);
     row_bytes = (size_t)(width + 1) * height * sizeof(xgl_shape.row[0]);
     table_bytes = (size_t)(width + 1) * (height + 1) * sizeof(xgl_shape.table[0]);
@@ -1737,7 +2045,8 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     xgl_shape.width = width; xgl_shape.height = height;
     xgl_shape.picture = picture != 0;
     XGL_ShapeLines(texels, width, height);
-    origin[0] = XGL_ShapeOrigin(xgl_shape_columns, width, height);
+    /* Mirrored halves meet at the middle and at the border as it is. */
+    origin[0] = xgl_shape.mirror ? 0 : XGL_ShapeOrigin(xgl_shape_columns, width, height);
     origin[1] = XGL_ShapeOrigin(xgl_shape_rows, height, width);
     xgl_shape.origin[0] = origin[0]; xgl_shape.origin[1] = origin[1];
     part = &xgl_shape.part[0];
@@ -1777,8 +2086,8 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     nodes = NULL;
     smooth = XGL_ShapeSmooth();
     xgl_shape.figures = 0;
-    structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
-    found = xgl_shape_figures ? XGL_ShapeFiguresFind(texels, width, height) : 0;
+    structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
+    if (found < 0) *figures = found = xgl_shape_figures ? XGL_ShapeFiguresFind(texels, width, height) : 0;
     if (found) {
         /* Again with its figures carved in; and if that is no nearer the
          * texture, as it was: the division just made is put by for that,
@@ -1792,7 +2101,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
             memcpy((byte *)kept + part_bytes, xgl_shape.span, kept_bytes);
         }
         xgl_shape.figures = found;
-        structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+        structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
         if (!structured || !xgl_shape.carved || (plain && xgl_shape.rest >= plain_rest)) {
             xgl_shape.figures = 0;
             xgl_shape.carved = 0;
@@ -1803,50 +2112,123 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
                 xgl_shape.count = kept_count;
                 xgl_shape.rest = plain_rest;
                 structured = 1;
-            } else structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= 3;
+            } else structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
         }
         free(kept);
     }
+    if (structured) XGL_ShapeCurve(curve);
+    /* Mirrored, every node of the near half but its first has another in
+     * the far half, and the cut between the halves comes before both. */
+    cuts = (xgl_shape.count - 3) / 2;
+    *count = xgl_shape.mirror ? 3 + 4 * cuts : xgl_shape.count;
     if (structured) {
-        nodes = (xgl_shape_node_t *)malloc((size_t)xgl_shape.count * sizeof(*nodes));
-        *colors = (byte *)malloc((size_t)xgl_shape.count * 3);
+        nodes = (xgl_shape_node_t *)malloc((size_t)*count * sizeof(*nodes));
+        *colors = (byte *)malloc((size_t)*count * 3);
         if (!nodes || !*colors) {
             free(nodes); free(*colors);
             nodes = NULL; *colors = NULL;
         }
     }
     if (nodes) {
-        *count = xgl_shape.count;
-        for (i = 0; i < xgl_shape.count; ++i) {
+        for (i = 1; i < xgl_shape.count; ++i) {
             if ((i & 15) == 15) XGL_AudioUpdate();
-            part = &xgl_shape.part[i]; node = &nodes[i];
-            if (i) XGL_ShapeBodyColor(i);
-            node->a = part->a; node->b = part->b; node->d = part->d;
-            node->gain = part->gain; node->width = 0;
-            node->child[0] = part->child[0]; node->child[1] = part->child[1];
-            memcpy(*colors + 3 * i, part->color, 3);
-            node->flags = part->axis;
-            if (part->child[0] < 0) continue;
-            if (part->paired) node->flags |= XGL_SHAPE_PAIRED;
-            if (part->second) node->flags |= XGL_SHAPE_SECOND;
-            near_width = XGL_ShapeWidth(&xgl_shape.part[part->child[0]]);
-            far_width = XGL_ShapeWidth(&xgl_shape.part[part->child[1]]);
-            if (far_width < near_width) { node->flags |= XGL_SHAPE_THIN_FAR; node->width = far_width; }
-            else node->width = near_width;
-            /* A figure's cuts are all as wide as the figure: where it is
-             * too small to see, none of them is made. */
-            if (part->figure && xgl_shape.figures) node->width = xgl_shape.figure_width[part->figure - 1];
+            XGL_ShapeBodyColor(i);
         }
-        XGL_ShapeMatched(parted);
-        /* And no step of detail ends among them. */
+        if (!xgl_shape.mirror) {
+            for (i = 0; i < xgl_shape.count; ++i) {
+                XGL_ShapeNode(&nodes[i], i);
+                memcpy(*colors + 3 * i, xgl_shape.part[i].color, 3);
+            }
+        } else {
+            node = &nodes[0];
+            XGL_ShapeNode(node, 0);
+            memcpy(*colors, xgl_shape.part[0].color, 3);
+            /* Whatever is cut, the halves are cut apart first. */
+            for (i = 1; i < xgl_shape.count; ++i)
+                if (xgl_shape.part[i].child[0] >= 0 && xgl_shape.part[i].gain > node->gain)
+                    node->gain = xgl_shape.part[i].gain;
+            xgl_shape_mirrored.nodes = nodes; xgl_shape_mirrored.colors = *colors;
+            XGL_ShapeMirrorCopy(1, 1, 0);
+            XGL_ShapeMirrorCopy(1, 2, 1);
+        }
+        XGL_ShapeMatched(inner);
+        /* And no step of detail ends among a figure's cuts. */
         if (xgl_shape.figures)
             for (i = 0; i < xgl_shape.carved; ++i)
                 for (k = xgl_shape.figure_run[i][0]; k < xgl_shape.figure_run[i][1]; ++k)
-                    if (k < XGL_SHAPE_PIECES) parted[k] = 1;
+                    if (k < XGL_SHAPE_PIECES) inner[k] = 1;
+        if (!xgl_shape.mirror) memcpy(parted, inner, sizeof(inner));
+        else {
+            /* Nor after the cut between the halves alone, which shows
+             * nothing, nor between a cut and its mirror image. After
+             * both it may end where it might have in the near half. */
+            memset(parted, 1, XGL_SHAPE_PIECES);
+            parted[0] = 0;
+            for (k = 1; k <= cuts && 2 * k + 1 < XGL_SHAPE_PIECES; ++k) parted[2 * k + 1] = inner[1 + k];
+        }
     }
     free(memory);
     xgl_shape.table = NULL; xgl_shape.texel = NULL; xgl_shape.row = NULL; xgl_shape.span = NULL;
     return nodes;
+}
+
+/* Whether a mirrored division is near enough the texture beside the
+ * ordinary one, by their curves: see XGL_SHAPE_MIRROR_FIT. */
+static int XGL_ShapeMirrorFits (const double *mirrored, const double *whole)
+{
+    double sum, other, last, other_last;
+    int pieces, steps;
+    sum = other = 0; steps = 0;
+    for (pieces = 4; pieces <= XGL_SHAPE_PIECES; pieces += 2) {
+        if (mirrored[pieces] < 0 || whole[pieces] < 0) break;
+        sum += mirrored[pieces]; other += whole[pieces];
+        ++steps;
+    }
+    if (!steps || sum > XGL_SHAPE_MIRROR_FIT * other) return 0;
+    /* And with every cut each has: it must not end plainer for giving up
+     * sooner. */
+    last = other_last = 0;
+    for (pieces = 1; pieces <= XGL_SHAPE_PIECES; ++pieces) {
+        if (mirrored[pieces] >= 0) last = mirrored[pieces];
+        if (whole[pieces] >= 0) other_last = whole[pieces];
+    }
+    return last <= XGL_SHAPE_MIRROR_FIT * other_last;
+}
+
+/* Examine one texture. Returns its division, or NULL when it has no shapes
+ * worth following or there was no memory to look. parted is as for
+ * XGL_ShapeAnalyseAs. mirror says whether a texture that is its own mirror
+ * image may be divided as two mirrored halves, and *mirrored whether this
+ * one was. It is first divided as any other; then, if it has shapes and
+ * looks its own mirror image, as halves, and that is kept if it is near
+ * enough the texture: see XGL_SHAPE_MIRROR_FIT. */
+static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int height, int picture, int mirror,
+                                           int *origin, int *count, byte **colors, byte *parted, int *mirrored)
+{
+    static double whole[XGL_SHAPE_PIECES + 1], halves[XGL_SHAPE_PIECES + 1];
+    xgl_shape_node_t *nodes, *other;
+    byte *other_colors;
+    byte other_parted[XGL_SHAPE_PIECES];
+    int other_origin[2], other_count, figures;
+    *mirrored = 0;
+    figures = 0;
+    nodes = XGL_ShapeAnalyseAs(texels, width, height, picture, 0, origin, count, colors, parted, whole, &figures);
+    if (!nodes || !mirror || !XGL_ShapeMirrored(texels, width, height)) return nodes;
+    other_colors = NULL;
+    other = XGL_ShapeAnalyseAs(texels, width, height, picture, 1, other_origin, &other_count, &other_colors,
+                               other_parted, halves, &figures);
+    if (!other) return nodes;
+    if (!XGL_ShapeMirrorFits(halves, whole)) {
+        free(other); free(other_colors);
+        return nodes;
+    }
+    free(nodes); free(*colors);
+    *colors = other_colors;
+    origin[0] = other_origin[0]; origin[1] = other_origin[1];
+    *count = other_count;
+    memcpy(parted, other_parted, sizeof(other_parted));
+    *mirrored = 1;
+    return other;
 }
 
 /* Where the steps of detail end among a division's cuts: see `cuts` in
@@ -1939,6 +2321,17 @@ void XGL_ShapesJudge (float grain)
     /* Which textures have shapes was settled under the other judgement. */
     XGL_ShapesClear();
     xgl_shape_grain = grain;
+}
+
+/* Whether a texture that is its own mirror image is divided as two
+ * mirrored halves from now on. */
+void XGL_ShapesMirror (int on)
+{
+    on = on != 0;
+    if (on == xgl_shape_mirror) return;
+    /* Every division was made the other way. */
+    XGL_ShapesClear();
+    xgl_shape_mirror = on;
 }
 
 /* Whether textures are looked over for closed figures from now on. */
@@ -2358,7 +2751,7 @@ XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height, int picture)
     const byte *rgb;
     byte *reduced;
     double sum[3];
-    int by, i;
+    int by, i, mirrored;
     by = XGL_ShapeReduction(width, height);
     if (!by) return NULL;
     tree = (xgl_shape_tree_t *)calloc(1, sizeof(*tree));
@@ -2371,8 +2764,11 @@ XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height, int picture)
             return NULL;
         }
     }
+    /* Mirrored halves are for pictures: a door, a face, a sign. The eye
+     * does not look for them in a wall material, laid side by side. */
     tree->nodes = XGL_ShapeAnalyse(reduced ? reduced : texels, width / by, height / by, picture,
-                                   tree->origin, &tree->count, &tree->colors, parted);
+                                   picture && xgl_shape_mirror, tree->origin, &tree->count, &tree->colors,
+                                   parted, &mirrored);
     free(reduced);
     if (!tree->nodes) {
         free(tree);
@@ -2393,9 +2789,10 @@ XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height, int picture)
     XGL_ShapeRuns(tree, parted);
     /* How each piece's color runs across it. Without memory for that the
      * pieces are each of one color; and those of a texture examined in a
-     * smaller copy are then the copy's. */
+     * smaller copy are then the copy's, and those of a mirrored division
+     * the near half's for both halves. */
     tree->shades = (xgl_shape_shade_t *)malloc((size_t)tree->count * sizeof(*tree->shades));
-    if (by > 1 && XGL_ShapeColorNodes(tree, texels, tree->colors, tree->shades)) {
+    if ((by > 1 || mirrored) && XGL_ShapeColorNodes(tree, texels, tree->colors, tree->shades)) {
         /* The whole repeat is its plain mean, as XGL_ShapeAnalyse has it. */
         sum[0] = sum[1] = sum[2] = 0;
         for (i = 0; i < width * height; ++i) {

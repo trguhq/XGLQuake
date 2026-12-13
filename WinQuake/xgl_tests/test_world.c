@@ -665,6 +665,9 @@ static void setup_world(void)
     /* Textures the map shows whole are pictures, as things stand. The test
      * map says nothing of its textures but in the test of that. */
     xgl_shapepictures.value = 1;
+    /* And divided as wholes: the pictures of these tests are mostly their
+     * own mirror images, and the tests are of the ordinary division. */
+    xgl_shapemirror.value = 0;
     xgl_flatwall.value = 0; average_calls = 0; xgl_shapeface.value = 0;
     shape_texels[0] = shape_texels[1] = NULL; texel_calls = 0; printed[0] = 0;
     share_seconds = share_calls = 0;
@@ -4468,6 +4471,17 @@ static void test_shape_grain_setting(void)
     assert(texel_calls == calls + 2);
     begin_frame();
     assert(texel_calls == calls + 2);
+    /* And so is dividing those that mirror as mirrored halves. */
+    xgl_shapemirror.value = 1;
+    begin_frame();
+    assert(texel_calls == calls + 3);
+    begin_frame();
+    assert(texel_calls == calls + 3);
+    xgl_shapemirror.value = 0;
+    begin_frame();
+    assert(texel_calls == calls + 4);
+    begin_frame();
+    assert(texel_calls == calls + 4);
     XGL_WorldShutdown();
 }
 
