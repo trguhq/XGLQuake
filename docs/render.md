@@ -95,6 +95,7 @@ fared.
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
 | `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
+| `xgl_shapepictures` | 1 | Judge a wall texture that the map shows whole, such as a door, a sign, a switch or a window, as a picture: its walls are cut along shapes whenever the pieces are no worse than a smooth mesh. 0 judges every texture as a wall material; see [texture shapes](#texture-shapes). |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
 | `xgl_flatwall` | 1 | 1 (the default from XGLQuake 0.1.31): a wall that is not cut along its texture's shapes is drawn in one color, the mean color of its whole texture, instead of the texture's color sampled at each vertex. The wall is lit at every vertex as before; only the texture color is flat, and its triangles are placed by the light alone (see [world detail](#world-detail)). Walls cut along shapes (`xgl_shapes`) are unaffected and still preferred. 0 samples the texture at each vertex, as before 0.1.30. Changing it rebuilds the wall meshes. Not saved in `config.cfg`. |
 | `xgl_alias_subdivide` | 1 | Alias subdivision depth, 0–2; distant models use less. The weapon in hand and the flames of torches have their own settings. |
@@ -124,7 +125,8 @@ Changing `xgl_subdivide`, `xgl_detailerror`, `xgl_detailedge`,
 are not examined again for it. Changing `xgl_shapegrain` or
 `xgl_shapefigures` rebuilds it too, and has every wall texture examined
 again as when the map loaded: which of them have shapes, and how they are
-divided, was settled the other way.
+divided, was settled the other way. Changing `xgl_shapepictures` rebuilds
+it as well, and has the textures the map shows whole examined again.
 
 Settings in configuration files or command-line options override these
 defaults.
@@ -417,6 +419,39 @@ Each wall texture is examined once, while the map loads:
   second way: there is nothing to tell by. Rock, brick and most wood and
   rough metal pass neither way and are drawn as before. `xgl_shapegrain 0`
   judges every texture the first way only, as before 0.1.18.
+- A picture is judged more kindly than a wall material, from 0.1.59. Doors,
+  signs, switches, windows and faces were turned down by the two rules
+  above although they are what most needs shapes: every large door, arch
+  and window of the shareware maps but one was drawn as a smooth mesh.
+  What tells such a texture from brick or plate is how the map uses it. A
+  material is laid over walls, repeat after repeat; a picture is shown
+  whole. So when a map loads, the texels that each wall face covers are
+  added up for its texture, and a face counts as showing the texture whole
+  if it covers no more than one and a quarter repeats each way. A texture
+  is a picture in that map if nine tenths at least of what its faces cover
+  is on such faces. The frames of an animated texture are all pictures if
+  one is; sky and liquids are never. A picture has shapes whenever its
+  pieces leave no more color error than the smooth mesh, and is tried with
+  tilted cuts if upright and level ones come within 5% of that.
+  `xgl_shapepictures 0` judges every texture as a wall material, as before.
+
+  In the nine shareware maps and the item boxes this gives shapes to 61
+  textures that had none, the fifteen large doors, arches and windows
+  among them, and takes them from none; ten more are divided a little
+  further. That is computed off the machine from the game's own code, not
+  seen on a Sun. Three things follow from the rule:
+
+  - It turns down next to nothing that is shown whole. Of 258 uses of a
+    texture as a picture, one is turned down (four more are of textures
+    wider than 256 texels, which are not examined). A plain plate that a
+    map happens to show whole is therefore cut too, into a few pieces that
+    show nothing: 2 to 13 on the dozen plainest.
+  - A texture can be a picture in one map and a wall material in the next;
+    fourteen of the shareware textures are. Such a texture is examined
+    again when the map changes, and a wall of it may be cut in the one map
+    and smooth in the other.
+  - A door near by may now take up to about 320 triangles where its smooth
+    mesh took 192.
 - A small texture is examined at its own scale. A sign 32 texels square has
   as much to show as a panel of 64, but a mesh with a vertex every 16 texels
   has four vertices for it and pays for two pieces, and on two pieces no

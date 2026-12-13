@@ -253,9 +253,15 @@ void XGL_TexturePrepare(int id);
 /* Put a texture down to be examined, with the frames of its animation, and
  * then examine all that were put down and are not known yet: on the main
  * thread and the worker together where there is a worker. For a map as it
- * loads; XGL_TextureShapes examines one that was not foreseen. Nothing else
- * may be asked of the divisions between the two. */
-void XGL_ShapesSchedule(texture_t *texture);
+ * loads; XGL_TextureShapes examines one that was not foreseen, as a wall
+ * material. Nothing else may be asked of the divisions between the two.
+ *
+ * `picture` says how the texture is judged. A wall material, zero, has
+ * shapes only if pieces describe it distinctly better than a smooth mesh
+ * does. A picture, a texture the map shows whole, has them whenever pieces
+ * describe it no worse: its outlines are what it is known by. One that was
+ * examined the other way is examined again. */
+void XGL_ShapesSchedule(texture_t *texture, int picture);
 void XGL_ShapesExamineScheduled(void);
 /* Forget every division. */
 void XGL_ShapesClear(void);

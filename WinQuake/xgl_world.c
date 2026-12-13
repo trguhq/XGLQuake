@@ -207,6 +207,7 @@ static int xgl_pvs_novis, xgl_pvs_water;
 static float xgl_cache_step, xgl_cache_error, xgl_cache_face, xgl_cache_edge, xgl_cache_density;
 static float xgl_cache_shapes, xgl_cache_worth, xgl_cache_pieces, xgl_cache_shade, xgl_cache_grain;
 static float xgl_cache_figures;
+static float xgl_cache_pictures;
 static float xgl_cache_flat, xgl_cache_shapeface;
 /* The wall cut along shapes whose turn it is to be made coarser, and the
  * frame its turn began in. */
@@ -288,6 +289,11 @@ cvar_t xgl_shapegrain = {"xgl_shapegrain", ".6", false, false, 0, NULL};
  * with, as at medium: it costs load time and next to nothing in a frame.
  * The tiers below medium turn it off. */
 cvar_t xgl_shapefigures = {"xgl_shapefigures", "1", false, false, 0, NULL};
+/* 1: a texture the map shows whole, a door, a sign, a switch, is judged as
+ * a picture, and cut along its shapes whenever the pieces are no worse than
+ * a smooth mesh: see XGL_ShapesSchedule. 0: every texture is judged as a
+ * wall material. */
+cvar_t xgl_shapepictures = {"xgl_shapepictures", "1", false, false, 0, NULL};
 
 void XGL_SurfaceLightSamples(msurface_t *, const float *, byte[MAXLIGHTMAPS]);
 void XGL_LightSamplesAt(msurface_t *, float, float, byte[MAXLIGHTMAPS]);
@@ -2751,7 +2757,8 @@ static int XGL_BuildSettingsChanged (void)
            xgl_cache_flat != xgl_flatwall.value ||
            xgl_cache_shapeface != xgl_shapeface.value ||
            xgl_cache_grain != xgl_shapegrain.value ||
-           xgl_cache_figures != xgl_shapefigures.value;
+           xgl_cache_figures != xgl_shapefigures.value ||
+           xgl_cache_pictures != xgl_shapepictures.value;
 }
 
 /* Which faces make up each wall: those in one plane, facing one way, with
@@ -2815,17 +2822,114 @@ static void XGL_ExamineModelShapes (model_t *model)
     }
 }
 
-/* Put down, to be examined together, the textures a model's walls have. */
+/* A texture is a picture where the model shows it whole: a door, a sign, a
+ * switch, a window, the side of a box. Its faces then each show one repeat
+ * of it or less, where a wall material runs across its faces repeat after
+ * repeat. A face counts by the texels it covers, as the rectangle about it
+ * in the texture's own directions; one that shows no more than
+ * XGL_PICTURE_REPEAT of a repeat either way shows the texture whole, which
+ * allows for a face a little larger than its picture; and the texture is a
+ * picture if at least XGL_PICTURE_SHARE of what its faces cover is on such
+ * faces. */
+#define XGL_PICTURE_REPEAT 1.25f
+#define XGL_PICTURE_SHARE .9f
+
+/* Go through the frames of an animated texture, of both its sequences:
+ * mark them all, or say whether any is marked. */
+static int XGL_PictureFrames (model_t *model, texture_t *texture, byte *shown, int mark)
+{
+    texture_t *first, *frame;
+    int sequence, loops, index, any;
+    any = 0;
+    for (sequence = 0; sequence < 2; ++sequence) {
+        first = sequence ? texture->alternate_anims : texture;
+        for (frame = first, loops = 0; frame && loops < 32; ++loops) {
+            for (index = 0; index < model->numtextures && model->textures[index] != frame; ++index) {}
+            if (index < model->numtextures) {
+                if (mark) shown[index] = 1;
+                else if (shown[index]) any = 1;
+            }
+            frame = frame->anim_next;
+            if (frame == first) break;
+        }
+    }
+    return any;
+}
+
+/* Which of a model's textures it shows whole: shown[i] for textures[i].
+ * Every frame of an animated texture is as any one of them is: the faces
+ * name one frame, and are drawn with each in turn. */
+static void XGL_FindPictures (model_t *model, byte *shown)
+{
+    msurface_t *surface;
+    texture_t *texture, *last;
+    float (*covered)[2], low[2], high[2], st, area;
+    vec3_t point;
+    int i, j, k, index;
+    memset(shown, 0, (size_t)model->numtextures);
+    if (!xgl_shapepictures.value || model->numedges <= 0 || !model->edges || !model->surfedges) return;
+    covered = (float (*)[2])malloc((size_t)model->numtextures * sizeof(*covered));
+    if (!covered) return;
+    memset(covered, 0, (size_t)model->numtextures * sizeof(*covered));
+    last = NULL; index = 0;
+    low[0] = low[1] = high[0] = high[1] = 0;
+    for (i = 0, surface = model->surfaces; i < model->numsurfaces; ++i, ++surface) {
+        if ((i & 63) == 63) XGL_AudioUpdate();
+        if (!surface->texinfo || !(texture = surface->texinfo->texture) || surface->numedges < 3 ||
+            !texture->width || !texture->height || (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) continue;
+        /* Faces of one texture mostly follow one another. */
+        if (texture != last) {
+            for (index = 0; index < model->numtextures && model->textures[index] != texture; ++index) {}
+            last = texture;
+        }
+        if (index == model->numtextures) continue;
+        for (k = 0; k < surface->numedges; ++k) {
+            XGL_SurfacePoint(model, surface, k, point);
+            for (j = 0; j < 2; ++j) {
+                st = DotProduct(point, surface->texinfo->vecs[j]) + surface->texinfo->vecs[j][3];
+                if (!k || st < low[j]) low[j] = st;
+                if (!k || st > high[j]) high[j] = st;
+            }
+        }
+        area = (high[0] - low[0]) * (high[1] - low[1]);
+        if (!(area > 0)) continue;
+        covered[index][0] += area;
+        if (high[0] - low[0] <= texture->width * XGL_PICTURE_REPEAT &&
+            high[1] - low[1] <= texture->height * XGL_PICTURE_REPEAT) covered[index][1] += area;
+    }
+    for (i = 0; i < model->numtextures; ++i)
+        shown[i] = (byte)(covered[i][0] > 0 && covered[i][1] >= XGL_PICTURE_SHARE * covered[i][0]);
+    free(covered);
+    for (i = 0; i < model->numtextures; ++i) {
+        texture = model->textures[i];
+        if (texture && texture->anim_total && XGL_PictureFrames(model, texture, shown, 0))
+            XGL_PictureFrames(model, texture, shown, 1);
+    }
+}
+
+/* Put down, to be examined together, the textures a model's walls have,
+ * each as a picture or as a wall material. */
 static void XGL_ScheduleModelShapes (model_t *model)
 {
     msurface_t *surface;
-    int i;
+    texture_t *texture, *last;
+    byte *shown;
+    int i, index;
+    /* Without the model's list of them, each is judged as a wall material. */
+    shown = model->numtextures > 0 && model->textures ? (byte *)malloc((size_t)model->numtextures) : NULL;
+    if (shown) XGL_FindPictures(model, shown);
+    last = NULL; index = 0;
     for (i = 0, surface = model->surfaces; i < model->numsurfaces; ++i, ++surface) {
         if ((i & 63) == 63) XGL_AudioUpdate();
-        if (surface->texinfo && surface->texinfo->texture &&
-            !(surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB)))
-            XGL_ShapesSchedule(surface->texinfo->texture);
+        if (!surface->texinfo || !(texture = surface->texinfo->texture) ||
+            (surface->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) continue;
+        if (texture != last) {
+            for (index = 0; index < model->numtextures && model->textures[index] != texture; ++index) {}
+            last = texture;
+        }
+        XGL_ShapesSchedule(texture, shown && index < model->numtextures && shown[index]);
     }
+    free(shown);
 }
 
 static void XGL_ExamineShapes (void)
@@ -2877,6 +2981,7 @@ static void XGL_WorldSetup (void)
     xgl_cache_shapeface = xgl_shapeface.value;
     xgl_cache_grain = xgl_shapegrain.value;
     xgl_cache_figures = xgl_shapefigures.value;
+    xgl_cache_pictures = xgl_shapepictures.value;
     /* Which textures have shapes depends on how those with grain are
      * judged: if that has changed they are all examined again, below. */
     XGL_ShapesJudge(xgl_shapegrain.value);

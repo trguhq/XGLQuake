@@ -77,8 +77,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_SHAPE_MAKE_TREE static xgl_shape_tree_t *XGL_ShapeMakeTree
 #endif
 /* A texture's division, complete, from its texels; NULL for one with no
- * shapes or without memory. The worker's copy. */
-xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int height);
+ * shapes or without memory. `picture` says how it is judged: see
+ * XGL_ShapesSchedule. The worker's copy. */
+xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int height, int picture);
 
 /* Largest texture examined, along either side. */
 #define XGL_SHAPE_SIDE 256
@@ -106,6 +107,11 @@ xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int hei
  * the shareware maps tilting never brings a texture more than four
  * hundredths nearer, so none that begins above this gets under the mark. */
 #define XGL_SHAPE_HOPE .90
+/* A picture, a texture the map shows whole, is drawn as pieces whenever
+ * they leave no more error than the smooth mesh: see XGL_ShapeVerdict. Its
+ * tilted cuts are tried when upright and level ones come as near that as
+ * a wall material's must come to its own mark. */
+#define XGL_SHAPE_PICTURE_HOPE (1 + XGL_SHAPE_HOPE - XGL_SHAPE_BETTER)
 /* A texture with grain is judged a second way, when that is asked: see
  * XGL_ShapesJudge. Its grain is taken out of both errors, unless the smooth
  * mesh's is then under this, squared: next to nothing but grain is left,
@@ -212,6 +218,8 @@ int xgl_shape_figures;
 
 static struct {
     int width, height, count;
+    /* Whether the texture in hand is judged as a picture. */
+    int picture;
     /* The grain of the texture, as a mean square: worked out only when
      * textures are judged by it. */
     double grain;
@@ -259,6 +267,8 @@ typedef struct {
      * good while `resolved` is set. */
     xgl_shape_tree_t *tree, *wall;
     int resolved;
+    /* Whether it was examined as a picture: see XGL_ShapesSchedule. */
+    int picture;
     /* Its colors over a division made from another texture, and how they
      * run, with that division and its own revision when they were worked
      * out. */
@@ -1148,6 +1158,31 @@ static int XGL_ShapeBetter (double pieces_error, double smooth, double share)
     return (pieces2 > 0 ? pieces2 : 0) < smooth2 * grain_share * grain_share;
 }
 
+/* Whether the texture in hand is drawn as pieces that leave so much error,
+ * where the smooth mesh leaves `smooth`.
+ *
+ * A wall material is laid over a wall again and again, and what tells is
+ * its color and its grain: it is drawn as pieces only if they describe it
+ * distinctly better, and by a level of color at least. A picture is a
+ * texture the map shows whole, a door, a sign, a switch, a window: what
+ * tells there is its outlines, which pieces keep sharp and a smooth mesh
+ * blurs, though the two leave much the same error. It is drawn as pieces
+ * whenever they leave no more than the mesh does. Whatever passes as a
+ * material passes as a picture. */
+static int XGL_ShapeVerdict (double pieces_error, double smooth)
+{
+    if (xgl_shape.picture) return pieces_error <= smooth;
+    return XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) && smooth - pieces_error >= XGL_SHAPE_MARGIN;
+}
+
+/* Whether upright and level cuts came near enough for tilted ones to be
+ * worth trying. */
+static int XGL_ShapeHopeful (double pieces_error, double smooth)
+{
+    if (xgl_shape.picture) return pieces_error <= smooth * XGL_SHAPE_PICTURE_HOPE;
+    return XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_HOPE);
+}
+
 /* Figures.
  *
  * Straight cuts across a part box a disc or a star in and leave it a flight
@@ -1534,21 +1569,19 @@ static int XGL_ShapeDivide (double smooth)
             pieces_error = sqrt((rest > 0 ? rest : 0) / texels);
             if (leaves < enough) continue;
             judged = 1;
-            structured = XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) &&
-                         smooth - pieces_error >= XGL_SHAPE_MARGIN;
+            structured = XGL_ShapeVerdict(pieces_error, smooth);
             if (tilt && pieces_error > plain_error * (1 + 1e-9)) { worse = 1; break; }
             /* Tilting may yet win a near miss, so the first pass ends here. */
             if (!pass || !structured) break;
         }
         xgl_shape.rest = rest;
         if (!judged) {
-            structured = XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_BETTER) &&
-                         smooth - pieces_error >= XGL_SHAPE_MARGIN;
+            structured = XGL_ShapeVerdict(pieces_error, smooth);
             if (tilt && pieces_error > plain_error * (1 + 1e-9)) worse = 1;
         }
         if (!pass) {
             plain_error = pieces_error;
-            if (!XGL_ShapeBetter(pieces_error, smooth, XGL_SHAPE_HOPE)) break;
+            if (!XGL_ShapeHopeful(pieces_error, smooth)) break;
         } else if (!worse) break;
     }
     return structured;
@@ -1657,7 +1690,7 @@ static void XGL_ShapeMatched (byte *parted)
  * worth following or there was no memory to look. parted, for
  * XGL_SHAPE_PIECES numbers of cuts, says where a step of detail may not
  * end: see XGL_ShapeMatched. */
-static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int height,
+static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int height, int picture,
                                            int *origin, int *count, byte **colors, byte *parted)
 {
     xgl_shape_part_t *part;
@@ -1684,6 +1717,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyse (const byte *texels, int width, int he
     xgl_shape.row = (unsigned int (*)[4])((byte *)memory + table_bytes + texel_bytes);
     xgl_shape.span = (short (*)[2])((byte *)memory + table_bytes + texel_bytes + row_bytes);
     xgl_shape.width = width; xgl_shape.height = height;
+    xgl_shape.picture = picture != 0;
     XGL_ShapeLines(texels, width, height);
     origin[0] = XGL_ShapeOrigin(xgl_shape_columns, width, height);
     origin[1] = XGL_ShapeOrigin(xgl_shape_rows, height, width);
@@ -1823,7 +1857,7 @@ static void XGL_ShapeRuns (xgl_shape_tree_t *tree, const byte *parted)
 }
 
 #ifndef XGL_SHAPES_SECOND
-static xgl_shape_tree_t *XGL_ShapeMakeTree(const byte *texels, int width, int height);
+static xgl_shape_tree_t *XGL_ShapeMakeTree(const byte *texels, int width, int height, int picture);
 
 /* A division is going away: nothing may point at it any longer. Which
  * division each animated texture is cut along is worked out again. */
@@ -1932,15 +1966,17 @@ void XGL_ShapesCount (int *examined, int *shaped)
 typedef struct {
     xgl_shape_entry_t *entry;
     const byte *texels;
-    int width, height;
+    int width, height, picture;
     xgl_shape_tree_t *tree;
 } xgl_shape_work_t;
 
 /* A texture's record, up to date but for its own division if it has not
- * been examined, or has been loaded again since: `work` then says what is
- * to be examined, and has no record otherwise. NULL for one that is no
- * texture. */
-static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, xgl_shape_work_t *work)
+ * been examined, or has been loaded again since, or is now to be judged
+ * the other way: `work` then says what is to be examined, and has no
+ * record otherwise. `picture` is how it is to be judged, or less than zero
+ * for as it was: a texture never examined is then judged as a wall
+ * material. NULL for one that is no texture. */
+static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, int picture, xgl_shape_work_t *work)
 {
     xgl_shape_entry_t *entry;
     const byte *texels;
@@ -1957,9 +1993,12 @@ static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, xgl_shape_wor
         if (!xgl_shape_entries) return NULL;
     }
     entry = &xgl_shape_entries[id - 1];
-    if (entry->revision == revision) return entry;
+    if (picture < 0) picture = entry->revision == revision ? entry->picture : 0;
+    picture = picture != 0;
+    if (entry->revision == revision && entry->picture == picture) return entry;
     if (entry->revision) XGL_ShapeForget(entry);
     entry->revision = revision;
+    entry->picture = picture;
     entry->resolved = 0;
     texels = XGL_TextureTexels(id, &width, &height);
     if (!texels || width > XGL_SHAPE_SIDE || height > XGL_SHAPE_SIDE ||
@@ -1967,6 +2006,7 @@ static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, xgl_shape_wor
     ++xgl_shape_examined;
     work->entry = entry;
     work->texels = texels; work->width = width; work->height = height;
+    work->picture = picture;
     return entry;
 }
 
@@ -1985,9 +2025,9 @@ static xgl_shape_entry_t *XGL_ShapeEntry (texture_t *texture)
 {
     xgl_shape_work_t work;
     xgl_shape_entry_t *entry;
-    entry = XGL_ShapeEntryBegin(texture, &work);
+    entry = XGL_ShapeEntryBegin(texture, -1, &work);
     if (work.entry) {
-        work.tree = XGL_ShapeMakeTree(work.texels, work.width, work.height);
+        work.tree = XGL_ShapeMakeTree(work.texels, work.width, work.height, work.picture);
         XGL_ShapeEntryEnd(&work);
     }
     return entry;
@@ -2058,7 +2098,7 @@ xgl_shape_tree_t *XGL_TextureShapes (texture_t *texture)
 #define XGL_SHAPE_SCHEDULED 512
 static xgl_shape_work_t xgl_shape_scheduled[XGL_SHAPE_SCHEDULED];
 
-void XGL_ShapesSchedule (texture_t *texture)
+void XGL_ShapesSchedule (texture_t *texture, int picture)
 {
     texture_t *frames[XGL_SHAPE_FRAMES];
     xgl_shape_work_t *work;
@@ -2073,7 +2113,7 @@ void XGL_ShapesSchedule (texture_t *texture)
         /* With no room to put more down they are examined when asked for. */
         if (xgl_shape_scheduled_count == XGL_SHAPE_SCHEDULED) return;
         work = &xgl_shape_scheduled[xgl_shape_scheduled_count];
-        XGL_ShapeEntryBegin(frames[i], work);
+        XGL_ShapeEntryBegin(frames[i], picture != 0, work);
         if (work->entry) ++xgl_shape_scheduled_count;
     }
 }
@@ -2081,8 +2121,8 @@ void XGL_ShapesSchedule (texture_t *texture)
 static void XGL_ShapeExamineOne (void *context, int index, int second)
 {
     xgl_shape_work_t *work = (xgl_shape_work_t *)context + index;
-    work->tree = second ? XGL_ShapeMakeTreeSecond(work->texels, work->width, work->height) :
-                          XGL_ShapeMakeTree(work->texels, work->width, work->height);
+    work->tree = second ? XGL_ShapeMakeTreeSecond(work->texels, work->width, work->height, work->picture) :
+                          XGL_ShapeMakeTree(work->texels, work->width, work->height, work->picture);
 }
 
 void XGL_ShapesExamineScheduled (void)
@@ -2245,13 +2285,13 @@ static int XGL_ShapeColorNodes (const xgl_shape_tree_t *tree, const byte *texels
 /* The whole examination of one texture: its division, where the steps of
  * detail may end among the cuts, and how each part's color runs. Nothing
  * of it is kept anywhere but in what is returned. */
-XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height)
+XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height, int picture)
 {
     xgl_shape_tree_t *tree;
     byte parted[XGL_SHAPE_PIECES];
     tree = (xgl_shape_tree_t *)calloc(1, sizeof(*tree));
     if (!tree) return NULL;
-    tree->nodes = XGL_ShapeAnalyse(texels, width, height, tree->origin, &tree->count, &tree->colors, parted);
+    tree->nodes = XGL_ShapeAnalyse(texels, width, height, picture, tree->origin, &tree->count, &tree->colors, parted);
     if (!tree->nodes) {
         free(tree);
         return NULL;

@@ -662,6 +662,9 @@ static void setup_world(void)
      * but in the tests of them. */
     xgl_shapeworth.value = 1; xgl_shapedensity.value = 1; xgl_shapereach.value = 1;
     xgl_shapeshade.value = 0; xgl_shapegrain.value = 0;
+    /* Textures the map shows whole are pictures, as things stand. The test
+     * map says nothing of its textures but in the test of that. */
+    xgl_shapepictures.value = 1;
     xgl_flatwall.value = 0; average_calls = 0; xgl_shapeface.value = 0;
     shape_texels[0] = shape_texels[1] = NULL; texel_calls = 0; printed[0] = 0;
     share_seconds = share_calls = 0;
@@ -4468,6 +4471,181 @@ static void test_shape_grain_setting(void)
     XGL_WorldShutdown();
 }
 
+/* Pictures: the textures a model shows whole. Faces are squares and
+ * strips in one plane, each with a texture of 64 texels square laid a
+ * texel to the unit unless it says otherwise. */
+#define PICTURE_FACES 16
+static mvertex_t picture_vertices[4 * PICTURE_FACES];
+static medge_t picture_edges[4 * PICTURE_FACES];
+static int picture_surfedges[4 * PICTURE_FACES];
+static msurface_t picture_surfaces[PICTURE_FACES];
+static mtexinfo_t picture_texinfos[PICTURE_FACES];
+static texture_t picture_textures[12], *picture_list[12];
+static int picture_face_count;
+
+static void picture_face(int texture, float width, float height, float scale)
+{
+    msurface_t *surface = &picture_surfaces[picture_face_count];
+    mtexinfo_t *texinfo = &picture_texinfos[picture_face_count];
+    int i, first = 4 * picture_face_count;
+    assert(picture_face_count < PICTURE_FACES);
+    for (i = 0; i < 4; ++i) {
+        /* Away from the origin, so that where a face lies is seen not to
+         * matter: only how much of the texture it shows. */
+        picture_vertices[first + i].position[0] = 1000.0f * picture_face_count + (i == 1 || i == 2 ? width : 0);
+        picture_vertices[first + i].position[1] = -300 + (i >= 2 ? height : 0);
+        picture_vertices[first + i].position[2] = 0;
+        picture_edges[first + i].v[0] = (unsigned short)(first + i);
+        picture_edges[first + i].v[1] = (unsigned short)(first + (i + 1) % 4);
+        picture_surfedges[first + i] = first + i;
+    }
+    memset(surface, 0, sizeof(*surface));
+    memset(texinfo, 0, sizeof(*texinfo));
+    texinfo->vecs[0][0] = texinfo->vecs[1][1] = scale;
+    texinfo->vecs[0][3] = 17; texinfo->vecs[1][3] = -40;
+    texinfo->texture = &picture_textures[texture];
+    surface->texinfo = texinfo;
+    surface->firstedge = first; surface->numedges = 4;
+    ++picture_face_count;
+}
+
+static void test_pictures(void)
+{
+    static model_t model;
+    static byte grainy[64 * 64];
+    byte shown[12];
+    unsigned int n;
+    int i, x, y, course, slab, calls;
+    setup_world();
+    memset(&model, 0, sizeof(model));
+    memset(picture_textures, 0, sizeof(picture_textures));
+    for (i = 0; i < 12; ++i) {
+        picture_textures[i].width = picture_textures[i].height = 64;
+        picture_list[i] = &picture_textures[i];
+    }
+    picture_face_count = 0;
+    /* 0: one face that shows it once. 1: one face that shows it four times
+     * along. 2: a face a quarter larger than the picture each way still
+     * shows it whole; 3: a texel more than that, upward, does not. */
+    picture_face(0, 64, 64, 1);
+    picture_face(1, 256, 64, 1);
+    picture_face(2, 80, 80, 1);
+    picture_face(3, 64, 81, 1);
+    /* 4: nine tenths of what its faces cover is on a face that shows it
+     * whole, and that is enough; 5: a little less is not. Faces count by
+     * the texels they cover: 3600 of 4000, and of 4004. */
+    picture_face(4, 60, 60, 1);
+    picture_face(4, 100, 4, 1);
+    picture_face(5, 60, 60, 1);
+    picture_face(5, 101, 4, 1);
+    /* 6: it is texels that count, not units: laid two texels to the unit,
+     * a face of 64 units shows it twice each way, and one of 32 once. */
+    picture_face(6, 64, 64, 2);
+    picture_face(7, 32, 32, 2);
+    /* 8 and 9 are the frames of one animation and 10 is its other
+     * sequence: the faces name 9, and all three are as it is. 11 has no
+     * face at all. */
+    picture_face(9, 64, 64, 1);
+    picture_textures[8].anim_total = picture_textures[9].anim_total = 2;
+    picture_textures[8].anim_next = &picture_textures[9];
+    picture_textures[9].anim_next = &picture_textures[8];
+    picture_textures[8].alternate_anims = picture_textures[9].alternate_anims = &picture_textures[10];
+    picture_textures[10].anim_total = 1;
+    picture_textures[10].anim_next = &picture_textures[10];
+    picture_textures[10].alternate_anims = &picture_textures[8];
+    model.vertexes = picture_vertices; model.edges = picture_edges; model.surfedges = picture_surfedges;
+    model.numedges = 4 * picture_face_count;
+    model.surfaces = picture_surfaces; model.numsurfaces = picture_face_count;
+    model.textures = picture_list; model.numtextures = 12;
+    memset(shown, 9, sizeof(shown));
+    XGL_FindPictures(&model, shown);
+    assert(shown[0] == 1 && shown[1] == 0 && shown[2] == 1 && shown[3] == 0);
+    assert(shown[4] == 1 && shown[5] == 0 && shown[6] == 0 && shown[7] == 1);
+    assert(shown[8] == 1 && shown[9] == 1 && shown[10] == 1 && shown[11] == 0);
+    /* Water and sky are no pictures, however they are shown. */
+    picture_surfaces[0].flags = SURF_DRAWTURB;
+    picture_surfaces[2].flags = SURF_DRAWSKY;
+    XGL_FindPictures(&model, shown);
+    assert(!shown[0] && !shown[2] && shown[4] && shown[7]);
+    picture_surfaces[0].flags = picture_surfaces[2].flags = 0;
+    /* A sequence whose named frame is laid over a wall is no picture in
+     * any frame. */
+    picture_face(8, 300, 300, 1);
+    model.numsurfaces = picture_face_count; model.numedges = 4 * picture_face_count;
+    XGL_FindPictures(&model, shown);
+    assert(shown[0] && shown[9] && shown[8] && shown[10]);
+    picture_surfaces[10].texinfo->texture = &picture_textures[11];
+    XGL_FindPictures(&model, shown);
+    assert(shown[0] && !shown[8] && !shown[9] && !shown[10] && shown[11]);
+    /* With the setting off there are none; and none without memory. */
+    xgl_shapepictures.value = 0;
+    XGL_FindPictures(&model, shown);
+    for (i = 0; i < 12; ++i) assert(!shown[i]);
+    xgl_shapepictures.value = 1;
+    fail_alloc_after = 0;
+    XGL_FindPictures(&model, shown);
+    fail_alloc_after = -1;
+    for (i = 0; i < 12; ++i) assert(!shown[i]);
+
+    /* A map's textures are examined as what the map shows them to be. The
+     * texture is slabs of two tones under grain that swamps them: as a
+     * wall material it has no shapes, as things stand. The test face shows
+     * it four times, and is not cut. */
+    for (y = 0; y < 64; ++y)
+        for (x = 0; x < 64; ++x) {
+            course = y / 16; slab = (x + (course & 1) * 16) / 32;
+            n = (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
+            n = (n ^ (n >> 13)) * 1274126177u;
+            grainy[y * 64 + x] = (byte)(((course + slab) & 1 ? 162 : 138) + (int)((n >> 8) % 1000) * 81 / 1000 - 40);
+        }
+    shape_texels[0] = grainy;
+    shape_width = shape_height = 64;
+    test_texture.width = test_texture.height = 64;
+    picture_list[0] = &test_texture;
+    test_model.textures = picture_list; test_model.numtextures = 1;
+    test_model.numedges = 4;
+    xgl_shapes.value = 1;
+    xgl_detaildensity.value = 160;
+    r_fullbright.value = 1;
+    printed[0] = 0;
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 0 with shapes\n"));
+    assert(!XGL_SurfaceShapes(&test_surface));
+    /* The next map shows the same texture whole, two units to the texel:
+     * a picture. It is examined again, has shapes, and the wall is cut. */
+    calls = texel_calls;
+    test_texinfo.vecs[0][0] = test_texinfo.vecs[1][1] = .5f;
+    printed[0] = 0;
+    XGL_WorldFlush();
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(texel_calls == calls + 1);
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 1 with shapes\n"));
+    assert(XGL_SurfaceShapes(&test_surface) && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    /* The same map again: nothing is examined. */
+    printed[0] = 0;
+    XGL_WorldFlush();
+    XGL_WorldNewMap();
+    begin_frame();
+    assert(texel_calls == calls + 1 && !strstr(printed, "examined") && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    /* Pictures turned off: the textures are gone through again in the next
+     * frame, this one is examined as a wall material, and has no shapes.
+     * Turned on again it is as it was. */
+    xgl_shapepictures.value = 0;
+    printed[0] = 0;
+    begin_frame();
+    assert(texel_calls == calls + 2);
+    assert(strstr(printed, "XGL: wall textures examined for shapes: 1 in 0.5 s, 0 with shapes\n"));
+    assert(!XGL_SurfaceShapes(&test_surface));
+    begin_frame();
+    assert(texel_calls == calls + 2);
+    xgl_shapepictures.value = 1;
+    begin_frame();
+    assert(texel_calls == calls + 3 && XGL_SurfaceShapes(&test_surface) && XGL_SurfaceIsCut(&xgl_surfaces[0]));
+    XGL_WorldShutdown();
+}
+
 static void test_shape_limits(void)
 {
     int i, triangles, short_triangles, large, step;
@@ -5668,6 +5846,7 @@ int main(void)
     test_shape_animation();
     test_shape_shading();
     test_shape_grain_setting();
+    test_pictures();
     test_shape_limits();
     test_shape_many_pieces();
     test_worker_builds();

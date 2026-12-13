@@ -1761,8 +1761,8 @@ static void *examine_all(void *argument)
         /* The two go through them in opposite orders. */
         index = second ? BOTH_PICTURES - 1 - i : i;
         both_made[second][index] = second ?
-            XGL_ShapeMakeTreeSecond(both_texels[index], both_pictures[index].width, both_pictures[index].height) :
-            XGL_ShapeMakeTree(both_texels[index], both_pictures[index].width, both_pictures[index].height);
+            XGL_ShapeMakeTreeSecond(both_texels[index], both_pictures[index].width, both_pictures[index].height, 0) :
+            XGL_ShapeMakeTree(both_texels[index], both_pictures[index].width, both_pictures[index].height, 0);
     }
     return NULL;
 }
@@ -1783,8 +1783,8 @@ static void test_two_examinations(void)
         with_shapes = most = 0;
         for (i = 0; i < BOTH_PICTURES; ++i) {
             /* The same division from either, one after the other. */
-            first = XGL_ShapeMakeTree(both_texels[i], both_pictures[i].width, both_pictures[i].height);
-            second = XGL_ShapeMakeTreeSecond(both_texels[i], both_pictures[i].width, both_pictures[i].height);
+            first = XGL_ShapeMakeTree(both_texels[i], both_pictures[i].width, both_pictures[i].height, 0);
+            second = XGL_ShapeMakeTreeSecond(both_texels[i], both_pictures[i].width, both_pictures[i].height, 0);
             assert(!first == !second);
             if (first) {
                 same_tree(first, second);
@@ -1843,11 +1843,11 @@ static void test_examined_together(void)
         calls = texel_calls;
         /* Put down in any order, some twice, and what is no texture; the
          * frames of the animation come with the one of them that is. */
-        XGL_ShapesSchedule(NULL);
-        for (i = IMAGES - 1; i >= 3; --i) XGL_ShapesSchedule(list[i]);
-        XGL_ShapesSchedule(list[4]);
-        XGL_ShapesSchedule(list[1]);
-        XGL_ShapesSchedule(list[1]);
+        XGL_ShapesSchedule(NULL, 0);
+        for (i = IMAGES - 1; i >= 3; --i) XGL_ShapesSchedule(list[i], 0);
+        XGL_ShapesSchedule(list[4], 0);
+        XGL_ShapesSchedule(list[1], 0);
+        XGL_ShapesSchedule(list[1], 0);
         /* Nothing is examined until all are. */
         XGL_ShapesCount(&examined, &shaped);
         assert(examined == IMAGES && !shaped && !share_calls && texel_calls == calls + IMAGES);
@@ -1867,14 +1867,14 @@ static void test_examined_together(void)
                XGL_TextureShapes(list[2]) == XGL_TextureShapes(list[0]));
         assert(texel_calls == calls && share_calls == IMAGES);
         /* Put down again, they are known; and there is nothing to share. */
-        for (i = 0; i < IMAGES; ++i) XGL_ShapesSchedule(list[i]);
+        for (i = 0; i < IMAGES; ++i) XGL_ShapesSchedule(list[i], 0);
         XGL_ShapesExamineScheduled();
         XGL_ShapesExamineScheduled();
         assert(texel_calls == calls && share_calls == IMAGES);
         /* One loaded again is examined again, and that one only. */
         make(3, 64, 64, lamp_square);
-        XGL_ShapesSchedule(list[3]);
-        XGL_ShapesSchedule(list[4]);
+        XGL_ShapesSchedule(list[3], 0);
+        XGL_ShapesSchedule(list[4], 0);
         XGL_ShapesExamineScheduled();
         assert(share_calls == IMAGES + 1 && texel_calls == calls + 1);
         tree = XGL_TextureShapes(list[3]);
@@ -1884,8 +1884,8 @@ static void test_examined_together(void)
     /* What was put down is forgotten with everything else. */
     XGL_ShapesClear();
     share_calls = 0;
-    XGL_ShapesSchedule(list[3]);
-    XGL_ShapesSchedule(list[4]);
+    XGL_ShapesSchedule(list[3], 0);
+    XGL_ShapesSchedule(list[4], 0);
     XGL_ShapesClear();
     XGL_ShapesExamineScheduled();
     assert(!share_calls);
@@ -2017,7 +2017,7 @@ static void test_figures(void)
     terms.thin = like->width + .01f;
     assert(XGL_ShapeCuts(tree, &terms) <= k - run);
     /* The worker's copy of the examination carves the same. */
-    second = XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64);
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64, 0);
     same_tree(tree, second);
     free_tree(second);
 
@@ -2031,7 +2031,7 @@ static void test_figures(void)
     assert(tree);
     check_tree(tree);
     assert(figure_wrong(tree, figure_star) * 3 <= wrong * 2);
-    second = XGL_ShapeMakeTreeSecond(images[1].texels, 64, 64);
+    second = XGL_ShapeMakeTreeSecond(images[1].texels, 64, 64, 0);
     same_tree(tree, second);
     free_tree(second);
 
@@ -2075,6 +2075,128 @@ static void test_figures(void)
     XGL_ShapesClear();
 }
 
+/* Pictures. A texture the map shows whole is judged as a picture: it has
+ * shapes whenever pieces leave no more error than a smooth mesh. The slabs
+ * under their grain are no wall material with shapes, as things stand, and
+ * are a picture with them. */
+/* A dark band across the corner under grain of 40 levels either way: upright
+ * and level cuts follow it in steps, a little worse than a smooth mesh
+ * does, and tilted ones follow it better. */
+static int band_grainy(int x, int y)
+{
+    return (x + y > 48 && x + y < 80 ? 110 : 170) + grain(x, y, 40);
+}
+
+/* The swell from dark to light under grain of 40 levels either way: enough
+ * for cuts to be found in it, and none of them of anything. */
+static int ramp_grainy(int x, int y) { return ramp(x, y) + grain(x, y, 40); }
+
+static void test_pictures(void)
+{
+    xgl_shape_tree_t *tree, *again, *second;
+    texture_t *grainy, *plain, *level, *first, *other;
+    int calls, stops, examined, shaped, before, i, tilted;
+    XGL_ShapesClear();
+    XGL_ShapesJudge(0);
+    grainy = make(0, 64, 64, slabs);
+    plain = make(1, 64, 64, panel);
+    level = make(2, 64, 64, flat);
+    XGL_ShapesSchedule(grainy, 0);
+    XGL_ShapesSchedule(plain, 0);
+    XGL_ShapesSchedule(level, 0);
+    XGL_ShapesExamineScheduled();
+    assert(!XGL_TextureShapes(grainy) && XGL_TextureShapes(plain) && !XGL_TextureShapes(level));
+    /* Put down the same way again, none is examined again. */
+    calls = texel_calls; stops = builds_stopped;
+    XGL_ShapesSchedule(grainy, 0);
+    XGL_ShapesSchedule(plain, 0);
+    XGL_ShapesExamineScheduled();
+    assert(texel_calls == calls && builds_stopped == stops);
+    /* As a picture the slabs are examined again, and have shapes: as many
+     * pieces at least as the verdict waits for. No division went. */
+    XGL_ShapesSchedule(grainy, 1);
+    XGL_ShapesExamineScheduled();
+    tree = XGL_TextureShapes(grainy);
+    assert(tree && texel_calls == calls + 1 && builds_stopped == stops);
+    check_tree(tree);
+    assert((tree->count + 1) / 2 >= 9);
+    /* Asked about, or put down as a picture again, it stays as it is. */
+    XGL_ShapesSchedule(grainy, 1);
+    XGL_ShapesSchedule(grainy, 7);
+    XGL_ShapesExamineScheduled();
+    assert(XGL_TextureShapes(grainy) == tree && texel_calls == calls + 1);
+    /* A new map that has it keeps it, judged as it was. */
+    XGL_ShapesSweep();
+    assert(XGL_TextureShapes(grainy) == tree && texel_calls == calls + 1);
+    /* One color is no picture of anything; and what has shapes as a wall
+     * material has them as a picture. */
+    XGL_ShapesSchedule(level, 1);
+    XGL_ShapesSchedule(plain, 1);
+    XGL_ShapesExamineScheduled();
+    assert(!XGL_TextureShapes(level) && XGL_TextureShapes(plain) && texel_calls == calls + 3);
+    check_tree(XGL_TextureShapes(plain));
+    /* The worker's copy judges a picture the same way. */
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64, 1);
+    assert(second);
+    same_tree(tree, second);
+    free_tree(second);
+    assert(!XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64, 0));
+    /* A picture too must be no worse in pieces than as a smooth mesh: what
+     * swells from dark to light is not, grainy or not, and has no shapes. */
+    make(5, 64, 64, ramp);
+    assert(!XGL_ShapeMakeTree(images[5].texels, 64, 64, 1));
+    make(5, 64, 64, ramp_grainy);
+    assert(!XGL_ShapeMakeTree(images[5].texels, 64, 64, 1));
+    /* A picture that upright and level cuts leave a little worse than its
+     * smooth mesh is tried with tilted ones, and has shapes if those do
+     * better; a wall material so near is not tried further. */
+    make(5, 64, 64, band_grainy);
+    assert(!XGL_ShapeMakeTree(images[5].texels, 64, 64, 0));
+    second = XGL_ShapeMakeTree(images[5].texels, 64, 64, 1);
+    assert(second);
+    check_tree(second);
+    for (i = tilted = 0; i < second->count; ++i)
+        if (second->nodes[i].child[0] >= 0 && (second->nodes[i].flags & XGL_SHAPE_AXIS) == 2) ++tilted;
+    assert(tilted >= 2);
+    free_tree(second);
+    /* A wall material again: the worker's meshes are stopped, the division
+     * goes, and it is examined once more. */
+    XGL_ShapesCount(&examined, &shaped);
+    before = examined;
+    stop_watched = tree; stop_watched_count = tree->count;
+    XGL_ShapesSchedule(grainy, 0);
+    stop_watched = NULL;
+    XGL_ShapesExamineScheduled();
+    assert(!XGL_TextureShapes(grainy) && texel_calls == calls + 4 && builds_stopped == stops + 2);
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == before + 1);
+    /* One never put down is a wall material when it is asked about. */
+    first = make(3, 64, 64, slabs);
+    assert(!XGL_TextureShapes(first));
+    /* Examined on the worker, a picture is judged as a picture. */
+    share_mode = 2;
+    XGL_ShapesSchedule(first, 1);
+    XGL_ShapesExamineScheduled();
+    share_mode = 0;
+    assert(XGL_TextureShapes(first));
+    check_tree(XGL_TextureShapes(first));
+    /* The frames of an animation are all judged as the one put down is. */
+    first = make(3, 64, 64, slabs);
+    other = make(4, 64, 64, slabs_blotched);
+    first->anim_total = other->anim_total = 2;
+    first->anim_next = other; other->anim_next = first;
+    XGL_ShapesSchedule(first, 1);
+    XGL_ShapesExamineScheduled();
+    calls = texel_calls;
+    tree = XGL_TextureShapes(first);
+    again = XGL_TextureShapes(other);
+    assert(tree && again == tree && texel_calls == calls);
+    XGL_ShapesSchedule(other, 0);
+    XGL_ShapesExamineScheduled();
+    assert(texel_calls == calls + 2 && !XGL_TextureShapes(first) && !XGL_TextureShapes(other));
+    XGL_ShapesClear();
+}
+
 int main(void)
 {
     int i;
@@ -2094,6 +2216,7 @@ int main(void)
     test_two_examinations();
     test_examined_together();
     test_figures();
+    test_pictures();
     puts("XGL texture shape contracts passed");
     return 0;
 }
