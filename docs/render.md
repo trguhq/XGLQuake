@@ -576,6 +576,12 @@ Each wall texture is examined once, while the map loads:
   longer on the build host, every picture's corners being looked at; that
   has not been timed on a SPARC. Computed off the machine, as above.
 
+  Taken together, the changes of 0.1.59 to 0.1.62 make the examination of
+  the nine maps' textures about 70% longer on the build host than it was
+  in 0.1.58: 0.77 seconds of processor time against 0.45, both measured
+  with the same tool. None of it has been timed on a SPARC; the engine
+  reports the time at each map load.
+
   What it does not do: a round frame inside a picture, such as the oval
   windows, and the entrance arch, whose curve is not at the texture's own
   corner, are not followed. A curve too small for a cut of 24 texels a leg
