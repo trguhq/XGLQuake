@@ -1297,6 +1297,14 @@ so geometry is drawn with XGL's own device viewport. This preserves
 `XGL_CTX_DC_VIEWPORT` is the shorter one a clear uses to leave the status
 bar alone, described above. Native UI uses device coordinates.
 
+On the Elite3D (`Sun:AFB`) the view's upper and lower clip edges lie half a
+pixel lower than on other boards. That board draws a pixel exactly on a clip
+edge for some triangles and not for others, which showed as noise in the
+first row of the window and the last row above the status bar; see
+[pixels on the edges of a view](hardware.md#pixels-on-the-edges-of-a-view).
+Half a pixel lower, the last row is whole and the first is left to the frame
+clear. A lower edge on the window's last row is not moved.
+
 While the opaque console slides over the view, the 3D clip boundary follows
 its lower edge without changing the camera or scaling the exposed scene.
 One device pixel overlaps beneath the panel to avoid seams. Fully covered

@@ -764,6 +764,75 @@ static void test_console_clip_projection(void)
     check_console_clip_rows(full_view, sizeof(full_view) / sizeof(full_view[0]));
 }
 
+/* The device row a clip bound of the scene lands on. */
+static double clip_row(double bound)
+{
+    return (bound - current_window.ymin) / (current_window.ymax - current_window.ymin) *
+           (xb.height - 1);
+}
+
+/* On the Elite3D the view's upper and lower clip edges lie half a pixel
+ * under the centers of its first and last rows: the first row is left to
+ * the clear and the last is whole. Nothing else about the view moves, and
+ * no other board is touched. */
+static void test_edge_half_pixel(void)
+{
+    Xgl_matrix_f3d plain_view;
+    Xgl_bounds_d3d plain_window;
+    assert(device_edge_half("Sun:AFB") && device_edge_half("Sun:AFB2"));
+    assert(!device_edge_half("Sun:FFB") && !device_edge_half("Sun:LEO"));
+    assert(!device_edge_half("Sun:SX") && !device_edge_half("AFB"));
+    assert(!device_edge_half("") && !device_edge_half(NULL));
+    /* A view above a status bar: rows 0..431 of 480. */
+    reset_backend();
+    r_refdef.vrect.x = r_refdef.vrect.y = 0;
+    r_refdef.vrect.width = 640; r_refdef.vrect.height = 432;
+    assert(!xb.edge_half);
+    XGL_BeginScene();
+    assert(current_clip.ymin == -1 && current_clip.ymax == 1);
+    plain_window = current_window;
+    memcpy(plain_view, view_matrix, sizeof(plain_view));
+    xb.edge_half = 1;
+    XGL_BeginScene();
+    assert(!memcmp(&plain_window, &current_window, sizeof(plain_window)));
+    assert(!memcmp(plain_view, view_matrix, sizeof(plain_view)));
+    assert(current_clip.xmin == -1 && current_clip.xmax == 1);
+    assert(current_clip.zmin == 0 && current_clip.zmax == 1);
+    assert(fabs(clip_row(current_clip.ymin) - .5) < .000001);
+    assert(fabs(clip_row(current_clip.ymax) - 431.5) < .000001);
+    /* A view down to the window's last row keeps its lower edge. */
+    r_refdef.vrect.height = 480;
+    XGL_BeginScene();
+    assert(fabs(clip_row(current_clip.ymin) - .5) < .000001);
+    assert(current_clip.ymax == 1 && fabs(clip_row(current_clip.ymax) - 479) < .000001);
+    /* A smaller view in a window of another size than the 2D picture. */
+    XGLB_Resize(800, 600);
+    vid.width = 320; vid.height = 240;
+    r_refdef.vrect.x = 17; r_refdef.vrect.y = 13;
+    r_refdef.vrect.width = 277; r_refdef.vrect.height = 201;
+    XGL_BeginScene();
+    assert(fabs(clip_row(current_clip.ymin) - (13 * 2.5 + .5)) < .000001);
+    assert(fabs(clip_row(current_clip.ymax) - (13 * 2.5 + 201 * 2.5 - 1 + .5)) < .000001);
+    assert(current_clip.xmin == -1 && current_clip.xmax == 1);
+    /* A console that reaches further down than half a pixel sets the upper
+     * edge as on any board; one that does not leaves the half pixel. */
+    XGL_SetConsoleClip(14); XGL_BeginScene();
+    assert(fabs(clip_row(current_clip.ymin) - (14 * 2.5 - 1)) < .000001);
+    assert(fabs(clip_row(current_clip.ymax) - (13 * 2.5 + 201 * 2.5 - 1 + .5)) < .000001);
+    XGL_SetConsoleClip(13); XGL_BeginScene();
+    assert(fabs(clip_row(current_clip.ymin) - (13 * 2.5 + .5)) < .000001);
+    reset_backend();
+    xb.edge_half = 1;
+    vid.height = 400;
+    r_refdef.vrect.x = r_refdef.vrect.y = 0;
+    r_refdef.vrect.width = 640; r_refdef.vrect.height = 352;
+    XGL_SetConsoleClip(1); XGL_BeginScene();
+    assert(xb.scene_active && fabs(clip_row(current_clip.ymin) - .5) < .000001);
+    XGL_SetConsoleClip(2); XGL_BeginScene();
+    assert(fabs(clip_row(current_clip.ymin) - 1.4) < .000001);
+    XGL_SetConsoleClip(0);
+}
+
 static void test_console_clip_full_cover(void)
 {
     xgl_vertex_t raw[3];
@@ -2220,6 +2289,7 @@ int main(void)
     test_camera();
     test_console_clip_projection();
     test_console_clip_full_cover();
+    test_edge_half_pixel();
     test_clear_and_lighting();
     test_frame_keep();
     test_fonts_and_gamma();

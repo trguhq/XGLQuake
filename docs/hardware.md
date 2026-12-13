@@ -510,6 +510,48 @@ its check of the picture, in the font `Roman_M`.
 Not run: xglbench runs it only when named, and the renderer does not use
 it.
 
+### Pixels on the edges of a view
+
+Measured on 13 December 2026 with xglbench 0.9.80 (`probe/edges`) in a
+640x480 window. The renderer puts the edges of its 3D view exactly on the
+centers of the view's outermost pixels. On this board a pixel exactly on
+such an edge is drawn by some triangles and not by others, so the line
+comes out partly drawn and changes as the picture moves. That was the
+noise in the first row of the window and in the last row above the status
+bar.
+
+Pixels drawn on each outermost line of the view, of how many:
+
+| Arrangement | Top row | Bottom row | Left column | Right column |
+| --- | ---: | ---: | ---: | ---: |
+| xglbench's mapping, whole window | 76/640 | 515/640 | 0/480 | 475/480 |
+| The renderer's mapping, view above a status bar | 76/640 | 515/640 | 0/384 | 380/384 |
+| The same, clip box half a pixel larger | 89/640 | 639/640 | 0/384 | 381/384 |
+| DC viewport half a pixel larger than the view | 76/640 | 639/640 | 0/384 | 380/384 |
+| 2D rectangle 0,0..640,480 | 639/640 | 0/640 | 479/480 | 0/480 |
+| 2D rectangle moved half a pixel up and left | 0/640 | 0/640 | 0/480 | 0/480 |
+
+- The lines next to these were whole in every 3D case, and the clear
+  reached every pixel: the clear has no part in it.
+- A clip edge half a pixel under the last row gives that row whole, with
+  nothing in the row beneath. The one pixel missing is in the left column.
+- The window's own first row and left column are not drawn by 3D
+  triangles whatever the clip box: the first row by chance, the left column
+  never.
+- The larger DC viewport drew the row under the view as well (639 of 640),
+  so it is no use.
+- 2D rectangles do the reverse of triangles: they never draw the window's
+  last row and right column. One moved to start at -0.5 drew nothing at
+  all.
+
+On this board the renderer therefore puts the view's upper and lower clip
+edges half a pixel lower ([display mapping](render.md#display-mapping)).
+The last row above the status bar is whole; the window's first row is left
+to the frame clear, a steady line instead of noise. Not changed: the left
+and right columns, a view that reaches the window's last row, and the last
+row and right column of the status bar. The fix has not yet been seen on
+the board. The ZX and the Creator3D have not run this probe.
+
 ## Creator3D
 
 These figures come from one [xglbench](../xglbench/README.md) 0.9.8 run,

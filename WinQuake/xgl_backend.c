@@ -102,6 +102,10 @@ typedef struct {
     /* Whether the board is one on which a status bar left in place pays
      * at any size of window. */
     int keeps_bar;
+    /* Whether the board draws a pixel exactly on a clip edge for some
+     * triangles and not for others: the view's upper and lower clip edges
+     * are then put between rows of pixels. */
+    int edge_half;
     Xgl_bounds_d3d full_viewport;
     int count, lit, zwrite, applied_lit, applied_zwrite;
     int errors, fatal, font_next, ui_glyph_count, ui_quad_count, ui_text_used;
@@ -853,6 +857,17 @@ static int device_keeps_bar(const char *name)
     return name && (!strncmp(name, "Sun:AFB", 7) || !strncmp(name, "Sun:FFB", 7));
 }
 
+/* On the Elite3D (Sun:AFB) a pixel whose center is exactly on a clip edge
+ * is drawn by some triangles and not by others. With the view's edges on
+ * the centers of its outermost pixels, xglbench's probe/edges drew 76 of
+ * the 640 pixels of the first row and 515 of the last row above the status
+ * bar, differently as the picture moved. No other board has been measured;
+ * see docs/hardware.md. */
+static int device_edge_half(const char *name)
+{
+    return name && !strncmp(name, "Sun:AFB", 7);
+}
+
 int XGL_DeviceKeepsBar(void)
 {
     return xb.keeps_bar;
@@ -1078,9 +1093,18 @@ void XGL_BeginScene(void)
      * upper clip plane, leaving one device pixel under the opaque panel so
      * raster edge rounding cannot expose a seam. Empty bounds are invalid:
      * a completely covered view instead leaves 3D submission disabled. */
+    /* Where pixels exactly on a clip edge come out part drawn, put the
+     * upper and lower edges half a pixel lower, between rows. The first
+     * row is then left to the frame clear, a steady line, and the last row
+     * is whole with nothing drawn under it. A lower edge on the window's
+     * last row stays: the device ends the picture there itself. */
+    if (xb.edge_half) {
+        bounds.ymin += 1 / span_y;
+        if (top + span_y < xb.height - 1.5) bounds.ymax += 1 / span_y;
+    }
     console_edge = xb.console_lines * sy - 1;
     if (console_edge >= top + span_y) return;
-    if (console_edge > top)
+    if (console_edge > top && -1 + 2 * (console_edge - top) / span_y > bounds.ymin)
         bounds.ymin = -1 + 2 * (console_edge - top) / span_y;
     xb.scene_window = window;
     xb.scene_bounds = bounds;
@@ -1602,6 +1626,7 @@ void XGLB_Init(Display *display, Window window, int width, int height)
         inquiry->name ? inquiry->name : "unknown", inquiry->true_color, inquiry->hlhsr,
         inquiry->shading, inquiry->lighting, inquiry->transparency);
     xb.keeps_bar = device_keeps_bar(inquiry->name);
+    xb.edge_half = device_edge_half(inquiry->name);
     xgl_device_name[0] = 0;
     if (inquiry->name) strncat(xgl_device_name, inquiry->name, sizeof(xgl_device_name) - 1);
     if (!inquiry->dga_flag || inquiry->true_color != XGL_INQ_HARDWARE ||
