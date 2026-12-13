@@ -1871,8 +1871,13 @@ int xb_backend_configure(const xb_case *test, const xb_mesh *mesh,
     if (b.errors) { copy_text(reason, size, b.error); return 0; }
     b.probe = XB_PROBE_NONE;
     if (b.viewport_reduced) {
-        /* A viewport probe leaves its reduced mapping for its timed clears. */
+        /* A viewport probe leaves its reduced mapping for its timed clears.
+         * An edge probe that XGL stopped part way leaves its mapping and
+         * its blue clear color. */
+        Xgl_color black;
+        memset(&black, 0, sizeof(black));
         setup_view();
+        if (!b.errors) xgl_object_set(b.ctx, XGL_CTX_BACKGROUND_COLOR, &black, 0);
         b.viewport_reduced = 0;
         if (b.errors) { copy_text(reason, size, b.error); return 0; }
     }
@@ -3185,6 +3190,348 @@ done:
     return end_color_probe(previous_volatile, previous_z, result);
 }
 
+/* Which pixels on the outermost lines of a view does the board draw?
+ * XGLQuake puts the edges of its 3D view exactly on the centers of the
+ * view's outermost pixels, and ends its 2D rectangles one past the last
+ * pixel. Whether a pixel that lies exactly on an edge is drawn is the
+ * device's choice, and a device that decides it triangle by triangle leaves
+ * the line partly drawn.
+ *
+ * Each case clears the draw buffer to black with the standard mapping, sets
+ * its own mapping, clears to blue and draws white up to and beyond every
+ * edge. Read back, a white pixel was drawn, a blue one was only cleared and
+ * a black one was reached by neither. The counts on the four outermost
+ * lines, the lines next to them and the row under the view are the result:
+ * nothing here passes or fails on them. A case fails only if XGL refuses
+ * its state or the middle of the view is not drawn.
+ *
+ * window          the standard mapping: clip box and VDC window both -1..1
+ * view            XGLQuake's mapping with a status bar: the view is the top
+ *                 four fifths, the VDC window is stretched to put it there
+ *                 and the clip box stays -1..1
+ * view-half-pixel the same, the clip box half a pixel larger on every side
+ * viewport-half-pixel  the standard clip box and VDC window, put on the view
+ *                 by a DC viewport half a pixel larger than it on every side
+ * fill            a 2D rectangle 0,0..width,height in device coordinates,
+ *                 as XGLQuake's status bar and menus are placed
+ * fill-half-pixel the same rectangle moved half a pixel up and left
+ */
+#define XB_EDGE_CELLS 64
+#define XB_EDGE_BATCH 128
+#define XB_EDGE_EXTENT 1.7
+
+typedef struct { int drawn, cleared, total; } xb_edge_count;
+
+/* The same value for a grid node whichever cell asks, so neighbouring
+ * triangles share their corners exactly and leave no cracks of their own.
+ * Kept to 32 bits so every host lays out the same mesh. */
+static float edge_noise(int column, int row, int which)
+{
+    unsigned long n;
+    n = ((unsigned long)column * 73856093UL) ^ ((unsigned long)row * 19349663UL) ^
+        ((unsigned long)which * 83492791UL);
+    n &= 0xffffffffUL;
+    n = ((n ^ (n >> 13)) * 1274126177UL) & 0xffffffffUL;
+    n ^= n >> 16;
+    return (float)(n & 1023UL) / 1023.0f;
+}
+
+/* A white grid corner, moved a fifth of a cell at most and given its own
+ * depth, so every triangle meets a clip edge at its own angle and is
+ * divided by its own w, as the small triangles of a game frame are. */
+static void edge_node(int column, int row, Xgl_pt_color_f3d *point)
+{
+    double x, y, z, w;
+    x = -XB_EDGE_EXTENT + 2 * XB_EDGE_EXTENT *
+        (column + .4 * (edge_noise(column, row, 0) - .5)) / XB_EDGE_CELLS;
+    y = -XB_EDGE_EXTENT + 2 * XB_EDGE_EXTENT *
+        (row + .4 * (edge_noise(column, row, 1) - .5)) / XB_EDGE_CELLS;
+    z = .2 + .5 * edge_noise(column, row, 2);
+    w = 1 + .75 * z; /* view_matrix(1) */
+    memset(point, 0, sizeof(*point));
+    point->x = (float)(x * w); point->y = (float)(y * w); point->z = (float)z;
+    point->color.rgb.r = point->color.rgb.g = point->color.rgb.b = 1;
+}
+
+/* Sent as XGLQuake sends its unlit walls: color points, three to a polygon,
+ * many polygons a call. */
+static int edge_mesh(void)
+{
+    Xgl_pt_color_f3d points[XB_EDGE_BATCH * 3];
+    Xgl_pt_list lists[XB_EDGE_BATCH];
+    int column, row, half, count, i;
+    count = 0;
+    for (row = 0; row < XB_EDGE_CELLS; ++row) {
+        for (column = 0; column < XB_EDGE_CELLS; ++column) {
+            for (half = 0; half < 2; ++half) {
+                edge_node(column, row, &points[count * 3]);
+                edge_node(column + 1, row + half, &points[count * 3 + 1]);
+                edge_node(column + 1 - half, row + 1, &points[count * 3 + 2]);
+                if (++count < XB_EDGE_BATCH &&
+                    !(row == XB_EDGE_CELLS - 1 && column == XB_EDGE_CELLS - 1 && half))
+                    continue;
+                if (b.errors || xb_cancel_requested()) return 0;
+                for (i = 0; i < count; ++i) {
+                    memset(&lists[i], 0, sizeof(lists[i]));
+                    lists[i].pt_type = XGL_PT_COLOR_F3D;
+                    lists[i].num_pts = 3;
+                    lists[i].pts.color_f3d = &points[i * 3];
+                }
+                xgl_multi_simple_polygon(b.ctx,
+                    XGL_FACET_FLAG_SIDES_ARE_3 | XGL_FACET_FLAG_SHAPE_CONVEX,
+                    NULL, NULL, (Xgl_usgn32)count, lists);
+                count = 0;
+            }
+        }
+    }
+    /* The local arrays are complete before they go out of use. */
+    xb_backend_sync();
+    return !b.errors && !xb_cancel_requested();
+}
+
+/* Adds `count` pixels from (x,y), stepping (dx,dy), to `result`. */
+static int edge_line(int x, int y, int dx, int dy, int count, xb_edge_count *result)
+{
+    xb_rgb rgb;
+    int i;
+    for (i = 0; i < count; ++i, x += dx, y += dy) {
+        if (!read_pixel(x, y, &rgb)) return 0;
+        ++result->total;
+        if (rgb.r > .5f) ++result->drawn;
+        else if (rgb.b > .5f) ++result->cleared;
+    }
+    return 1;
+}
+
+/* The four outermost lines of the top `height` rows, and the four next to
+ * them counted together. */
+static int edge_lines(int height, xb_edge_count *outer, xb_edge_count *inner)
+{
+    int w;
+    w = b.width;
+    memset(outer, 0, 4 * sizeof(*outer));
+    memset(inner, 0, sizeof(*inner));
+    return edge_line(0, 0, 1, 0, w, &outer[0]) &&
+           edge_line(0, height - 1, 1, 0, w, &outer[1]) &&
+           edge_line(0, 0, 0, 1, height, &outer[2]) &&
+           edge_line(w - 1, 0, 0, 1, height, &outer[3]) &&
+           edge_line(1, 1, 1, 0, w - 2, inner) &&
+           edge_line(1, height - 2, 1, 0, w - 2, inner) &&
+           edge_line(1, 1, 0, 1, height - 2, inner) &&
+           edge_line(w - 2, 1, 0, 1, height - 2, inner);
+}
+
+static void edge_counts(char *text, const xb_edge_count *outer, const xb_edge_count *inner)
+{
+    sprintf(text + strlen(text),
+            ": top %d/%d bottom %d/%d left %d/%d right %d/%d drawn; 2nd lines %d/%d",
+            outer[0].drawn, outer[0].total, outer[1].drawn, outer[1].total,
+            outer[2].drawn, outer[2].total, outer[3].drawn, outer[3].total,
+            inner->drawn, inner->total);
+}
+
+static void edge_background(float blue)
+{
+    Xgl_color color;
+    if (b.errors) return;
+    memset(&color, 0, sizeof(color));
+    color.rgb.b = blue;
+    xgl_object_set(b.ctx, XGL_CTX_BACKGROUND_COLOR, &color, 0);
+}
+
+static int probe_edges(enum xb_probe kind, char *note, size_t size)
+{
+    Xgl_boolean previous_volatile;
+    Xgl_bounds_d3d window, clip, dc;
+    xb_edge_count outer[4], inner, below;
+    xb_rgb rgb;
+    char text[400];
+    double span_x, span_y;
+    int previous_z, result, view_h, missed, i;
+    result = 0;
+    view_h = kind == XB_PROBE_EDGE_WINDOW ? b.height : b.height - b.height / 5;
+    if (b.width < 32 || view_h < 32) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "edge probes need a window of at least 32x40");
+        return 0;
+    }
+    if (!begin_color_probe(&previous_volatile, &previous_z)) goto done;
+    xb_backend_clear(1, 1);
+    if (b.errors) { error_context("edge probe: first clear"); goto done; }
+    /* XGL_BeginScene's arithmetic for a view at the top left of a window
+     * whose 2D size is its size in pixels. */
+    span_x = b.width - 1; span_y = view_h - 1;
+    memset(&window, 0, sizeof(window));
+    window.xmin = window.ymin = -1; window.xmax = 1; window.zmax = 1;
+    window.ymax = window.ymin + 2 * (double)(b.height - 1) / span_y;
+    clip = window; clip.ymax = 1;
+    if (kind == XB_PROBE_EDGE_VIEW_HALF) {
+        clip.xmin -= 1 / span_x; clip.xmax += 1 / span_x;
+        clip.ymin -= 1 / span_y; clip.ymax += 1 / span_y;
+    }
+    b.viewport_reduced = 1;
+    memset(&dc, 0, sizeof(dc));
+    if (kind == XB_PROBE_EDGE_VIEWPORT_HALF) {
+        xgl_object_get(b.ctx, XGL_CTX_DC_VIEWPORT, &dc);
+        if (b.errors) { error_context("edge probe: reading the DC viewport"); goto done; }
+        dc.xmin = -.5; dc.xmax = b.width - .5;
+        dc.ymin = -.5; dc.ymax = view_h - .5;
+        xgl_object_set(b.ctx, XGL_CTX_VDC_MAP, XGL_VDC_MAP_OFF,
+                       XGL_CTX_DC_VIEWPORT, &dc, 0);
+        if (b.errors) { error_context("edge probe: DC viewport half a pixel outside the view"); goto done; }
+    } else {
+        /* The attributes of XGLQuake's begin_scene_native, in its order. */
+        xgl_object_set(b.ctx,
+            XGL_CTX_VDC_MAP, XGL_VDC_MAP_ALL,
+            XGL_CTX_VDC_ORIENTATION, XGL_Y_DOWN_Z_AWAY,
+            XGL_CTX_VDC_WINDOW, &window, XGL_CTX_VIEW_CLIP_BOUNDS, &clip,
+            XGL_CTX_CLIP_PLANES, XGL_CLIP_XMIN | XGL_CLIP_XMAX | XGL_CLIP_YMIN |
+                XGL_CLIP_YMAX | XGL_CLIP_ZMIN | XGL_CLIP_ZMAX,
+            XGL_3D_CTX_HLHSR_MODE, XGL_HLHSR_Z_BUFFER, 0);
+        if (b.errors) {
+            error_context(kind == XB_PROBE_EDGE_VIEW_HALF ?
+                "edge probe: clip box half a pixel outside the view" : "edge probe: view mapping");
+            goto done;
+        }
+    }
+    /* What XGL now holds as the viewport: its own, or the one just set. */
+    xgl_object_get(b.ctx, XGL_CTX_DC_VIEWPORT, &dc);
+    if (b.errors) { error_context("edge probe: reading the DC viewport"); goto done; }
+    edge_background(1);
+    xb_backend_clear(1, 1);
+    if (b.errors) { error_context("edge probe: clear under the mapping"); goto done; }
+    xgl_object_set(b.ctx,
+        XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_VERTEX_ILLUM_DEP,
+        XGL_3D_CTX_SURF_FRONT_ILLUMINATION, XGL_ILLUM_NONE_INTERP_COLOR, 0);
+    view_matrix(1);
+    if (!edge_mesh()) {
+        if (b.errors) error_context("edge probe: drawing");
+        goto done;
+    }
+    /* The view is where XGLQuake expects it only if both of these are drawn:
+     * a view at the bottom of the window would leave the second one out. */
+    if (!read_pixel(b.width / 2, view_h / 2, &rgb)) goto done;
+    if (rgb.r <= .5f) {
+        fail_kind(XB_FAILURE_VALIDATION, "edge probe: the middle of the view was not drawn");
+        goto done;
+    }
+    if (!read_pixel(b.width / 2, view_h / 10, &rgb)) goto done;
+    if (rgb.r <= .5f) {
+        fail_kind(XB_FAILURE_VALIDATION, "edge probe: the view is not at the top of the window");
+        goto done;
+    }
+    if (!edge_lines(view_h, outer, &inner)) goto done;
+    memset(&below, 0, sizeof(below));
+    if (view_h < b.height && !edge_line(0, view_h, 1, 0, b.width, &below)) goto done;
+    missed = inner.total - inner.drawn - inner.cleared;
+    for (i = 0; i < 4; ++i) missed += outer[i].total - outer[i].drawn - outer[i].cleared;
+    if (kind == XB_PROBE_EDGE_WINDOW)
+        sprintf(text, "window %dx%d, DC x %.5g..%.5g y %.5g..%.5g", b.width, view_h,
+                dc.xmin, dc.xmax, dc.ymin, dc.ymax);
+    else if (kind == XB_PROBE_EDGE_VIEWPORT_HALF)
+        sprintf(text, "view %dx%d, DC y %.5g..%.5g", b.width, view_h, dc.ymin, dc.ymax);
+    else
+        sprintf(text, "view %dx%d", b.width, view_h);
+    edge_counts(text, outer, &inner);
+    if (below.total)
+        sprintf(text + strlen(text), "; below %d/%d", below.drawn, below.total);
+    sprintf(text + strlen(text), "; clear missed %d", missed);
+    copy_text(note, size, text);
+    result = 1;
+done:
+    /* The timed clears and the next case use the standard mapping and a
+     * black background. After an XGL error the next configure restores
+     * them, once the error has been reported. */
+    if (!b.errors && !xb_cancel_requested()) {
+        edge_background(0);
+        setup_view();
+        if (!b.errors) b.viewport_reduced = 0;
+        xb_backend_clear(1, 1);
+    }
+    return end_color_probe(previous_volatile, previous_z, result);
+}
+
+/* The 2D side of the same question, through a context made as XGLQuake
+ * makes the one for its status bar and menus. After the readback a black
+ * clear with the standard mapping is read back too: a pixel it leaves is
+ * one the frame clear does not reach. */
+static int probe_edge_fill(int half, char *note, size_t size)
+{
+    Xgl_ctx context;
+    Xgl_pt_f2d points[4];
+    Xgl_pt_list list;
+    Xgl_color_facet white;
+    Xgl_facet_list facets;
+    xb_edge_count outer[4], inner, after[4], after_inner;
+    char text[400];
+    float x0, y0, x1, y1;
+    int result, missed, i;
+    result = 0;
+    context = NULL;
+    if (b.errors || xb_cancel_requested()) return 0;
+    if (b.width < 32 || b.height < 32) {
+        fail_kind(XB_FAILURE_UNSUPPORTED, "edge probes need a window of at least 32x40");
+        return 0;
+    }
+    b.viewport_reduced = 1; /* the blue background, if XGL stops this part way */
+    edge_background(1);
+    xb_backend_clear(1, 1);
+    edge_background(0);
+    xb_backend_sync();
+    if (b.errors) { error_context("edge probe: clear"); goto done; }
+    context = xgl_object_create(b.system, XGL_2D_CTX, NULL,
+        XGL_CTX_DEVICE, b.raster, XGL_CTX_RENDER_BUFFER, XGL_RENDER_DRAW_BUFFER,
+        XGL_CTX_DEFERRAL_MODE, XGL_DEFER_ASAP,
+        XGL_CTX_NEW_FRAME_ACTION, XGL_CTX_NEW_FRAME_NONE,
+        XGL_CTX_GEOM_DATA_IS_VOLATILE, TRUE,
+        XGL_CTX_VDC_MAP, XGL_VDC_MAP_DEVICE, XGL_CTX_VDC_ORIENTATION, XGL_Y_DOWN_Z_AWAY,
+        XGL_CTX_SURF_FRONT_COLOR_SELECTOR, XGL_SURF_COLOR_FACET,
+        XGL_CTX_SURF_FRONT_FILL_STYLE, XGL_SURF_FILL_SOLID,
+        XGL_CTX_SURF_EDGE_FLAG, FALSE, 0);
+    if (b.errors || !context) {
+        if (!b.errors) fail("edge probe: no 2D context");
+        else error_context("edge probe: 2D context");
+        goto done;
+    }
+    x0 = y0 = half ? -.5f : 0.0f;
+    x1 = (float)b.width + x0; y1 = (float)b.height + y0;
+    points[0].x = x0; points[0].y = y0;
+    points[1].x = x1; points[1].y = y0;
+    points[2].x = x1; points[2].y = y1;
+    points[3].x = x0; points[3].y = y1;
+    memset(&list, 0, sizeof(list));
+    memset(&facets, 0, sizeof(facets));
+    memset(&white, 0, sizeof(white));
+    list.pt_type = XGL_PT_F2D; list.num_pts = 4; list.pts.f2d = points;
+    white.color.rgb.r = white.color.rgb.g = white.color.rgb.b = 1;
+    facets.facet_type = XGL_FACET_COLOR; facets.num_facets = 1;
+    facets.facets.color_facets = &white;
+    xgl_multi_simple_polygon(context,
+        XGL_FACET_FLAG_SIDES_ARE_4 | XGL_FACET_FLAG_SHAPE_CONVEX,
+        &facets, NULL, 1, &list);
+    if (!b.errors) xgl_context_flush(context, XGL_FLUSH_SYNCHRONIZE);
+    xb_backend_sync();
+    if (b.errors) { error_context("edge probe: 2D rectangle"); goto done; }
+    if (!edge_lines(b.height, outer, &inner)) goto done;
+    xb_backend_clear(1, 1);
+    xb_backend_sync();
+    if (b.errors) { error_context("edge probe: clear after the rectangle"); goto done; }
+    if (!edge_lines(b.height, after, &after_inner)) goto done;
+    missed = after_inner.drawn + after_inner.cleared;
+    for (i = 0; i < 4; ++i) missed += after[i].drawn + after[i].cleared;
+    sprintf(text, "fill %.5g,%.5g..%.5g,%.5g", (double)x0, (double)y0, (double)x1, (double)y1);
+    edge_counts(text, outer, &inner);
+    sprintf(text + strlen(text), "; clear after missed %d", missed);
+    copy_text(note, size, text);
+    result = 1;
+done:
+    if (context && !b.fatal) xgl_object_destroy(context);
+    if (!b.errors && !xb_cancel_requested()) {
+        b.viewport_reduced = 0;
+        xb_backend_clear(1, 1);
+    }
+    return result && !b.errors && !xb_cancel_requested();
+}
+
 #define XB_SWAP_SAMPLES 200
 static void probe_sort(double *values, int count)
 {
@@ -3608,6 +3955,13 @@ static int apply_probe(const xb_case *test, char *note, size_t size)
                   "this build has no threads: rebuild with make XB_THREADS=1");
         return 0;
 #endif
+    case XB_PROBE_EDGE_WINDOW:
+    case XB_PROBE_EDGE_VIEW:
+    case XB_PROBE_EDGE_VIEW_HALF:
+    case XB_PROBE_EDGE_VIEWPORT_HALF:
+        return probe_edges(test->probe, note, size);
+    case XB_PROBE_EDGE_FILL: return probe_edge_fill(0, note, size);
+    case XB_PROBE_EDGE_FILL_HALF: return probe_edge_fill(1, note, size);
     case XB_PROBE_MESH: return probe_mesh(test, note, size);
     case XB_PROBE_WATER: return probe_water(test, note, size);
     default: break;

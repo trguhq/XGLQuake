@@ -654,6 +654,25 @@ static int make_cases(xb_case *cases)
     c->work = XB_DEPTH_CLEAR; c->probe = XB_PROBE_PERSIST_DEPTH;
     c = add_case(cases, &n, "probe/persist/viewport-clear");
     c->work = XB_COLOR_DEPTH_CLEAR; c->probe = XB_PROBE_PERSIST_VIEWPORT;
+    /* Which pixels on the outermost lines of a view the board draws; see
+     * the README. They run only when named. The two arrangements XGL may
+     * refuse come last, so that a refusal costs no other answer. */
+    {
+        static const char *edge_names[6] = {
+            "probe/edges/window", "probe/edges/view", "probe/edges/fill",
+            "probe/edges/fill-half-pixel", "probe/edges/view-half-pixel",
+            "probe/edges/viewport-half-pixel"
+        };
+        static const enum xb_probe edge_probes[6] = {
+            XB_PROBE_EDGE_WINDOW, XB_PROBE_EDGE_VIEW, XB_PROBE_EDGE_FILL,
+            XB_PROBE_EDGE_FILL_HALF, XB_PROBE_EDGE_VIEW_HALF, XB_PROBE_EDGE_VIEWPORT_HALF
+        };
+        int mode;
+        for (mode = 0; mode < 6; ++mode) {
+            c = add_case(cases, &n, edge_names[mode]);
+            c->work = XB_COLOR_DEPTH_CLEAR; c->probe = edge_probes[mode];
+        }
+    }
     c = add_case(cases, &n, "probe/swap/interval");
     c->work = XB_SWAP; c->probe = XB_PROBE_SWAP;
     c = add_case(cases, &n, "probe/swap/busy-6ms");
@@ -719,11 +738,13 @@ static int select_cases(const xb_case *cases, int count, const xb_options *o, in
     if (o->filter || o->profile == XB_EXTRALONG) {
         /* Native texture mapping ran in software on the Sun ZX, at seconds
          * per frame. It stays in the registry but runs only when named. So
-         * does the threaded switch probe, which needs an XB_THREADS build. */
+         * do the threaded switch probe, which needs an XB_THREADS build,
+         * and the edge probes, which answer one question about a board. */
         for (i = 0; i < count; ++i)
             if (o->filter ? filter_matches(cases[i].name, o->filter) :
                             (cases[i].texture_filter == XB_TEXTURE_OFF &&
-                             cases[i].probe != XB_PROBE_SWAP_THREAD)) order[n++] = i;
+                             cases[i].probe != XB_PROBE_SWAP_THREAD &&
+                             strncmp(cases[i].name, "probe/edges/", 12))) order[n++] = i;
         return n;
     }
     quick_count = (int)(sizeof(quick) / sizeof(quick[0]));

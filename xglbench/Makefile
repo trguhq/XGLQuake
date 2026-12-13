@@ -240,11 +240,12 @@ build/test_native_sound: sound.c tests/api_contract/sys/audioio.h
 
 native-contract-check: build/test_native_raster build/test_native_render build/test_native_ui build/test_native_mesh \
                        build/test_native_window build/test_native_thread build/test_native_logo \
-                       build/test_native_sound
+                       build/test_native_sound build/test_native_edges
 	./build/test_native_raster
 	./build/test_native_render
 	./build/test_native_ui
 	./build/test_native_mesh
+	./build/test_native_edges
 	./build/test_native_window
 	./build/test_native_thread
 	./build/test_native_logo

@@ -76,7 +76,21 @@ fi
 test "$(grep -c . "$test_dir/output")" = 240 || fail "extralong selected the wrong number of cases"
 # Every name contains a slash: this lists the complete registry.
 run_bench -extralong -test / -list >"$test_dir/output" 2>&1
-test "$(grep -c . "$test_dir/output")" = 262 || fail "registry has the wrong number of cases"
+test "$(grep -c . "$test_dir/output")" = 268 || fail "registry has the wrong number of cases"
+# The edge probes answer one question about a board: only when named.
+if grep '^probe/edges/' "$test_dir/output" | cmp -s - /dev/null; then
+    fail "registry lost the edge probes"
+fi
+run_bench -extralong -list >"$test_dir/edges" 2>&1
+if grep '^probe/edges/' "$test_dir/edges" >/dev/null; then
+    fail "extralong selected the edge probes without being asked"
+fi
+run_bench -quick -test probe/edges/ -list >"$test_dir/edges" 2>&1
+test "$(grep -c '^probe/edges/' "$test_dir/edges")" = 6 || fail "naming the edge probes did not select all six"
+test "$(sed -n 1p "$test_dir/edges")" = probe/edges/window || fail "edge probes are out of order"
+# The two arrangements XGL may refuse come last.
+test "$(sed -n 5p "$test_dir/edges")" = probe/edges/view-half-pixel || fail "edge probes are out of order"
+test "$(sed -n 6p "$test_dir/edges")" = probe/edges/viewport-half-pixel || fail "edge probes are out of order"
 grep 'submit/multi_polygon/batch-128' "$test_dir/output" >/dev/null || fail "missing stable case"
 run_bench -extralong -test probe/swap,overhead/swap, -list >"$test_dir/comma" 2>&1
 test "$(grep -c . "$test_dir/comma")" = 4 || fail "comma-separated -test selected the wrong cases"

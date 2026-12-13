@@ -643,6 +643,12 @@ for profile in quick medium long; do
     "$bench" "-$profile" -norest -list >"$test_dir/norest.list" || fail "$profile -norest list"
     cmp -s "$test_dir/with.list" "$test_dir/norest.list" || fail "-norest changed the $profile cases"
 done
+# The edge probes are cases like any other once named: six, each timed.
+XB_TEST_CLOCK_STEP=.000001 "$bench" -quick -winsize 640 480 -test probe/edges/ \
+    >"$test_dir/output" 2>"$test_dir/progress" || fail "edge probe run failed"
+grep '^Coverage: 6 planned; 6 passed' "$test_dir/output" >/dev/null || fail "edge probes did not all pass"
+grep -x '\[640x480\] probe/edges/view-half-pixel' "$test_dir/progress" >/dev/null ||
+    fail "an edge probe was not announced"
 XB_TEST_CLOCK_STEP=.000001 XB_TEST_LIGHT_COST='60 30 12 12' "$bench" -medium -winsize 320 240 \
     -test probe/lighting/ >"$test_dir/output" 2>"$test_dir/progress" || fail "medium lighting run failed"
 grep -x 'Settings: 512 base triangles; 0.250 seconds/trial; 2 repeats; 0.030 seconds warm-up; queue 2' \

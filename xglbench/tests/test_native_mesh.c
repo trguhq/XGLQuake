@@ -72,6 +72,19 @@ void xgl_object_set(Xgl_object object, ...)
     va_end(args);
 }
 
+/* Reached only by the edge probes, which these tests do not run. */
+Xgl_object xgl_object_create(Xgl_sys_state system, int type, Xgl_obj_desc *descriptor, ...)
+{
+    (void)system; (void)type; (void)descriptor;
+    assert(!"no object is created here");
+    return NULL;
+}
+void xgl_object_destroy(Xgl_object object)
+{
+    (void)object;
+    assert(!"no object is destroyed here");
+}
+
 void xgl_object_get(Xgl_object object, int attribute, void *value)
 {
     assert(object == b.system && attribute == XGL_SYS_ST_ERROR_INFO);

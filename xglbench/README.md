@@ -111,7 +111,7 @@ requires builds and readback checks against those installed SDKs/runtimes.
 
 ## Run
 
-The version is the first line of every report (`xglbench 0.9.79`). Its last
+The version is the first line of every report (`xglbench 0.9.80`). Its last
 part goes up by one with every push that changes xglbench's code; a push
 that changes only its documents, such as this one or
 [cgsix.md](cgsix.md), leaves it as it is. The last part runs to 99 before
@@ -197,8 +197,8 @@ at the size the game is played at instead:
 
 Native texture mapping runs only when named with `-test`: on the Sun ZX it
 executes in software, at seconds per frame. `-extralong` runs 240 of the
-registry's 262 cases: all but native texture mapping and the threaded
-switch probe. The later sections describe all available
+registry's 268 cases: all but native texture mapping, the threaded
+switch probe and the six [edge probes](#edge-probes). The later sections describe all available
 families; a short profile need not include every case described there.
 
 Keep both standard output and standard error when collecting a hardware run,
@@ -686,6 +686,57 @@ buffer switch:
 
 A light count that did not run is left out and the step is taken across it.
 The switch figure is what was measured; no refresh rate is assumed.
+
+### Edge probes
+
+Six cases ask which pixels on the outermost lines of a view a board draws.
+XGLQuake puts the edges of its 3D view exactly on the centers of the view's
+outermost pixels, and ends its 2D rectangles one past the last pixel.
+Whether a pixel lying exactly on an edge is drawn is the board's choice, and
+a board that decides it triangle by triangle leaves that line partly drawn.
+They run only when named:
+
+```sh
+./xglbench -quick -winsize 640 480 -test probe/edges/ >board-edges.txt 2>&1
+```
+
+That is under a minute. Keep the window clear of other windows: the cases
+read several thousand pixels back.
+
+| Case | What is drawn |
+| --- | --- |
+| `probe/edges/window` | 8,192 small triangles in perspective, reaching beyond the window on every side, with xglbench's standard mapping: clip box and VDC window both -1..1. |
+| `probe/edges/view` | The same with XGLQuake's mapping when a status bar is shown: the view is the top four fifths of the window, the VDC window is stretched to put it there and the clip box stays -1..1. |
+| `probe/edges/fill` | One 2D rectangle from 0,0 to the window's width and height in device coordinates, as XGLQuake places its status bar and menus. |
+| `probe/edges/fill-half-pixel` | The same rectangle moved half a pixel up and to the left. |
+| `probe/edges/view-half-pixel` | The triangles and mapping of `view`, the clip box half a pixel larger on every side, so that no clip edge is on a pixel center. |
+| `probe/edges/viewport-half-pixel` | The triangles again, with the standard clip box and VDC window put on the view by a DC viewport half a pixel larger than the view on every side. |
+
+They run in that order: the last two are the ones XGL may refuse.
+
+Each case clears the window to black, sets its mapping, clears to blue and
+draws in white. The triangles are sent as XGLQuake sends unlit walls. The
+note is the result:
+
+```text
+  note: view 640x384: top 512/640 bottom 0/640 left 384/384 right 0/384 drawn; 2nd lines 2040/2040; below 0/640; clear missed 0
+```
+
+- `top`, `bottom`, `left`, `right`: how many pixels of the view's four
+  outermost lines were drawn, of how many. A corner pixel counts in both of
+  its lines.
+- `2nd lines`: the same for the four lines next to them, together.
+- `below`: pixels drawn in the row under the view, where nothing should be.
+- `clear missed`: pixels on those eight lines that the clear under the
+  case's mapping did not reach either.
+- `DC x .. y ..`: the viewport XGL reports for the mapping.
+- `clear after missed`, in the two fill cases: pixels a later clear with
+  the standard mapping left as they were.
+
+Nothing passes or fails on the counts. A case fails only if XGL refuses its
+state, which the two arrangements that reach outside the view or the window
+may meet, or if the middle of the view is not drawn. The timed part of
+each case is an ordinary clear and means nothing here.
 
 ### XGL error detection
 
@@ -1441,6 +1492,12 @@ A model device that keeps the triangles it is given checks that the mesh
 probes submit the strips, lists and calls they report, and that one which draws a
 strip as separate triangles, a list as a strip, without interpolation, or
 not at all is rejected.
+`build/test_native_edges` runs the [edge probes](#edge-probes) against a
+model device that keeps a small picture and decides by a chosen rule whether
+a pixel exactly on an edge is drawn: every one, those on the near edges
+only, or as each triangle happens to decide. It checks that the probes
+report what such a device drew, name XGL's refusal when the device refuses
+a mapping, and leave the context and the buffer as a case finds them.
 This separate target uses GNU-compatible
 section garbage collection to link only the tested backend functions; it
 does not require or emulate the XGL runtime and is not a Solaris build target.
