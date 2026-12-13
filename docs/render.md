@@ -94,7 +94,7 @@ fared.
 | `xgl_shapedensity` | 2 | How many times the pieces that `xgl_detaildensity` pays for at its distance a wall cut along shapes is given, clamped to 1–16. Item boxes have at least 4. |
 | `xgl_shapereach` | 1.25 | How many times `xgl_detaildistance` a wall with shapes is cut out to, clamped to 1–4. Item boxes have at least 2. |
 | `xgl_shapegrain` | .6 | Judge a texture with grain, such as stone blocks, planks or plated metal, with its grain left out as well: the share of a smooth mesh's color error that the texture's pieces may then leave for its walls to be cut along shapes, clamped to 0–.95. Larger passes more textures, for more wall triangles; 0 judges none that way. |
-| `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; see [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
+| `xgl_shapefigures` | 1 | Look each wall texture over for closed figures as well, a disc, a star, a rune, a sign, and cut its walls along their outlines where that is nearer the texture than straight cuts alone; and follow the round corners of a picture, such as the arch of a door. See [texture shapes](#texture-shapes). It costs load time, and is off below `medium`. |
 | `xgl_shapepictures` | 1 | Judge a wall texture that the map shows whole, such as a door, a sign, a switch or a window, as a picture: its walls are cut along shapes whenever the pieces are no worse than a smooth mesh. 0 judges every texture as a wall material; see [texture shapes](#texture-shapes). |
 | `xgl_shapemirror` | 1 | Divide a picture that is its own mirror image, left to right, as two mirrored halves where that fits it about as well as dividing it whole, so that the two leaves of a door are cut alike. 0 divides every texture as a whole; see [texture shapes](#texture-shapes). |
 | `xgl_shapeshade` | 1 | Let the color of each piece of a cut wall run across it as its part of the texture does; 0 draws each piece in one color. |
@@ -530,6 +530,59 @@ Each wall texture is examined once, while the map loads:
   frames has the most cuts, as before, so it is divided as halves only if
   that frame is: the floor switch and the shootable button have a frame
   that would be, and are not.
+- A picture's round corners are followed, from 0.1.62. An arched door has
+  its two upper corners cut off by a curve, and until now only a cut at 45
+  degrees, 3 to 32 texels a leg, could take a corner off: the arch came
+  out as steps, or was lost. Each corner of a picture is now looked at for
+  a curve before anything else is cut, and a curve found there is cut off
+  in two or three straight sides. This is part of the look for figures, so
+  it is done with `xgl_shapefigures` on, at `medium` and above, and only
+  for pictures: a wall material has no corners of its own.
+
+  - Each of the texture's four corners is looked for in its own quarter of
+    the texture, wherever the repeat is laid from. First a cut at 45
+    degrees, 24 to 96 texels a leg. Then one leaning each way, one texel
+    across for two along and two across for one along, each farther out
+    than the first by an eighth at least and by less than twice. A corner
+    is followed if it has the cut at 45 degrees and one leaning cut or
+    both.
+  - A cut is looked at in four stretches along its length. A straight cut
+    only touches a curve, so it holds if the color steps clearly across it
+    in two stretches or more that lie together, by about twelve levels in
+    each of red, green and blue, and if in the other stretches both sides
+    are of the corner's color. The corner it cuts off must be plain: its
+    texels may lie no farther from their own mean than four tenths of the
+    step. A corner cut off straight, a square block, a striped corner and
+    a faint curve do not hold.
+  - The corners' cuts are made before every other. Upright and level cuts
+    made first would take the corner away in steps and leave the curve
+    nothing to gain.
+  - The division with the corners followed is kept if its color error is
+    under 1.04 times that of the division without. Two or three straight
+    sides lie a little farther from the texels than steps do, and read as
+    the arch all the same; a curve so clear that steps describe it better
+    by more than that stays stepped.
+  - A leaning cut is placed where no texel's center lies on it, so that
+    each texel is on one side for certain and the two halves of a mirrored
+    picture are parted alike.
+
+  In the nine shareware maps and the item boxes nine textures change, all
+  arched doors (`adoor01_2`, `adoor02_2`, `adoor09_2`, `door01_2`,
+  `door02_2`, `door03_2`, `door04_1`, `door04_2`, `door05_2`), and no
+  other texture is divided differently. None gains or loses shapes. Their
+  color error rises by 0.5% on average and 1.6% at most, and together they
+  have 787 pieces where they had 802. With `xgl_shapefigures 0` every
+  division is as in 0.1.61. Examining the maps' textures takes about 8%
+  longer on the build host, every picture's corners being looked at; that
+  has not been timed on a SPARC. Computed off the machine, as above.
+
+  What it does not do: a round frame inside a picture, such as the oval
+  windows, and the entrance arch, whose curve is not at the texture's own
+  corner, are not followed. A curve too small for a cut of 24 texels a leg
+  is left to the corner cuts every part has. A flat curve, much wider than
+  it is tall, is not followed. The limits above (24 texels, twelve levels,
+  four tenths, 1.04) are what the shareware doors showed and are not
+  derived from anything.
 
 In the shareware episode this selects between none and nearly half of a
 map's wall area: about 44% in `e1m1`, 35% in `e1m5`, 18% in `start`, 15% in

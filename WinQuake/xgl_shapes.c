@@ -158,6 +158,26 @@ xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int hei
 #define XGL_SHAPE_CORNER_MOST 32
 #define XGL_SHAPE_CORNER_STEP 30.0
 #define XGL_SHAPE_CORNER_FLAT 1.0
+/* A round corner of a picture: a curve that cuts a corner of the picture
+ * off, as the arch of a door does. It is followed by two or three cuts:
+ * one at 45 degrees with legs of XGL_SHAPE_ARC_LEAST to XGL_SHAPE_ARC_MOST
+ * texels, and one or both of those either side of it that lean one texel
+ * across for two along. A smaller curve strays too little from the one
+ * cut to need more. Where a cut touches the curve the color must step this
+ * many levels; the corner's own texels must lie no farther from their
+ * mean, by this factor, than that step; and where the curve has left the
+ * cut, what lies beside it must be of the corner's color to within
+ * XGL_SHAPE_ARC_CAP of the step. At most XGL_SHAPE_ARCS are followed. A
+ * division with a round corner is kept though it describes the texture a
+ * little worse than plain cuts did, by up to XGL_SHAPE_ARC_WORSE: the
+ * curve is what the eye looks for. */
+#define XGL_SHAPE_ARCS 4
+#define XGL_SHAPE_ARC_LEAST 24
+#define XGL_SHAPE_ARC_MOST 96
+#define XGL_SHAPE_ARC_STEP 20.0
+#define XGL_SHAPE_ARC_FLAT .4
+#define XGL_SHAPE_ARC_CAP .5
+#define XGL_SHAPE_ARC_WORSE 1.04
 /* A step of detail may make cuts for up to twice the pieces it pays for to
  * end where it parts no set of matched pieces. */
 #define XGL_SHAPE_RUN_OVER 2
@@ -281,9 +301,12 @@ static struct {
      * many texels across it is; which are still to be carved; how many
      * were, and the first and last cut of each of those. */
     int figures, carved;
-    float figure_gain[XGL_FIGURES], figure_width[XGL_FIGURES];
-    byte figure_pending[XGL_FIGURES];
-    short figure_run[XGL_FIGURES][2];
+    /* How many of the figures, the last of them, are round corners of the
+     * picture, and how many of those were carved. */
+    int arcs, arcs_carved;
+    float figure_gain[XGL_FIGURES + XGL_SHAPE_ARCS], figure_width[XGL_FIGURES + XGL_SHAPE_ARCS];
+    byte figure_pending[XGL_FIGURES + XGL_SHAPE_ARCS];
+    short figure_run[XGL_FIGURES + XGL_SHAPE_ARCS][2];
 } xgl_shape;
 
 #define XGL_SHAPE_TEXEL(x, y) xgl_shape.texel[(y) * xgl_shape.width + (x)]
@@ -586,6 +609,33 @@ static void XGL_ShapeFar (int index, float a, float b, float d,
     }
     far_sum[0] = sum[0]; far_sum[1] = sum[1]; far_sum[2] = sum[2]; far_sum[3] = squares;
     *far_n = n;
+}
+
+/* The same over a window that may run off the repeat and on from its
+ * opposite edge, as the repeat does on a wall. */
+static void XGL_ShapeFarRound (int index, float a, float b, float d,
+                               int ya, int yb, int xa, int xb, double *far_sum, int *far_n)
+{
+    double sum[4];
+    int w = xgl_shape.width, h = xgl_shape.height, kx, ky, x0, x1, y0, y1, n, c;
+    if (xa >= 0 && xb <= w && ya >= 0 && yb <= h) {
+        XGL_ShapeFar(index, a, b, d, ya, yb, xa, xb, far_sum, far_n);
+        return;
+    }
+    far_sum[0] = far_sum[1] = far_sum[2] = far_sum[3] = 0; *far_n = 0;
+    for (ky = -1; ky <= 1; ++ky) {
+        y0 = ya > ky * h ? ya : ky * h; y1 = yb < (ky + 1) * h ? yb : (ky + 1) * h;
+        if (y0 >= y1) continue;
+        for (kx = -1; kx <= 1; ++kx) {
+            x0 = xa > kx * w ? xa : kx * w; x1 = xb < (kx + 1) * w ? xb : (kx + 1) * w;
+            if (x0 >= x1) continue;
+            /* The line as it lies in that copy of the repeat. */
+            XGL_ShapeFar(index, a, b, d - a * kx * w - b * ky * h, y0 - ky * h, y1 - ky * h,
+                         x0 - kx * w, x1 - kx * w, sum, &n);
+            for (c = 0; c < 4; ++c) far_sum[c] += sum[c];
+            *far_n += n;
+        }
+    }
 }
 
 /* What cutting a part along a line would gain. */
@@ -1270,7 +1320,7 @@ typedef struct {
     short edge;
 } xgl_shape_stretch_t;
 
-static xgl_figure_t xgl_shape_figure[XGL_FIGURES];
+static xgl_figure_t xgl_shape_figure[XGL_FIGURES + XGL_SHAPE_ARCS];
 static xgl_shape_part_t xgl_shape_kept[XGL_SHAPE_NODES];
 static struct {
     xgl_shape_edge_t edge[XGL_SHAPE_EDGES];
@@ -1475,10 +1525,15 @@ static int XGL_ShapeFigureCarve (int number, int room, double *gain)
     return xgl_shape_carve.added;
 }
 
-/* The figure still to be carved that gains most; -1 when there is none. */
+/* The figure still to be carved that gains most; -1 when there is none.
+ * The round corners of the picture come before the others. */
 static int XGL_ShapeFigureNext (void)
 {
     int i, next = -1;
+    for (i = xgl_shape.figures - xgl_shape.arcs; i < xgl_shape.figures; ++i)
+        if (xgl_shape.figure_pending[i] && (next < 0 || xgl_shape.figure_gain[i] > xgl_shape.figure_gain[next]))
+            next = i;
+    if (next >= 0) return next;
     for (i = 0; i < xgl_shape.figures; ++i)
         if (xgl_shape.figure_pending[i] && (next < 0 || xgl_shape.figure_gain[i] > xgl_shape.figure_gain[next]))
             next = i;
@@ -1498,6 +1553,254 @@ static int XGL_ShapeFiguresFind (const byte *texels, int width, int height)
         xgl_shape.figure_width[i] = longer > 0 ? (float)figure->area / longer : 0;
     }
     return count;
+}
+
+/* The ways a cut round a curve leans: one texel across for two along, 45
+ * degrees, and two across for one along. */
+static const float xgl_shape_lean[3][2] = {{1, 2}, {1, 1}, {2, 1}};
+
+/* Whether a cut across a corner of a picture lies along a curve there, and
+ * the corner it cuts off is of one color. `window` is the corner's quarter
+ * of the picture; the cut has texels beyond it in rows ya to yb and columns
+ * xa to xb. The strips three texels deep either side of the cut are looked
+ * at in four stretches along it: along its rows, or along its columns when
+ * it lies nearer level than upright.
+ *
+ * A straight cut only touches a curve, so the color steps across it where
+ * it touches: clearly, in two stretches or more that lie together. In the
+ * others the curve has left the cut, and both strips are of the corner's
+ * own color. A block with square corners steps at the ends of the cut and
+ * not between, and does not hold. Nor does a corner whose texels lie
+ * farther from their own mean than the step is high. */
+static int XGL_ShapeArcHolds (int index, float a, float b, float d, int ya, int yb, int xa, int xb,
+                              const int *window)
+{
+    double outer[4], middle[4], inner[4], cap[4], step[4][3], in[4][3], out[4][3], length2, far2, dot;
+    float width;
+    int q, c, n, n0, n1, n2, from, to, level, low, high, present[4], first, last, count, best;
+    width = 3 * (float)sqrt(a * a + b * b);
+    level = fabs(b) > fabs(a);
+    low = level ? xa : ya; high = level ? xb : yb;
+    if (high - low < 8) return 0;
+    XGL_ShapeFarRound(index, a, b, d, ya, yb, window[0], window[1], cap, &n);
+    if (n < 2 * XGL_SHAPE_LEAST) return 0;
+    for (q = 0; q < 4; ++q) {
+        from = low + (high - low) * q / 4; to = low + (high - low) * (q + 1) / 4;
+        if (level) {
+            XGL_ShapeFarRound(index, a, b, d - width, window[2], window[3], from, to, outer, &n0);
+            XGL_ShapeFarRound(index, a, b, d, window[2], window[3], from, to, middle, &n1);
+            XGL_ShapeFarRound(index, a, b, d + width, window[2], window[3], from, to, inner, &n2);
+        } else {
+            XGL_ShapeFarRound(index, a, b, d - width, from, to, window[0], window[1], outer, &n0);
+            XGL_ShapeFarRound(index, a, b, d, from, to, window[0], window[1], middle, &n1);
+            XGL_ShapeFarRound(index, a, b, d + width, from, to, window[0], window[1], inner, &n2);
+        }
+        /* A stretch with too little either side of the cut says nothing. */
+        present[q] = n0 - n1 >= 2 && n1 - n2 >= 1;
+        if (!present[q]) continue;
+        /* Both strips as they differ from the corner's own color. */
+        for (c = 0; c < 3; ++c) {
+            in[q][c] = (middle[c] - inner[c]) / (n1 - n2) - cap[c] / n;
+            out[q][c] = (outer[c] - middle[c]) / (n0 - n1) - cap[c] / n;
+            step[q][c] = in[q][c] - out[q][c];
+        }
+    }
+    /* The clearest step is the curve's, where the cut touches it. */
+    best = -1; length2 = 0;
+    for (q = 0; q < 4; ++q) {
+        if (!present[q]) continue;
+        far2 = step[q][0] * step[q][0] + step[q][1] * step[q][1] + step[q][2] * step[q][2];
+        if (best < 0 || far2 > length2) { best = q; length2 = far2; }
+    }
+    if (length2 < XGL_SHAPE_ARC_STEP * XGL_SHAPE_ARC_STEP) return 0;
+    first = 4; last = -1; count = 0;
+    for (q = 0; q < 4; ++q) {
+        if (!present[q]) continue;
+        far2 = in[q][0] * in[q][0] + in[q][1] * in[q][1] + in[q][2] * in[q][2];
+        if (far2 > XGL_SHAPE_ARC_CAP * XGL_SHAPE_ARC_CAP * length2) return 0;
+        dot = step[q][0] * step[best][0] + step[q][1] * step[best][1] + step[q][2] * step[best][2];
+        if (dot >= XGL_SHAPE_EDGE_AGREE * length2) {
+            if (first > q) first = q;
+            last = q; ++count;
+            continue;
+        }
+        far2 = out[q][0] * out[q][0] + out[q][1] * out[q][1] + out[q][2] * out[q][2];
+        if (far2 > XGL_SHAPE_ARC_CAP * XGL_SHAPE_ARC_CAP * length2) return 0;
+    }
+    if (count < 2 || last - first + 1 != count) return 0;
+    return XGL_ShapeError(cap, n) / (3.0 * n) <= XGL_SHAPE_ARC_FLAT * XGL_SHAPE_ARC_FLAT * length2 / 3.0;
+}
+
+/* The best cut across one corner of a picture that leans one way: the one
+ * that gains most of those that hold, with a longer leg of `least` to
+ * `reach` texels. Returns that leg; 0 when none holds. `whole` is the
+ * error of the part the corner is in, undivided. */
+static int XGL_ShapeArcBest (int index, int corner, int k, const int *window, int least, int reach, double whole)
+{
+    const xgl_shape_part_t *part = &xgl_shape.part[index];
+    double trial, best, far_sum[4], near_sum[4];
+    float a, b, d;
+    int legs, across, along, rows, columns, ya, yb, xa, xb, far_n, c, found;
+    across = (int)xgl_shape_lean[k][0]; along = (int)xgl_shape_lean[k][1];
+    a = (corner & 1) ? xgl_shape_lean[k][0] : -xgl_shape_lean[k][0];
+    b = (corner & 2) ? xgl_shape_lean[k][1] : -xgl_shape_lean[k][1];
+    best = 0; found = 0;
+    for (legs = least; legs <= reach; ++legs) {
+        /* The far side is the corner: the texels whose centers lie within
+         * the legs of it. Only its own rows and columns have any. */
+        d = a * window[corner & 1] + b * window[2 + ((corner >> 1) & 1)] - legs - .5f;
+        rows = (legs + along - 1) / along; columns = (legs + across - 1) / across;
+        ya = (corner & 2) ? window[3] - rows : window[2]; yb = ya + rows;
+        xa = (corner & 1) ? window[1] - columns : window[0]; xb = xa + columns;
+        XGL_ShapeFarRound(index, a, b, d, ya, yb, window[0], window[1], far_sum, &far_n);
+        if (far_n < 2 * XGL_SHAPE_LEAST || part->n - far_n < 2 * XGL_SHAPE_LEAST) continue;
+        for (c = 0; c < 4; ++c) near_sum[c] = part->sum[c] - far_sum[c];
+        trial = whole - XGL_ShapeError(far_sum, far_n) - XGL_ShapeError(near_sum, part->n - far_n);
+        if (!(trial > best) || !XGL_ShapeArcHolds(index, a, b, d, ya, yb, xa, xb, window)) continue;
+        best = trial; found = legs;
+    }
+    return found;
+}
+
+/* Keep of a polygon what lies where a*u + b*v >= t. */
+static int XGL_ShapeArcClip (float (*in)[2], int count, float a, float b, float t, float (*out)[2])
+{
+    float v0, v1, share;
+    int i, j, n = 0;
+    for (i = 0; i < count; ++i) {
+        j = i + 1 < count ? i + 1 : 0;
+        v0 = a * in[i][0] + b * in[i][1] - t; v1 = a * in[j][0] + b * in[j][1] - t;
+        if (v0 >= 0) { out[n][0] = in[i][0]; out[n][1] = in[i][1]; ++n; }
+        if ((v0 > 0 && v1 < 0) || (v0 < 0 && v1 > 0)) {
+            share = v0 / (v0 - v1);
+            out[n][0] = in[i][0] + share * (in[j][0] - in[i][0]);
+            out[n][1] = in[i][1] + share * (in[j][1] - in[i][1]);
+            ++n;
+        }
+    }
+    return n;
+}
+
+/* The round corners of a picture: see XGL_SHAPE_ARC_LEAST. Each is put
+ * after the `first` figures there are as a figure of its own, the corner of
+ * the texture and the points where its cuts meet, to be carved as figures
+ * are. Returns how many. The part looked at is the whole repeat, or the
+ * near half of a mirrored one, as it was before any cut: its sums and rows
+ * stay as they were through a division. */
+static int XGL_ShapeArcs (int first)
+{
+    const xgl_shape_part_t *part;
+    xgl_figure_t *figure;
+    double whole;
+    float offset[3], ring[2][12][2], chain[8][2], swap[2], u, v, x, y, area;
+    int index, corner, k, n, i, j, lines, arcs, w, h, across, along, reach, from, to, window[4], px, py, legs[3];
+    index = xgl_shape.mirror ? 1 : 0;
+    part = &xgl_shape.part[index];
+    whole = XGL_ShapeError(part->sum, part->n);
+    /* Where the texture's own corners lie in the repeat as it is laid. */
+    px = (xgl_shape.width - xgl_shape.origin[0]) % xgl_shape.width;
+    py = (xgl_shape.height - xgl_shape.origin[1]) % xgl_shape.height;
+    /* Each corner has its quarter of the picture, which may run off the
+     * repeat as laid and on from its opposite edge. */
+    w = xgl_shape.width / 2; h = xgl_shape.height / 2;
+    if (w < XGL_SHAPE_ARC_LEAST || h < XGL_SHAPE_ARC_LEAST) return 0;
+    arcs = 0;
+    for (corner = 0; corner < 4 && arcs < XGL_SHAPE_ARCS; ++corner) {
+        /* A mirrored picture's right-hand corners are in its far half,
+         * which is the near half's mirror image, cut for cut. */
+        if (xgl_shape.mirror && (corner & 1)) continue;
+        window[0] = (corner & 1) ? px - w : px; window[1] = window[0] + w;
+        window[2] = (corner & 2) ? py - h : py; window[3] = window[2] + h;
+        offset[0] = offset[1] = offset[2] = 0;
+        /* The cut at 45 degrees first: the others lie either side of it. */
+        reach = w < h ? w : h;
+        if (reach > XGL_SHAPE_ARC_MOST) reach = XGL_SHAPE_ARC_MOST;
+        legs[1] = XGL_ShapeArcBest(index, corner, 1, window, XGL_SHAPE_ARC_LEAST, reach, whole);
+        if (!legs[1]) continue;
+        /* The cut lies between the texels it parts: those whose centers
+         * are within the legs of the corner, and the next. */
+        offset[1] = legs[1] + .5f;
+        lines = 1;
+        /* A cut that leans touches the curve further along one side: it
+         * reaches further there than the first, and less far than would
+         * leave the first nothing of the curve. */
+        for (k = 0; k < 3; k += 2) {
+            across = (int)xgl_shape_lean[k][0]; along = (int)xgl_shape_lean[k][1];
+            reach = w * across < h * along ? w * across : h * along;
+            if (reach > 2 * legs[1] - 1) reach = 2 * legs[1] - 1;
+            if (reach > 2 * XGL_SHAPE_ARC_MOST) reach = 2 * XGL_SHAPE_ARC_MOST;
+            legs[k] = XGL_ShapeArcBest(index, corner, k, window, legs[1] + legs[1] / 8 + 1, reach, whole);
+            if (!legs[k]) continue;
+            /* Leaning, the outermost texels the search took for the
+             * corner have their centers on the line it tried. The cut is
+             * put half a step nearer the corner, where it passes through
+             * no center, and a mirrored half is parted as its twin is.
+             * Nearer and not farther: placed where each alone gains most,
+             * the cuts together take more than the curve cuts off. */
+            offset[k] = (float)legs[k];
+            ++lines;
+        }
+        /* Both together must leave the first its part of the curve. */
+        if (lines == 3 && legs[0] + legs[2] > 3 * legs[1]) {
+            offset[legs[0] > legs[2] ? 0 : 2] = 0;
+            --lines;
+        }
+        if (lines < 2) continue;
+        /* What is left of the quarter, from its corner, within every cut;
+         * in texels from the corner along both sides. */
+        ring[0][0][0] = 0; ring[0][0][1] = 0; ring[0][1][0] = (float)w; ring[0][1][1] = 0;
+        ring[0][2][0] = (float)w; ring[0][2][1] = (float)h; ring[0][3][0] = 0; ring[0][3][1] = (float)h;
+        n = 4; from = 0;
+        for (k = 0; k < 3; ++k) {
+            if (!(offset[k] > 0)) continue;
+            to = !from;
+            n = XGL_ShapeArcClip(ring[from], n, xgl_shape_lean[k][0], xgl_shape_lean[k][1], offset[k], ring[to]);
+            from = to;
+        }
+        /* Its corners that lie on a cut follow the curve, from one side of
+         * the picture round to the other. */
+        j = 0;
+        for (i = 0; i < n && j < 8; ++i) {
+            u = ring[from][i][0]; v = ring[from][i][1];
+            for (k = 0; k < 3; ++k)
+                if (offset[k] > 0 && fabs(xgl_shape_lean[k][0] * u + xgl_shape_lean[k][1] * v - offset[k]) < .01f) break;
+            if (k == 3) continue;
+            chain[j][0] = u; chain[j][1] = v; ++j;
+        }
+        if (j < 3) continue;
+        for (i = 1; i < j; ++i)
+            for (k = i; k > 0 && chain[k][0] > chain[k - 1][0]; --k) {
+                memcpy(swap, chain[k], sizeof(swap)); memcpy(chain[k], chain[k - 1], sizeof(swap));
+                memcpy(chain[k - 1], swap, sizeof(swap));
+            }
+        /* The figure, in the texture's own texels as figures are. */
+        figure = &xgl_shape_figure[first + arcs];
+        memset(figure, 0, sizeof(*figure));
+        figure->corner[0][0] = (float)((corner & 1) ? xgl_shape.width : 0);
+        figure->corner[0][1] = (float)((corner & 2) ? xgl_shape.height : 0);
+        for (i = 0; i < j; ++i) {
+            figure->corner[1 + i][0] = (corner & 1) ? xgl_shape.width - chain[i][0] : chain[i][0];
+            figure->corner[1 + i][1] = (corner & 2) ? xgl_shape.height - chain[i][1] : chain[i][1];
+        }
+        figure->outline = j + 1;
+        figure->box[0] = figure->box[2] = (int)figure->corner[0][0];
+        figure->box[1] = figure->box[3] = (int)figure->corner[0][1];
+        for (i = 1; i <= j; ++i) {
+            x = figure->corner[i][0]; y = figure->corner[i][1];
+            if (x < figure->box[0]) figure->box[0] = (int)floor(x);
+            if (x > figure->box[2]) figure->box[2] = (int)ceil(x);
+            if (y < figure->box[1]) figure->box[1] = (int)floor(y);
+            if (y > figure->box[3]) figure->box[3] = (int)ceil(y);
+        }
+        area = (float)fabs(XGL_FigureArea2(figure->corner, figure->outline)) * .5f;
+        figure->area = (int)area;
+        XGL_FigureForward(figure->corner, figure->outline);
+        k = figure->box[2] - figure->box[0] > figure->box[3] - figure->box[1] ?
+            figure->box[2] - figure->box[0] : figure->box[3] - figure->box[1];
+        xgl_shape.figure_width[first + arcs] = k > 0 ? area / k : 0;
+        ++arcs;
+    }
+    return arcs;
 }
 
 /* Divide the repeat, most telling cut first, and say whether the texture
@@ -1542,7 +1845,7 @@ static int XGL_ShapeDivide (double smooth)
         pieces_error = sqrt(whole / texels);
         /* Each figure is weighed by what it gains carved alone, and must
          * gain what any cut must. */
-        xgl_shape.carved = 0;
+        xgl_shape.carved = xgl_shape.arcs_carved = 0;
         for (i = 0; i < xgl_shape.figures; ++i) {
             if (!pass) {
                 added = XGL_ShapeFigureCarve(i, XGL_SHAPE_PIECES - 1, &gained);
@@ -1579,9 +1882,13 @@ static int XGL_ShapeDivide (double smooth)
                   !(judged && xgl_shape.part[best].gain < stop_gain);
             figure = XGL_ShapeFigureNext();
             if (figure >= 0 && (!cut || xgl_shape.figure_gain[figure] >= xgl_shape.part[best].gain ||
+                                figure >= xgl_shape.figures - xgl_shape.arcs ||
                                 (!judged && leaves + 1 >= enough))) {
                 /* A figure's turn: before the cut that gains less, and
-                 * before the verdict in any case. */
+                 * before the verdict in any case. A round corner of the
+                 * picture has its turn before every cut: upright and
+                 * level cuts made first would take the corner away in
+                 * steps and leave the curve nothing to gain. */
                 xgl_shape.figure_pending[figure] = 0;
                 first = xgl_shape.count;
                 added = XGL_ShapeFigureCarve(figure, (XGL_SHAPE_PIECES - leaves) / twice, &gained);
@@ -1594,6 +1901,7 @@ static int XGL_ShapeDivide (double smooth)
                 xgl_shape.figure_run[xgl_shape.carved][0] = (short)((first - 1) / 2 + 1);
                 xgl_shape.figure_run[xgl_shape.carved][1] = (short)((xgl_shape.count - 1) / 2);
                 ++xgl_shape.carved;
+                if (figure >= xgl_shape.figures - xgl_shape.arcs) ++xgl_shape.arcs_carved;
                 leaves += twice * added; rest -= twice * gained;
                 for (i = first; i < xgl_shape.count; ++i) {
                     if (xgl_shape.part[i].child[0] >= 0) continue;
@@ -2019,7 +2327,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int 
     void *memory;
     double smooth, plain_rest;
     size_t texel_bytes, row_bytes, table_bytes, span_bytes;
-    int x, y, c, i, k, sx, sy, structured, plain, found, kept_count, cuts;
+    int x, y, c, i, k, sx, sy, structured, plain, found, kept_count, cuts, arcs;
     void *kept;
     size_t part_bytes, kept_bytes;
     byte inner[XGL_SHAPE_PIECES];
@@ -2085,10 +2393,12 @@ static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int 
     xgl_shape.grain = xgl_shape_grain > 0 ? XGL_ShapeGrain() : 0;
     nodes = NULL;
     smooth = XGL_ShapeSmooth();
-    xgl_shape.figures = 0;
+    xgl_shape.figures = xgl_shape.arcs = 0;
     structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
     if (found < 0) *figures = found = xgl_shape_figures ? XGL_ShapeFiguresFind(texels, width, height) : 0;
-    if (found) {
+    /* A picture's round corners are carved as figures are, after them. */
+    arcs = xgl_shape_figures && xgl_shape.picture ? XGL_ShapeArcs(found) : 0;
+    if (found + arcs) {
         /* Again with its figures carved in; and if that is no nearer the
          * texture, as it was: the division just made is put by for that,
          * so that it need not be made a second time. */
@@ -2100,11 +2410,12 @@ static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int 
             memcpy(kept, xgl_shape.part, part_bytes);
             memcpy((byte *)kept + part_bytes, xgl_shape.span, kept_bytes);
         }
-        xgl_shape.figures = found;
+        xgl_shape.figures = found + arcs; xgl_shape.arcs = arcs;
         structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
-        if (!structured || !xgl_shape.carved || (plain && xgl_shape.rest >= plain_rest)) {
-            xgl_shape.figures = 0;
-            xgl_shape.carved = 0;
+        if (!structured || !xgl_shape.carved ||
+            (plain && xgl_shape.rest >= plain_rest * (xgl_shape.arcs_carved ? XGL_SHAPE_ARC_WORSE : 1.0))) {
+            xgl_shape.figures = xgl_shape.arcs = 0;
+            xgl_shape.carved = xgl_shape.arcs_carved = 0;
             if (!plain) structured = 0; /* As it was, it had no shapes. */
             else if (kept) {
                 memcpy(xgl_shape.part, kept, part_bytes);

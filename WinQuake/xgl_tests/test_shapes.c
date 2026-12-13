@@ -2820,6 +2820,300 @@ static void test_mirrored(void)
     assert(xgl_shape_mirror == 0);
 }
 
+/* A door 128 texels square, lighter by `step` levels than its two upper
+ * corners, which a curve cuts off: an arch `across` texels by `down`, that
+ * comes down to the door's sides; or, by `kind`, a straight line `across`
+ * texels along each side (1), or a square of that size (2). A rail crosses
+ * the door at row `rail`. The corners may be striped, level (1) or along
+ * the diagonal (2); the door may be of planks; and it may have a dark
+ * patch at its top, beside the curve. */
+static struct { int kind, across, down, step, grain, corner, planks, patch, rail, disc, band, lift; } arch_is;
+static int arch(int x, int y)
+{
+    int from = x < 64 ? x : 127 - x, a = arch_is.across, b = arch_is.down, beyond, value;
+    long dx = 2 * (a - from) - 1, dy = 2 * (b - y) - 1;
+    if (arch_is.kind == 1) beyond = from + y < a;
+    else if (arch_is.kind == 2) beyond = from < a && y < a;
+    else beyond = from < a && y < b && dx * dx * b * b + dy * dy * a * a > 4L * a * a * b * b;
+    value = beyond ? 80 : 80 + arch_is.step;
+    if (beyond && arch_is.corner == 1) value += (y >> 2) & 1 ? 12 : -12;
+    if (beyond && arch_is.corner == 2) value += ((from + y) >> 2) & 1 ? 12 : -12;
+    if (!beyond && arch_is.planks) value += (from >> 2) & 1 ? 10 : -10;
+    if (!beyond && arch_is.band && y >= arch_is.band && y < arch_is.band + 24) value += arch_is.lift;
+    if (!beyond && arch_is.patch && from >= a * 5 / 8 && from < a * 5 / 8 + 14 && y < 10) value = 40;
+    if (arch_is.disc && (2 * x - 127) * (2 * x - 127) + (2 * y - 2 * arch_is.disc - 1) * (2 * y - 2 * arch_is.disc - 1) < 4 * 14 * 14) value = 230;
+    if (y >= arch_is.rail && y < arch_is.rail + 8) value = 95;
+    return value + grain(x, y, arch_is.grain);
+}
+
+/* The tilted cuts of a division that lean one texel across for two along,
+ * either way; *level is how many are at 45 degrees. */
+static int leaning_cuts(const xgl_shape_tree_t *tree, int *level)
+{
+    const xgl_shape_node_t *node;
+    float a, b;
+    int i, leaning = 0;
+    *level = 0;
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] < 0 || (node->flags & XGL_SHAPE_AXIS) != 2) continue;
+        a = (float)fabs(node->a); b = (float)fabs(node->b);
+        if (fabs(a - b) < .02f * (a + b)) ++*level;
+        else if (fabs(a - 2 * b) < .02f * (a + b) || fabs(b - 2 * a) < .02f * (a + b)) ++leaning;
+    }
+    return leaning;
+}
+
+/* The kind of the cut made k-th in a division, which made the parts
+ * 2k - 1 and 2k: 0 upright or level, 1 at 45 degrees, 2 leaning one texel
+ * for two, 3 tilted otherwise; -1 past the last. */
+static int cut_kind(const xgl_shape_tree_t *tree, int k)
+{
+    const xgl_shape_node_t *node;
+    float a, b;
+    int i;
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] != 2 * k - 1 && node->child[1] != 2 * k - 1) continue;
+        if ((node->flags & XGL_SHAPE_AXIS) != 2) return 0;
+        a = (float)fabs(node->a); b = (float)fabs(node->b);
+        if (fabs(a - b) < .02f * (a + b)) return 1;
+        return fabs(a - 2 * b) < .02f * (a + b) || fabs(b - 2 * a) < .02f * (a + b) ? 2 : 3;
+    }
+    return -1;
+}
+
+static xgl_shape_tree_t *make_oval(int across, int down, int step, int grain_most, int picture)
+{
+    arch_is.across = across; arch_is.down = down; arch_is.step = step; arch_is.grain = grain_most;
+    make(0, 128, 128, arch);
+    return XGL_ShapeMakeTree(images[0].texels, 128, 128, picture);
+}
+
+static xgl_shape_tree_t *make_arch(int radius, int step, int grain_most, int picture)
+{
+    return make_oval(radius, radius, step, grain_most, picture);
+}
+
+/* How many leaning cuts the door gets, examined as a picture. */
+static int arch_leaning(int radius, int step, int grain_most)
+{
+    xgl_shape_tree_t *tree = make_arch(radius, step, grain_most, 1);
+    int level, leaning;
+    assert(tree);
+    check_tree(tree);
+    leaning = leaning_cuts(tree, &level);
+    free_tree(tree);
+    return leaning;
+}
+
+/* Whether the piece a texel is in has about a color. */
+static int arch_tone(const xgl_shape_tree_t *tree, int x, int y, int wanted)
+{
+    return abs(tree->colors[3 * node_at(tree, x, y)] - wanted) <= 4;
+}
+
+/* A curve that cuts a corner of a picture off, as the arch of a door does,
+ * is followed by a cut at 45 degrees and one either side of it that leans,
+ * made before any other cut. */
+static void test_round_corners(void)
+{
+    xgl_shape_tree_t *tree, *plain, *second;
+    const xgl_shape_node_t *node;
+    float s, t;
+    int level, i, x, y, cuts;
+    XGL_ShapesClear();
+    XGL_ShapesJudge(0);
+    XGL_ShapesFigures(1);
+    memset(&arch_is, 0, sizeof(arch_is));
+    arch_is.rail = 100;
+    tree = make_arch(64, 30, 8, 1);
+    assert(tree);
+    check_tree(tree);
+    /* The repeat is laid from a jamb of the door, not from the texture's
+     * own border: the corners lie across the edge of the repeat as laid,
+     * and are found there. */
+    assert(tree->origin[0] == 18 && !tree->origin[1]);
+    /* Both upper corners: three cuts each. (A seventh tilted cut is a
+     * corner of the door's own, cut off as any part's is.) */
+    assert(leaning_cuts(tree, &level) == 4 && level == 3);
+    /* First the texture's border, where the two corners meet; then their
+     * six cuts, before any upright or level one. */
+    node = &tree->nodes[0];
+    assert(node->child[0] >= 0 && (node->flags & XGL_SHAPE_AXIS) == 0 && node->d == 128 - 18);
+    for (i = 1, cuts = 0; cuts < 6; ++i) {
+        assert(i < tree->count);
+        node = &tree->nodes[i];
+        if (node->child[0] < 0) continue;
+        assert((node->flags & XGL_SHAPE_AXIS) == 2);
+        ++cuts;
+    }
+    /* No cut passes through the center of a texel: each texel is on one
+     * side for certain. */
+    for (i = 0; i < tree->count; ++i) {
+        node = &tree->nodes[i];
+        if (node->child[0] < 0 || (node->flags & XGL_SHAPE_AXIS) != 2) continue;
+        for (y = 0; y < 128; ++y)
+            for (x = 0; x < 128; ++x) {
+                s = (float)((x - tree->origin[0] + 128) % 128) + .5f; t = (float)y + .5f;
+                assert(fabs(node->a * s + node->b * t - node->d) > .05f);
+            }
+    }
+    /* Beyond the curve the corner is dark, within it the door is light:
+     * on the diagonal, and near both sides, where one cut at 45 degrees
+     * would leave the corner too little or the door too much. */
+    assert(arch_tone(tree, 10, 10, 80) && arch_tone(tree, 24, 24, 110));
+    assert(arch_tone(tree, 36, 5, 80) && arch_tone(tree, 5, 36, 80));
+    assert(arch_tone(tree, 44, 6, 110) && arch_tone(tree, 6, 44, 110));
+    assert(arch_tone(tree, 117, 10, 80) && arch_tone(tree, 103, 24, 110));
+    assert(arch_tone(tree, 91, 5, 80) && arch_tone(tree, 122, 36, 80));
+    assert(arch_tone(tree, 83, 6, 110) && arch_tone(tree, 121, 44, 110));
+    /* The worker's copy of the examination finds the same. */
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 128, 128, 1);
+    same_tree(tree, second);
+    free_tree(second);
+    /* Without figures the curve is not followed: the corner is stepped,
+     * in more pieces, and where the curve nears the side the door's color
+     * is given to what lies beyond it. */
+    XGL_ShapesFigures(0);
+    plain = make_arch(64, 30, 8, 1);
+    assert(plain);
+    check_tree(plain);
+    assert(!leaning_cuts(plain, &level) && plain->count > tree->count);
+    assert(!arch_tone(plain, 5, 36, 80));
+    XGL_ShapesFigures(1);
+    /* Nor in a wall material, which has no corners of its own: divided as
+     * without figures. */
+    second = make_arch(64, 30, 8, 0);
+    assert(second);
+    same_tree(plain, second);
+    free_tree(second);
+    free_tree(plain);
+    free_tree(tree);
+
+    /* A smaller arch over a door with its rail higher up, and the repeat
+     * laid from that rail as well as from a jamb: the upper corners, and
+     * the quarter of the texture each is looked for in, lie across both
+     * edges of the repeat. */
+    arch_is.rail = 60;
+    tree = make_arch(40, 30, 8, 1);
+    assert(tree && tree->origin[0] == 13 && tree->origin[1] == 60);
+    check_tree(tree);
+    assert(leaning_cuts(tree, &level) == 4);
+    assert(arch_tone(tree, 5, 5, 80) && arch_tone(tree, 20, 3, 80) && arch_tone(tree, 3, 20, 80));
+    assert(arch_tone(tree, 16, 16, 110) && arch_tone(tree, 30, 4, 110) && arch_tone(tree, 4, 30, 110));
+    assert(arch_tone(tree, 122, 5, 80) && arch_tone(tree, 107, 3, 80) && arch_tone(tree, 124, 20, 80));
+    assert(arch_tone(tree, 111, 16, 110) && arch_tone(tree, 97, 4, 110) && arch_tone(tree, 123, 30, 110));
+    free_tree(tree);
+    arch_is.rail = 100;
+    /* A curve too small for a cut of XGL_SHAPE_ARC_LEAST texels a leg is
+     * left to the corner cuts every part has. */
+    assert(!arch_leaning(32, 30, 8) && !arch_leaning(24, 30, 8));
+
+    /* The division with the curve followed is kept though it describes
+     * the picture a little worse than plain cuts did: each of these does,
+     * by under XGL_SHAPE_ARC_WORSE. */
+    assert(arch_leaning(64, 30, 8) == 4 && arch_leaning(56, 40, 8) == 4 && arch_leaning(48, 30, 6) == 4);
+    /* Worse by more than that it is not kept: a curve as clear as these
+     * is told better by steps. */
+    assert(!arch_leaning(64, 35, 6) && !arch_leaning(56, 50, 8) && !arch_leaning(56, 55, 10));
+    assert(!arch_leaning(64, 50, 6));
+
+    /* The door must stand out from its corners by a clear step: about
+     * twelve levels in each of red, green and blue. */
+    assert(arch_leaning(64, 16, 2) == 4 && !arch_leaning(64, 10, 2));
+    /* What the curve cuts off must be plain. Striped, level or along the
+     * diagonal, it is left to the upright and level cuts. */
+    arch_is.corner = 1;
+    assert(!arch_leaning(56, 30, 8));
+    arch_is.corner = 2;
+    assert(!arch_leaning(64, 30, 8) && !arch_leaning(48, 30, 4));
+    arch_is.corner = 0;
+    /* Along a cut the door begins with that one step, and where it does
+     * not begin the corner goes on. A dark patch at the top of the door,
+     * beside the curve, is neither: the cut that would pass it is not
+     * made, and each corner has two of its three. */
+    assert(arch_leaning(44, 30, 4) == 4);
+    arch_is.patch = 1;
+    assert(arch_leaning(44, 30, 4) == 2);
+    arch_is.patch = 0;
+    /* A corner cut off straight has no curve to lean a cut on, which
+     * would take some of the door with the corner: it has the one cut at
+     * 45 degrees any part may have. So with planks on the door, whose
+     * edges are steps of their own. */
+    arch_is.kind = 1;
+    tree = make_arch(30, 30, 4, 1);
+    assert(tree && !leaning_cuts(tree, &level) && level >= 2);
+    free_tree(tree);
+    arch_is.planks = 1;
+    assert(!arch_leaning(36, 30, 4));
+    arch_is.planks = 0;
+    /* A square block in the corner has no tilted cut at all. */
+    arch_is.kind = 2;
+    tree = make_arch(34, 30, 8, 1);
+    assert(tree && !leaning_cuts(tree, &level) && !level);
+    free_tree(tree);
+    arch_is.kind = 0;
+    /* A lighter band across the door has the repeat laid from a row that
+     * passes through both corners: each is found in two pieces, one at
+     * the foot of the repeat and one at its head. */
+    arch_is.band = 28; arch_is.lift = 16;
+    tree = make_arch(64, 30, 8, 1);
+    assert(tree && tree->origin[0] == 13 && tree->origin[1] == 28);
+    check_tree(tree);
+    assert(leaning_cuts(tree, &level) == 4);
+    assert(arch_tone(tree, 10, 10, 80) && arch_tone(tree, 36, 5, 80) && arch_tone(tree, 5, 36, 80));
+    assert(arch_tone(tree, 117, 10, 80) && arch_tone(tree, 91, 5, 80) && arch_tone(tree, 122, 36, 80));
+    assert(arch_tone(tree, 24, 24, 110) && arch_tone(tree, 44, 6, 110) && arch_tone(tree, 6, 56, 110));
+    assert(arch_tone(tree, 103, 24, 110) && arch_tone(tree, 83, 6, 110) && arch_tone(tree, 121, 56, 110));
+    free_tree(tree);
+    arch_is.band = 0;
+    /* A curve taller than it is wide is followed as a round one is. */
+    tree = make_oval(48, 56, 30, 4, 1);
+    assert(tree && leaning_cuts(tree, &level) == 4);
+    free_tree(tree);
+
+    /* A figure found on the door, here a disc, waits for the corners:
+     * their six cuts are made before the first of its own. */
+    arch_is.disc = 80;
+    tree = make_arch(64, 30, 8, 1);
+    assert(tree);
+    check_tree(tree);
+    assert(xgl_shape.figures == 3 && xgl_shape.arcs == 2 && xgl_shape.carved == 3 && xgl_shape.arcs_carved == 2);
+    for (i = 1, cuts = 0; cuts < 6; ++i) {
+        assert(cut_kind(tree, i) >= 0 && cut_kind(tree, i) != 3);
+        if (cut_kind(tree, i)) ++cuts;
+    }
+    for (cuts = 0; cut_kind(tree, i) >= 0; ++i) cuts += cut_kind(tree, i) == 3;
+    assert(cuts >= 8);
+    free_tree(tree);
+    /* The door with the disc and square corners, examined next, has the
+     * disc carved and no round corner counted from the door before. */
+    tree = make_arch(0, 30, 8, 1);
+    assert(tree && xgl_shape.figures == 1 && !xgl_shape.arcs && xgl_shape.carved == 1 && !xgl_shape.arcs_carved);
+    free_tree(tree);
+    arch_is.disc = 0;
+
+    /* Divided as mirrored halves, the left half's corner is followed and
+     * the right half's comes of itself: cut for cut its mirror image. */
+    XGL_ShapesMirror(1);
+    tree = make_arch(64, 30, 8, 1);
+    assert(tree && is_mirrored(tree));
+    check_mirrored(tree);
+    assert(leaning_cuts(tree, &level) == 4 && level == 2);
+    assert(arch_tone(tree, 10, 10, 80) && arch_tone(tree, 24, 24, 110));
+    assert(arch_tone(tree, 36, 5, 80) && arch_tone(tree, 5, 36, 80));
+    assert(arch_tone(tree, 91, 5, 80) && arch_tone(tree, 122, 36, 80));
+    assert(arch_tone(tree, 44, 6, 110) && arch_tone(tree, 83, 6, 110));
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 128, 128, 1);
+    same_tree(tree, second);
+    free_tree(second);
+    free_tree(tree);
+    XGL_ShapesMirror(0);
+    XGL_ShapesFigures(0);
+    XGL_ShapesClear();
+}
+
 int main(void)
 {
     int i;
@@ -2846,6 +3140,7 @@ int main(void)
     test_pictures();
     test_large_textures();
     test_mirrored();
+    test_round_corners();
     puts("XGL texture shape contracts passed");
     return 0;
 }
