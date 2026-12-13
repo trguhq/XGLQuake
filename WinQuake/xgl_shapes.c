@@ -83,6 +83,10 @@ xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int hei
 
 /* Largest texture examined, along either side. */
 #define XGL_SHAPE_SIDE 256
+/* A texture with a longer side is examined in a copy with one texel for
+ * every 2, 4 or 8 of its own each way, whichever first brings both sides
+ * within that: a side of 2048 texels at most. */
+#define XGL_SHAPE_REDUCE_MOST 8
 #define XGL_SHAPE_NODES (2 * XGL_SHAPE_PIECES)
 /* No part is cut thinner than this many texels along an axis. */
 #define XGL_SHAPE_LEAST 2
@@ -293,6 +297,20 @@ static int XGL_ShapeColorNodes(const xgl_shape_tree_t *tree, const byte *texels,
 static int XGL_ShapeArea (int width, int height)
 {
     return width * height > XGL_SHAPE_FULL * XGL_SHAPE_FULL ? width * height : XGL_SHAPE_FULL * XGL_SHAPE_FULL;
+}
+
+/* How many texels each way one texel of the copy that is examined stands
+ * for: 1 for a texture examined as it is, 2, 4 or 8 for one with a side
+ * longer than XGL_SHAPE_SIDE, and 0 for one that cannot be examined: a side
+ * still too long at XGL_SHAPE_REDUCE_MOST, or not that many times a whole
+ * number of texels. */
+static int XGL_ShapeReduction (int width, int height)
+{
+    int by;
+    if (width <= 0 || height <= 0) return 0;
+    for (by = 1; width / by > XGL_SHAPE_SIDE || height / by > XGL_SHAPE_SIDE; by *= 2)
+        if (by == XGL_SHAPE_REDUCE_MOST) return 0;
+    return width % by || height % by ? 0 : by;
 }
 
 /* The cells of the smooth mesh along one side of the texture. */
@@ -1981,7 +1999,7 @@ static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, int picture, 
     xgl_shape_entry_t *entry;
     const byte *texels;
     unsigned int revision;
-    int id, width, height;
+    int id, width, height, by;
     memset(work, 0, sizeof(*work));
     if (!texture) return NULL;
     id = texture->gl_texturenum;
@@ -2001,8 +2019,8 @@ static xgl_shape_entry_t *XGL_ShapeEntryBegin (texture_t *texture, int picture, 
     entry->picture = picture;
     entry->resolved = 0;
     texels = XGL_TextureTexels(id, &width, &height);
-    if (!texels || width > XGL_SHAPE_SIDE || height > XGL_SHAPE_SIDE ||
-        width < 4 * XGL_SHAPE_LEAST || height < 4 * XGL_SHAPE_LEAST) return entry;
+    by = texels ? XGL_ShapeReduction(width, height) : 0;
+    if (!by || width / by < 4 * XGL_SHAPE_LEAST || height / by < 4 * XGL_SHAPE_LEAST) return entry;
     ++xgl_shape_examined;
     work->entry = entry;
     work->texels = texels; work->width = width; work->height = height;
@@ -2282,26 +2300,111 @@ static int XGL_ShapeColorNodes (const xgl_shape_tree_t *tree, const byte *texels
     return 1;
 }
 
+/* A copy of a texture with one texel for every `by` each way: of each
+ * block of texels, the one nearest the block's mean color. The copy so has
+ * no color the texture has not, and a color that shines in the dark is
+ * still that color. NULL without memory. */
+static byte *XGL_ShapeReduced (const byte *texels, int width, int height, int by)
+{
+    const byte *block, *rgb;
+    byte *copy, *out;
+    int x, y, i, j, c, sum[3], off, part, nearest;
+    copy = (byte *)malloc((size_t)(width / by) * (height / by));
+    if (!copy) return NULL;
+    out = copy;
+    for (y = 0; y + by <= height; y += by) {
+        if (((y / by) & 15) == 15) XGL_AudioUpdate();
+        for (x = 0; x + by <= width; x += by, ++out) {
+            block = texels + (size_t)y * width + x;
+            sum[0] = sum[1] = sum[2] = 0;
+            for (j = 0; j < by; ++j)
+                for (i = 0; i < by; ++i) {
+                    rgb = xgl_palette + 3 * block[j * width + i];
+                    sum[0] += rgb[0]; sum[1] += rgb[1]; sum[2] += rgb[2];
+                }
+            /* Compared as by * by times the color against the sum: whole
+             * numbers, at most 3 * (255 * 64) squared. */
+            nearest = -1;
+            for (j = 0; j < by; ++j)
+                for (i = 0; i < by; ++i) {
+                    rgb = xgl_palette + 3 * block[j * width + i];
+                    off = 0;
+                    for (c = 0; c < 3; ++c) {
+                        part = rgb[c] * by * by - sum[c];
+                        off += part * part;
+                    }
+                    if (nearest < 0 || off < nearest) { nearest = off; *out = block[j * width + i]; }
+                }
+        }
+    }
+    return copy;
+}
+
 /* The whole examination of one texture: its division, where the steps of
  * detail may end among the cuts, and how each part's color runs. Nothing
- * of it is kept anywhere but in what is returned. */
+ * of it is kept anywhere but in what is returned.
+ *
+ * A texture with a side longer than XGL_SHAPE_SIDE is examined in a smaller
+ * copy, see XGL_ShapeReduced, and the division found there is the
+ * texture's with every measure in it multiplied up: the copy is the same
+ * picture, and a cut that follows an edge in it follows the same edge in
+ * the texture to within a texel of the copy. The colors and their runs are
+ * then the texture's own, texel for texel. */
 XGL_SHAPE_MAKE_TREE (const byte *texels, int width, int height, int picture)
 {
     xgl_shape_tree_t *tree;
+    xgl_shape_node_t *node;
     byte parted[XGL_SHAPE_PIECES];
+    const byte *rgb;
+    byte *reduced;
+    double sum[3];
+    int by, i;
+    by = XGL_ShapeReduction(width, height);
+    if (!by) return NULL;
     tree = (xgl_shape_tree_t *)calloc(1, sizeof(*tree));
     if (!tree) return NULL;
-    tree->nodes = XGL_ShapeAnalyse(texels, width, height, picture, tree->origin, &tree->count, &tree->colors, parted);
+    reduced = NULL;
+    if (by > 1) {
+        reduced = XGL_ShapeReduced(texels, width, height, by);
+        if (!reduced) {
+            free(tree);
+            return NULL;
+        }
+    }
+    tree->nodes = XGL_ShapeAnalyse(reduced ? reduced : texels, width / by, height / by, picture,
+                                   tree->origin, &tree->count, &tree->colors, parted);
+    free(reduced);
     if (!tree->nodes) {
         free(tree);
         return NULL;
     }
     tree->width = width; tree->height = height;
     tree->area = XGL_ShapeArea(width, height);
+    if (by > 1) {
+        /* Places and widths are in texels; a gain is a sum over the texels
+         * of a repeat, of which the texture has by * by for each of the
+         * copy's. */
+        for (i = 0, node = tree->nodes; i < tree->count; ++i, ++node) {
+            node->d *= by; node->width *= by;
+            node->gain *= by * by;
+        }
+        tree->origin[0] *= by; tree->origin[1] *= by;
+    }
     XGL_ShapeRuns(tree, parted);
     /* How each piece's color runs across it. Without memory for that the
-     * pieces are each of one color. */
+     * pieces are each of one color; and those of a texture examined in a
+     * smaller copy are then the copy's. */
     tree->shades = (xgl_shape_shade_t *)malloc((size_t)tree->count * sizeof(*tree->shades));
+    if (by > 1 && XGL_ShapeColorNodes(tree, texels, tree->colors, tree->shades)) {
+        /* The whole repeat is its plain mean, as XGL_ShapeAnalyse has it. */
+        sum[0] = sum[1] = sum[2] = 0;
+        for (i = 0; i < width * height; ++i) {
+            rgb = xgl_palette + 3 * texels[i];
+            sum[0] += rgb[0]; sum[1] += rgb[1]; sum[2] += rgb[2];
+        }
+        for (i = 0; i < 3; ++i) tree->colors[i] = (byte)(sum[i] / (width * height) + .5);
+        return tree;
+    }
     if (tree->shades && !XGL_ShapeColorNodes(tree, texels, NULL, tree->shades)) {
         free(tree->shades);
         tree->shades = NULL;

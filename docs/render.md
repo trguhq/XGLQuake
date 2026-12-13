@@ -442,10 +442,10 @@ Each wall texture is examined once, while the map loads:
   seen on a Sun. Three things follow from the rule:
 
   - It turns down next to nothing that is shown whole. Of 258 uses of a
-    texture as a picture, one is turned down (four more are of textures
-    wider than 256 texels, which are not examined). A plain plate that a
-    map happens to show whole is therefore cut too, into a few pieces that
-    show nothing: 2 to 13 on the dozen plainest.
+    texture as a picture, one is turned down (four more were of textures
+    wider than 256 texels, which were not examined until 0.1.60). A plain
+    plate that a map happens to show whole is therefore cut too, into a few
+    pieces that show nothing: 2 to 13 on the dozen plainest.
   - A texture can be a picture in one map and a wall material in the next;
     fourteen of the shareware textures are. Such a texture is examined
     again when the map changes, and a wall of it may be cut in the one map
@@ -462,6 +462,23 @@ Each wall texture is examined once, while the map loads:
   square of 64. A picture and the same picture at twice the size are then
   divided alike, cut for cut. Grain, a smooth swell or a glow without an
   edge still has no shapes at any size.
+- A large texture is examined in a smaller copy, from 0.1.60. The
+  examination works on at most 256 texels a side, and a texture with a
+  longer side was not examined at all. It is now examined in a copy with
+  one texel for every 2, 4 or 8 of its own each way, whichever first
+  brings both sides within 256: a side of 2048 texels at most. Each texel
+  of the copy is the one of its block nearest the block's mean color, so
+  the copy has no color the texture has not. The division found in the
+  copy is the texture's with every place and width multiplied up, so a cut
+  follows its edge to within a texel of the copy; the colors of the pieces
+  and how they run are worked out from the texture itself.
+
+  The shareware maps have four such textures, all 320 by 192 or 288 by 64
+  and all shown whole. The two riveted plates get their frames, in 9 and 4
+  pieces, and the crucified figure of `e1m8` is recognisable in 93. The
+  Quake sign of `start` gets 12 pieces that show its plate and none of
+  its letters: they are too faint against their ground for any cut.
+  Nothing else is divided differently. Computed off the machine, as above.
 
 In the shareware episode this selects between none and nearly half of a
 map's wall area: about 44% in `e1m1`, 35% in `e1m5`, 18% in `start`, 15% in

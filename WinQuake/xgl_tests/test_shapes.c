@@ -14,7 +14,7 @@ byte xgl_palette[768];
 static struct {
     int width, height;
     unsigned int revision;
-    byte texels[256 * 256];
+    byte texels[512 * 256];
 } images[IMAGES];
 static texture_t textures[IMAGES];
 static unsigned int next_revision;
@@ -116,7 +116,7 @@ static int slope(int x, int y) { return 2 * y - x > 40 ? 40 : 200; }
 static texture_t *make(int index, int width, int height, int (*picture)(int, int))
 {
     int x, y;
-    assert(index >= 0 && index < IMAGES && width <= 256 && height <= 256);
+    assert(index >= 0 && index < IMAGES && width * height <= 512 * 256);
     images[index].width = width; images[index].height = height;
     images[index].revision = ++next_revision;
     for (y = 0; y < height; ++y)
@@ -2197,6 +2197,139 @@ static void test_pictures(void)
     XGL_ShapesClear();
 }
 
+/* A plate 160 texels by 96 with a dark panel and a bright strip on it, and
+ * the same picture drawn twice the size: by two texels for each, and with
+ * every other column a little lighter, which is too fine for any cut. */
+static int plate(int x, int y)
+{
+    if (y >= 78 && y < 84) return 250;
+    if (x >= 40 && x < 100 && y >= 18 && y < 66) return 40;
+    return 200;
+}
+static int plate_doubled(int x, int y) { return plate(x / 2, y / 2); }
+static int plate_ribbed(int x, int y) { return plate(x / 2, y / 2) - (x & 1 ? 0 : 12); }
+
+static void test_large_textures(void)
+{
+    static byte block[4 * 8], wide[2056 * 64];
+    xgl_shape_tree_t *base, *tree, *ribbed, *second;
+    texture_t *texture, *other;
+    byte *copy, *colors;
+    int i, c, examined, shaped, before, differ;
+    /* A texture is examined as it is up to 256 texels a side, and in a
+     * copy of half, a quarter or an eighth its size up to 2048; beyond
+     * that, or where it would not divide evenly, not at all. */
+    assert(XGL_ShapeReduction(256, 256) == 1 && XGL_ShapeReduction(64, 16) == 1);
+    assert(XGL_ShapeReduction(288, 64) == 2 && XGL_ShapeReduction(64, 320) == 2 && XGL_ShapeReduction(512, 512) == 2);
+    assert(XGL_ShapeReduction(528, 64) == 4 && XGL_ShapeReduction(1024, 1024) == 4);
+    assert(XGL_ShapeReduction(1040, 64) == 8 && XGL_ShapeReduction(2048, 2048) == 8);
+    assert(!XGL_ShapeReduction(2056, 64) && !XGL_ShapeReduction(64, 4096));
+    assert(!XGL_ShapeReduction(257, 64) && !XGL_ShapeReduction(258, 65) && !XGL_ShapeReduction(1028, 64));
+    assert(!XGL_ShapeReduction(0, 64) && !XGL_ShapeReduction(64, -4));
+    /* The copy has, for each block, the texel nearest the block's mean:
+     * what most of the block is, and of two as near the first. */
+    {
+        static const byte rows[2][8] = {{10, 10, 200, 200, 100, 112, 90, 30}, {10, 200, 10, 200, 112, 100, 20, 60}};
+        memcpy(block, rows[0], 8); memcpy(block + 8, rows[1], 8);
+        memcpy(block + 16, rows[1], 8); memcpy(block + 24, rows[0], 8);
+        copy = XGL_ShapeReduced(block, 8, 4, 2);
+        assert(copy && copy[0] == 10 && copy[1] == 200 && copy[2] == 100 && copy[3] == 60);
+        assert(copy[4] == 10 && copy[5] == 200 && copy[6] == 112 && copy[7] == 60);
+        free(copy);
+        copy = XGL_ShapeReduced(block, 8, 4, 4);
+        assert(copy && copy[0] == 10 && copy[1] == 90);
+        free(copy);
+    }
+    /* A picture drawn twice the size is divided as the picture is, with
+     * every place, width and run twice what it was and every gain four
+     * times: the same cuts in the same order, and the same colors. */
+    XGL_ShapesClear();
+    XGL_ShapesJudge(0);
+    make(0, 160, 96, plate);
+    base = XGL_ShapeMakeTree(images[0].texels, 160, 96, 0);
+    assert(base && base->count >= 5);
+    texture = make(1, 320, 192, plate_doubled);
+    tree = copy_tree(XGL_TextureShapes(texture));
+    assert(tree && texel_calls);
+    check_tree(tree);
+    assert(tree->width == 320 && tree->height == 192 && tree->area == 320 * 192 && tree->count == base->count);
+    assert(tree->origin[0] == 2 * base->origin[0] && tree->origin[1] == 2 * base->origin[1]);
+    assert(!memcmp(tree->cuts, base->cuts, sizeof(tree->cuts)));
+    assert(!memcmp(tree->colors, base->colors, (size_t)tree->count * 3));
+    assert(tree->shades && base->shades);
+    for (i = 0; i < tree->count; ++i) {
+        assert(tree->nodes[i].a == base->nodes[i].a && tree->nodes[i].b == base->nodes[i].b);
+        assert(tree->nodes[i].d == 2 * base->nodes[i].d && tree->nodes[i].width == 2 * base->nodes[i].width);
+        assert(tree->nodes[i].gain == 4 * base->nodes[i].gain && tree->nodes[i].flags == base->nodes[i].flags);
+        assert(tree->nodes[i].child[0] == base->nodes[i].child[0] && tree->nodes[i].child[1] == base->nodes[i].child[1]);
+        for (c = 0; c < 2; ++c) {
+            assert(fabs(tree->shades[i].center[c] - 2 * base->shades[i].center[c]) < .01);
+            assert(tree->shades[i].low[c] == 2 * base->shades[i].low[c]);
+            assert(tree->shades[i].high[c] == 2 * base->shades[i].high[c]);
+        }
+        for (c = 0; c < 3; ++c) {
+            assert(fabs(2 * tree->shades[i].along[c] - base->shades[i].along[c]) < .01);
+            assert(fabs(2 * tree->shades[i].down[c] - base->shades[i].down[c]) < .01);
+        }
+    }
+    /* Its colors are asked for as any texture's are, and another of its
+     * size is laid over its division. */
+    assert(XGL_ShapeColors(XGL_TextureShapes(texture), texture));
+    other = make(2, 320, 192, plate_ribbed);
+    assert(XGL_ShapeColors(XGL_TextureShapes(texture), other));
+    /* The worker's copy makes the same of it. */
+    second = XGL_ShapeMakeTreeSecond(images[1].texels, 320, 192, 0);
+    assert(second);
+    same_tree(tree, second);
+    free_tree(second);
+    /* The colors are the texture's own, not the smaller copy's: with every
+     * other column twelve levels darker the copy is the plain picture
+     * still, and divided the same, and each piece is six levels darker. */
+    ribbed = XGL_ShapeMakeTree(images[2].texels, 320, 192, 0);
+    assert(ribbed && ribbed->count == tree->count);
+    colors = (byte *)malloc((size_t)ribbed->count * 3);
+    assert(colors && XGL_ShapeColorNodes(ribbed, images[2].texels, colors, NULL));
+    assert(!memcmp(colors + 3, ribbed->colors + 3, (size_t)(ribbed->count - 1) * 3));
+    free(colors);
+    for (i = differ = 0; i < ribbed->count; ++i) {
+        assert(ribbed->nodes[i].d == tree->nodes[i].d && ribbed->nodes[i].flags == tree->nodes[i].flags);
+        if (ribbed->nodes[i].child[0] >= 0) continue;
+        assert(ribbed->colors[3 * i] < tree->colors[3 * i] && ribbed->colors[3 * i] >= tree->colors[3 * i] - 12);
+        ++differ;
+    }
+    assert(differ >= 3);
+    /* The whole repeat is the plain mean of the texture's texels, as it is
+     * of a texture examined as it is: six levels darker again. */
+    assert(tree->colors[0] == base->colors[0] && ribbed->colors[0] == tree->colors[0] - 6);
+    free_tree(ribbed); free_tree(tree); free_tree(base);
+    /* One that does not divide evenly, or that is too thin once it is
+     * smaller, is not examined, and has no shapes. */
+    XGL_ShapesCount(&examined, &shaped);
+    before = examined;
+    assert(!XGL_TextureShapes(make(3, 258, 65, plate_doubled)));
+    assert(!XGL_TextureShapes(make(4, 264, 12, plate_doubled)));
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == before);
+    XGL_TextureShapes(make(4, 264, 16, plate));
+    XGL_ShapesCount(&examined, &shaped);
+    assert(examined == before + 1);
+    /* Bars 512 texels wide across 2048 are found in a copy an eighth the
+     * size, each cut at the edge of a bar; a texture any longer is too long
+     * for the smallest copy, whoever asks. */
+    for (i = 0; i < 2048 * 64; ++i) wide[i] = (byte)(((i % 2048) / 512) & 1 ? 40 : 200);
+    tree = XGL_ShapeMakeTree(wide, 2048, 64, 0);
+    assert(tree && tree->width == 2048 && tree->height == 64 && tree->count >= 5);
+    for (i = 0; i < tree->count; ++i) {
+        if (tree->nodes[i].child[0] < 0) continue;
+        assert((tree->nodes[i].flags & XGL_SHAPE_AXIS) == 0);
+        assert(fmod(tree->nodes[i].d + tree->origin[0], 512) == 0);
+    }
+    free_tree(tree);
+    for (i = 0; i < 2056 * 64; ++i) wide[i] = (byte)(((i % 2056) / 512) & 1 ? 40 : 200);
+    assert(!XGL_ShapeMakeTree(wide, 2056, 64, 0) && !XGL_ShapeMakeTreeSecond(wide, 2056, 64, 0));
+    XGL_ShapesClear();
+}
+
 int main(void)
 {
     int i;
@@ -2217,6 +2350,7 @@ int main(void)
     test_examined_together();
     test_figures();
     test_pictures();
+    test_large_textures();
     puts("XGL texture shape contracts passed");
     return 0;
 }
