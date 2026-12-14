@@ -178,6 +178,12 @@ xgl_shape_tree_t *XGL_ShapeMakeTreeSecond(const byte *texels, int width, int hei
 #define XGL_SHAPE_ARC_FLAT .4
 #define XGL_SHAPE_ARC_CAP .5
 #define XGL_SHAPE_ARC_WORSE 1.04
+/* A picture's figures have the same allowance: a division with them carved
+ * in is kept though it describes the picture a little worse than plain
+ * cuts did. An arch's dark opening, cut along its curve, is worth more to
+ * the eye than the steps that fit its texels a shade better. Wall material
+ * has none: there the figure must pay for itself. */
+#define XGL_SHAPE_PICTURE_WORSE 1.04
 /* A step of detail may make cuts for up to twice the pieces it pays for to
  * end where it parts no set of matched pieces. */
 #define XGL_SHAPE_RUN_OVER 2
@@ -2325,7 +2331,7 @@ static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int 
     unsigned int *texel, *row;
     double *table, *above;
     void *memory;
-    double smooth, plain_rest;
+    double smooth, plain_rest, allowed;
     size_t texel_bytes, row_bytes, table_bytes, span_bytes;
     int x, y, c, i, k, sx, sy, structured, plain, found, kept_count, cuts, arcs;
     void *kept;
@@ -2412,8 +2418,8 @@ static xgl_shape_node_t *XGL_ShapeAnalyseAs (const byte *texels, int width, int 
         }
         xgl_shape.figures = found + arcs; xgl_shape.arcs = arcs;
         structured = XGL_ShapeDivide(smooth) && xgl_shape.count >= (xgl_shape.mirror ? 5 : 3);
-        if (!structured || !xgl_shape.carved ||
-            (plain && xgl_shape.rest >= plain_rest * (xgl_shape.arcs_carved ? XGL_SHAPE_ARC_WORSE : 1.0))) {
+        allowed = xgl_shape.arcs_carved ? XGL_SHAPE_ARC_WORSE : (xgl_shape.picture ? XGL_SHAPE_PICTURE_WORSE : 1.0);
+        if (!structured || !xgl_shape.carved || (plain && xgl_shape.rest >= plain_rest * allowed)) {
             xgl_shape.figures = xgl_shape.arcs = 0;
             xgl_shape.carved = xgl_shape.arcs_carved = 0;
             if (!plain) structured = 0; /* As it was, it had no shapes. */

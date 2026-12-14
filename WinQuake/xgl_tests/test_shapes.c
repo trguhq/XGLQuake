@@ -3114,6 +3114,51 @@ static void test_round_corners(void)
     XGL_ShapesClear();
 }
 
+/* A bright square with round corners in the middle of a dark ground. */
+static float rounded_radius;
+static int figure_rounded(int x, int y)
+{
+    float dx = (float)fabs(x + .5f - 32), dy = (float)fabs(y + .5f - 32);
+    return dx * dx * dx + dy * dy * dy <= rounded_radius * rounded_radius * rounded_radius ? 200 : 60;
+}
+/* Whether its division has the figure carved in, as a picture or as wall
+ * material; the worker's copy of the examination makes the same of it. */
+static int rounded_carved(float radius, int picture)
+{
+    xgl_shape_tree_t *tree, *second;
+    int carved;
+    rounded_radius = radius;
+    make(0, 64, 64, figure_rounded);
+    tree = XGL_ShapeMakeTree(images[0].texels, 64, 64, picture);
+    assert(tree && xgl_shape.figures == xgl_shape.carved && !xgl_shape.arcs_carved);
+    check_tree(tree);
+    carved = xgl_shape.carved;
+    second = XGL_ShapeMakeTreeSecond(images[0].texels, 64, 64, picture);
+    assert(second);
+    same_tree(tree, second);
+    free_tree(second);
+    free_tree(tree);
+    return carved;
+}
+
+/* A picture keeps its figure though the division with it carved in
+ * describes the picture a little worse than plain cuts did; wall material
+ * keeps a figure only where it describes the texture better. */
+static void test_picture_figures(void)
+{
+    XGL_ShapesFigures(1);
+    /* Better with the figure: kept by both. */
+    assert(rounded_carved(16, 1) == 1 && rounded_carved(16, 0) == 1);
+    /* Worse with it by 2.5% and by under 1%, which is within
+     * XGL_SHAPE_PICTURE_WORSE: kept by the picture alone. */
+    assert(rounded_carved(12, 1) == 1 && !rounded_carved(12, 0));
+    assert(rounded_carved(18, 1) == 1 && !rounded_carved(18, 0));
+    /* Worse by 5% and more: kept by neither. */
+    assert(!rounded_carved(14, 1) && !rounded_carved(14, 0));
+    assert(!rounded_carved(10, 1) && !rounded_carved(22, 1));
+    XGL_ShapesFigures(0);
+}
+
 int main(void)
 {
     int i;
@@ -3141,6 +3186,7 @@ int main(void)
     test_large_textures();
     test_mirrored();
     test_round_corners();
+    test_picture_figures();
     puts("XGL texture shape contracts passed");
     return 0;
 }

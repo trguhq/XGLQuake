@@ -50,10 +50,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  * fills its box, is left out: straight cuts draw a tile, a bar, a panel or
  * an upright cross exactly, and should go on doing so.
  *
+ * A window's panes are several regions of one color, none of them alone
+ * of it, with thin bars between. A color that gave no figure and lies
+ * mostly in regions of a figure's size is looked at once more with its
+ * regions joined across gaps of up to four texels: what holds most of the
+ * color then is a figure if it is a disc or fills its hull, and is drawn
+ * as that, bars and all. See XGL_FigureJoin.
+ *
  * On the 314 wall textures of the shareware maps this finds 34 figures in
  * 31: the discs and diamonds of lights and buttons, the stars of the
- * shootable switches, the runes, the arrow, the arched doorways. It takes
- * about half as long as the examination for straight cuts does. */
+ * shootable switches, the runes, the arrow, the arched doorways; and,
+ * joined, the two oval windows. It takes about half as long as the
+ * examination for straight cuts does. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -171,6 +179,19 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define XGL_FIG_ALONE .8f
 #define XGL_FIG_DISC_LEAST .6f
 #define XGL_FIG_DISC_MOST .92f
+/* A color that is in several regions, none of them alone, may still be one
+ * figure: the panes of a window that its leading parts. Its texels are
+ * joined across gaps of up to twice XGL_FIG_JOIN texels, in textures of
+ * XGL_FIG_JOIN_SIDE texels a side and more; in a smaller one things that
+ * far apart are different things. What is joined is a figure only if it
+ * has the share of its color that a figure alone has and has nothing cut
+ * into it: it fills XGL_FIG_JOIN_CONVEX of its hull, and is drawn as its
+ * hull or as a disc. It must stand out as any figure must, lines and all:
+ * what is more line than pane does not. Lights in a row and the pieces of
+ * a thin broken ring join into nothing of the kind and stay as they were. */
+#define XGL_FIG_JOIN 2
+#define XGL_FIG_JOIN_SIDE 64
+#define XGL_FIG_JOIN_CONVEX .85f
 /* Drawn, a figure leaves at most this share of the difference between its
  * box of the texture and the ground about it; a disc that is one of
  * several, this. */
@@ -299,17 +320,17 @@ static void XGL_FigureLabels (const unsigned char *class_of, int smooth)
     }
 }
 
-/* The region of one class that the texel at x, y belongs to, into the
- * queue from `first`: returns its texels, or 0 for a region that runs
+/* The region of one class that the texel at x, y belongs to, by the
+ * classes in `labels`, into the queue from `first`: returns its texels, or 0 for a region that runs
  * right round the repeat and meets itself, which is ground and no figure.
  * box is its extent, counted on from the first texel without wrapping. */
-static int XGL_FigureRegion (int x, int y, int first, int *box)
+static int XGL_FigureRegion (const unsigned char *labels, int x, int y, int first, int *box)
 {
     static const int step[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
     int w, h, head, tail, k, index, next, ux, uy, wraps, label;
     w = xgl_fig.width; h = xgl_fig.height;
     index = y * w + x;
-    label = xgl_fig.label[index];
+    label = labels[index];
     head = tail = first; wraps = 0;
     xgl_fig.seen[index] = 1;
     xgl_fig.at[index][0] = (short)x; xgl_fig.at[index][1] = (short)y;
@@ -326,7 +347,7 @@ static int XGL_FigureRegion (int x, int y, int first, int *box)
         if (uy > box[3]) box[3] = uy;
         for (k = 0; k < 4; ++k) {
             next = XGL_FigureWrap(uy + step[k][1], h) * w + XGL_FigureWrap(ux + step[k][0], w);
-            if (xgl_fig.label[next] != label) continue;
+            if (labels[next] != label) continue;
             if (xgl_fig.seen[next]) {
                 if (xgl_fig.at[next][0] != ux + step[k][0] || xgl_fig.at[next][1] != uy + step[k][1]) wraps = 1;
                 continue;
@@ -934,8 +955,10 @@ static int XGL_FigureDrawn (xgl_figure_t *figure, int gw, int gh, const int *box
  * and whose extent is `region`: whether it is a figure, and what its
  * outline and triangles are. With `mend`, it is looked at as the figure it
  * would be with each half given what its mirror image has, and is none
- * unless it is nearly its own image already. */
-static int XGL_FigureExamine (int first, int count, const int *region, int alone, int mend, xgl_figure_t *figure)
+ * unless it is nearly its own image already. One `joined` of several
+ * regions of a class is a figure only as its hull or as a disc. */
+static int XGL_FigureExamine (int first, int count, const int *region, int alone, int mend, int joined,
+                              xgl_figure_t *figure)
 {
     double inside[3], outside[3], spread, d, cx, cy;
     const unsigned char *color;
@@ -1032,11 +1055,13 @@ static int XGL_FigureExamine (int first, int count, const int *region, int alone
             }
             ++groups;
         }
-    /* The largest of them that are large enough are its holes. */
+    /* The largest of them that are large enough are its holes. What was
+     * joined of several regions has none: the lines between them are
+     * among what it encloses. */
     figure->holes = 0;
     least = (int)(XGL_FIG_HOLE_SHARE * count);
     if (least < XGL_FIG_HOLE_LEAST) least = XGL_FIG_HOLE_LEAST;
-    for (h = 0; h < XGL_FIGURE_HOLES; ++h) {
+    for (h = 0; h < (joined ? 0 : XGL_FIGURE_HOLES); ++h) {
         kept[h] = 0;
         for (k = 2; k < groups; ++k)
             if (size[k] >= least && (!kept[h] || size[k] > size[kept[h]]) && (!h || k != kept[0])) kept[h] = k;
@@ -1141,7 +1166,8 @@ static int XGL_FigureExamine (int first, int count, const int *region, int alone
         if (!(whole > 0) || straight >= XGL_FIG_AXIS_HULL * whole) return 0;
         area2 = XGL_FigureArea2(rough, rough_outline);
         hull_area = k ? (float)fabs(XGL_FigureArea2(hull, k)) : 0;
-        convex = !figure->holes && k >= 3 && area2 >= XGL_FIG_CONVEX * hull_area;
+        convex = !figure->holes && k >= 3 && area2 >= (joined ? XGL_FIG_JOIN_CONVEX : XGL_FIG_CONVEX) * hull_area;
+        if (joined && !convex) return 0;
         figure->outline = XGL_FigureOutline(points, XGL_FIGURE_OUTLINE, XGL_FIG_WORTH * tolerance, middle, mirror, corner);
         if (!figure->outline) {
             memcpy(corner, rough, (size_t)rough_outline * sizeof(rough[0]));
@@ -1217,6 +1243,56 @@ static int XGL_FigureExamine (int first, int count, const int *region, int alone
     return 1;
 }
 
+/* Puts a figure among those kept, which are in order of size, the largest
+ * first, and are at most `most`. Returns how many are kept now. */
+static int XGL_FigureKeep (xgl_figure_t *figures, int found, int most, const xgl_figure_t *figure)
+{
+    int i;
+    if (found < most) i = found++;
+    else if (figures[most - 1].area < figure->area) i = most - 1;
+    else return found;
+    for (; i > 0 && figures[i - 1].area < figure->area; --i) figures[i] = figures[i - 1];
+    figures[i] = *figure;
+    return found;
+}
+
+/* The texels of one class joined across gaps of up to twice XGL_FIG_JOIN:
+ * every texel within XGL_FIG_JOIN of one of the class, across or down, is
+ * taken in, and then every texel within XGL_FIG_JOIN of one not taken in
+ * is given up again. What is left, 1 for each texel of it in
+ * xgl_fig.near1, is the class with its narrow gaps and inlets filled and
+ * nothing added to its outside. The texture repeats, and so does this. */
+static void XGL_FigureJoin (int label)
+{
+    unsigned char *a = xgl_fig.near1, *b = xgl_fig.group;
+    const unsigned char *from, *line;
+    unsigned char *to;
+    int w, h, k, pass, lines, length, along, across, l, p, sum, full, ahead, behind;
+    w = xgl_fig.width; h = xgl_fig.height;
+    for (k = 0; k < w * h; ++k) a[k] = (unsigned char)(xgl_fig.label[k] == label);
+    full = 2 * XGL_FIG_JOIN + 1;
+    /* Grown across, grown down, shrunk across, shrunk down. Along a row
+     * or a column, how many of the texels within XGL_FIG_JOIN of one are
+     * taken in is kept up from each texel to the next. */
+    for (pass = 0; pass < 4; ++pass) {
+        from = pass & 1 ? b : a; to = pass & 1 ? a : b;
+        if (pass & 1) { lines = w; length = h; along = w; across = 1; }
+        else { lines = h; length = w; along = 1; across = w; }
+        for (l = 0; l < lines; ++l) {
+            line = from + l * across;
+            sum = 0;
+            for (k = -XGL_FIG_JOIN; k <= XGL_FIG_JOIN; ++k) sum += line[(k < 0 ? k + length : k) * along];
+            ahead = XGL_FIG_JOIN + 1; behind = length - XGL_FIG_JOIN;
+            for (p = 0; p < length; ++p) {
+                to[l * across + p * along] = (unsigned char)(pass < 2 ? sum > 0 : sum == full);
+                sum += line[ahead * along] - line[behind * along];
+                if (++ahead == length) ahead = 0;
+                if (++behind == length) behind = 0;
+            }
+        }
+    }
+}
+
 XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int height,
                                      const unsigned char *palette, xgl_figure_t *figures, int most)
 {
@@ -1224,7 +1300,7 @@ XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int
     static struct { int first, count, box[4], label; } region[XGL_FIG_REGIONS];
     unsigned char class_of[256];
     int x, y, count, found, first, box[4], i, r, regions, least, largest, classes, label;
-    int all[XGL_FIG_CLASSES], fit[XGL_FIG_CLASSES];
+    int all[XGL_FIG_CLASSES], fit[XGL_FIG_CLASSES], most_of[XGL_FIG_CLASSES], gave[XGL_FIG_CLASSES];
     if (!texels || !palette || !figures || most < 1) return 0;
     if (width < 8 || height < 8 || width > XGL_FIG_SIDE || height > XGL_FIG_SIDE) return 0;
     xgl_fig.texels = texels; xgl_fig.palette = palette;
@@ -1238,6 +1314,7 @@ XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int
     if (least < XGL_FIG_LEAST) least = XGL_FIG_LEAST;
     largest = (int)(XGL_FIG_MOST_SHARE * width * height);
     memset(all, 0, sizeof(all)); memset(fit, 0, sizeof(fit));
+    memset(most_of, 0, sizeof(most_of)); memset(gave, 0, sizeof(gave));
     regions = 0; first = 0;
     for (y = 0; y < height; ++y)
         for (x = 0; x < width; ++x) {
@@ -1245,7 +1322,11 @@ XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int
             if (label == XGL_FIG_NONE) continue;
             ++all[label];
             if (xgl_fig.seen[y * width + x]) continue;
-            count = XGL_FigureRegion(x, y, first, box);
+            count = XGL_FigureRegion(xgl_fig.label, x, y, first, box);
+            /* One that runs right round the repeat is ground: its class
+             * is not looked at again for regions to join. */
+            if (!count) most_of[label] = width * height;
+            else if (count > most_of[label]) most_of[label] = count;
             if (count < least || count > largest) continue;
             if (box[2] - box[0] + 1 >= width || box[3] - box[1] + 1 >= height) continue;
             fit[label] += count;
@@ -1261,17 +1342,44 @@ XGL_FIGURES_API int XGL_FiguresFind (const unsigned char *texels, int width, int
         /* As it is, and as its own mirror image if it is nearly that: the
          * one that leaves less of its box unaccounted for. */
         i = XGL_FigureExamine(region[r].first, region[r].count, region[r].box,
-                              region[r].count >= XGL_FIG_ALONE * all[region[r].label], 0, &figure);
+                              region[r].count >= XGL_FIG_ALONE * all[region[r].label], 0, 0, &figure);
         if (i && XGL_FigureExamine(region[r].first, region[r].count, region[r].box,
-                                   region[r].count >= XGL_FIG_ALONE * all[region[r].label], 1, &mended) &&
+                                   region[r].count >= XGL_FIG_ALONE * all[region[r].label], 1, 0, &mended) &&
             mended.left <= figure.left) figure = mended;
         if (!i) continue;
-        /* Kept in order of size, the largest first. */
-        if (found < most) i = found++;
-        else if (figures[most - 1].area < figure.area) i = most - 1;
-        else continue;
-        for (; i > 0 && figures[i - 1].area < figure.area; --i) figures[i] = figures[i - 1];
-        figures[i] = figure;
+        gave[region[r].label] = 1;
+        found = XGL_FigureKeep(figures, found, most, &figure);
+    }
+    /* Colors that gave nothing, and are in several regions none of which
+     * is alone: joined across the thin lines between them, they are looked
+     * at once more. The regions above are done with, and their room in
+     * the queue is free. */
+    if (width < XGL_FIG_JOIN_SIDE || height < XGL_FIG_JOIN_SIDE) return found;
+    for (label = 0; label < classes; ++label) {
+        if (gave[label] || !all[label] || most_of[label] >= XGL_FIG_ALONE * all[label]) continue;
+        /* What holds a figure's share of the color must fit. And the
+         * color must lie mostly in regions of a figure's size, as the
+         * panes of a window do: one scattered in small patches, as in
+         * rock, is not worth the joining, which every texel pays for. */
+        if (XGL_FIG_ALONE * all[label] > largest || all[label] < least) continue;
+        if (fit[label] < XGL_FIG_OWN * all[label]) continue;
+        XGL_FigureJoin(label);
+        memset(xgl_fig.seen, 0, (size_t)width * height);
+        for (y = 0; y < height; ++y)
+            for (x = 0; x < width; ++x) {
+                if (!xgl_fig.near1[y * width + x] || xgl_fig.seen[y * width + x]) continue;
+                count = XGL_FigureRegion(xgl_fig.near1, x, y, 0, box);
+                /* One as wide or as high as the texture fails its examination. */
+                if (count < least || count > largest) continue;
+                r = 0;
+                for (i = 0; i < count; ++i) if (xgl_fig.label[xgl_fig.queue[i]] == label) ++r;
+                if (r < XGL_FIG_ALONE * all[label]) continue;
+                /* It has most of its color: there is no other, and the
+                 * grids the joining was done in can go to its examination. */
+                if (XGL_FigureExamine(0, count, box, 1, 0, 1, &figure))
+                    found = XGL_FigureKeep(figures, found, most, &figure);
+                y = height; break;
+            }
     }
     return found;
 }

@@ -582,13 +582,60 @@ Each wall texture is examined once, while the map loads:
   with the same tool. None of it has been timed on a SPARC; the engine
   reports the time at each map load.
 
-  What it does not do: a round frame inside a picture, such as the oval
-  windows, and the entrance arch, whose curve is not at the texture's own
-  corner, are not followed. A curve too small for a cut of 24 texels a leg
+  What it does not do: a curve that is not at the texture's own corner is
+  not followed this way; the two items below take up the oval windows and
+  the entrance arch. A curve too small for a cut of 24 texels a leg
   is left to the corner cuts every part has. A flat curve, much wider than
   it is tall, is not followed. The limits above (24 texels, twelve levels,
   four tenths, 1.04) are what the shareware doors showed and are not
   derived from anything.
+- A picture keeps its figures within the same 1.04, from 0.1.63. Until
+  then a division with a figure carved in was kept only if its color error
+  was under that of the division without, for pictures as for wall
+  material. The entrance arch (`enter01`, `wenter01`) has its dark opening
+  found as a figure, and cut along the arch it came out 0.8% and 1.2%
+  worse than cut in steps, so the steps were kept. A picture now keeps the
+  division with its figures if it is under 1.04 times the other, as with
+  round corners; wall material is judged as before, and a figure there
+  must still pay for itself.
+
+  Three textures change: the two entrance arches, whose opening now
+  follows the arch, with 96 pieces as before; and `dem4_1`, which goes
+  from 70 pieces to 96 for a figure that shows little (its color error is
+  2.1% above the plain division's). No other texture of the nine maps and
+  the item boxes is divided differently.
+- Regions of one color parted by thin lines are joined into one figure,
+  from 0.1.63. The glass of the oval windows (`carch03`, `window03`) is
+  four panes with bars two texels wide between them: no pane is alone of
+  its color, so none was a figure, and the oval came out in blocks. A
+  color that gave no figure is now looked at once more:
+
+  - only in a texture of 64 texels a side or more, and only a color that
+    lies mostly (six tenths) in regions of a figure's size, none of which
+    holds eight tenths of it, and that does not also run right round the
+    repeat as the wall's ground does;
+  - its texels are joined across gaps of up to four texels, across and
+    down, and across the repeat's border, with nothing added to the
+    outside of what they make;
+  - the joined region that holds eight tenths of the color is a figure if
+    it is of a figure's size and is a disc or fills 85% of its hull, and
+    it is drawn as the disc or the hull, with the bars inside it and with
+    no holes. Lights in a row, three panels in an L, a ring in pieces and
+    anything with a quarter bitten out of it are turned down by that.
+
+  Two textures change, the two oval windows, and nothing else: the oval is
+  cut as an oval, `carch03` in 93 pieces where it had 96 and `window03` in
+  78 where it had 66, and both are 4% nearer the texture in color. The
+  stone frame round the glass stays in blocks: it differs from the wall by
+  about 13 levels where a figure needs 35.
+
+  Both items are part of the look for figures: with `xgl_shapefigures 0`
+  every division is as in 0.1.62. Together they make the examination of
+  the nine maps' textures about 4% longer on the build host (0.96 seconds
+  of processor time for the whole tool against 0.92, and the clock ticks
+  in hundredths); most of that is dividing the two windows, which are 256
+  texels wide, a second time. It has not been timed on a SPARC. Computed
+  off the machine, as above; nothing of it has been looked at on a Sun.
 
 In the shareware episode this selects between none and nearly half of a
 map's wall area: about 44% in `e1m1`, 35% in `e1m5`, 18% in `start`, 15% in
@@ -908,7 +955,8 @@ verdict, so that a texture is judged with its figures in. The texture is
 divided twice, without its figures exactly as before and with them, and the
 division with them is kept only if it has shapes and leaves less color
 error in all than the other: a figure is drawn only where that is nearer
-the texture than the cuts made without it. So a texture with no figure, and
+the texture than the cuts made without it. (From 0.1.63 a picture's is
+kept up to 1.04 times the other's error, as described above.) So a texture with no figure, and
 one whose figure the straight cuts already cut out as well, are divided as
 they always were. A figure's cuts all carry one gain and one width, the
 figure's own, and no step of detail ends among them: a wall makes all of
