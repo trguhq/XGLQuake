@@ -97,6 +97,8 @@ int XSelectInput(Display *, Window, long);
 int XWarpPointer(Display *, Window, Window, int, int, unsigned int, unsigned int, int, int);
 int XGrabPointer(Display *, Window, Bool, unsigned int, int, int, Window, Cursor, Time);
 int XUngrabPointer(Display *, Time);
+typedef char *XPointer;
+Bool XCheckIfEvent(Display *, XEvent *, Bool (*)(Display *, XEvent *, XPointer), XPointer);
 int XGrabKeyboard(Display *, Window, Bool, int, int, Time);
 int XUngrabKeyboard(Display *, Time);
 int XAutoRepeatOn(Display *);

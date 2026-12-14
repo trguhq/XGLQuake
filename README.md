@@ -199,6 +199,8 @@ Most useful first. Everything else is in the
 | `+xgl_flatwall 0` | Sample the texture at each vertex of a wall that is not cut along shapes. By default such a wall is drawn in the one mean color of its texture, still lit across its triangles. |
 | `+xgl_smp off` | Do without the helper thread on a machine with two or more processors; see [SMP](#smp). |
 | `+xgl_profile 0` | No profiling, for measuring FPS. 1 prints summary timings, 2 detail. |
+| `+xgl_keygrab 0` | Leave the keyboard to the desktop while the game is played. By default the game takes it, as it takes the pointer, so that a key combination of the desktop's cannot stop a held key; see [a held key that stops](docs/setup.md#a-held-key-that-stops). From 0.1.64. |
+| `+xgl_keylog 1` | Print what is done with each doubtful key release and each report of the keyboard going or coming, for finding out why a held key stopped. From 0.1.64. |
 | `-xglnowait` | For timing only: draw each frame straight into the window and make no buffer switch, so that `timedemo` is not held to the display's retrace. The picture flickers. From 0.1.51; on the Ultra 60's Elite3D it lifts `demo3` at `medium` from the display's 66 a second to 128.7 FPS at 320x240. See [timing without the retrace](docs/render.md#timing-without-the-retrace). |
 
 More detail draws more triangles and costs frame rate. The detail allowance

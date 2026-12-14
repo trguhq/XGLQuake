@@ -62,18 +62,49 @@ failure at that point does not imply an audio failure.
 X repeats only the key pressed last. A key held down while another is
 pressed sends nothing more, so if the game is ever told wrongly that it was
 let go, it stays so until it is pressed again: holding forward, the player
-stops. Two things could tell the game that, and from 0.1.53 neither does:
+stops. 0.1.53 closed two ways for that to happen and the fault was still
+seen afterwards. 0.1.64 closes the one found then and adds a log for any
+that remains:
 
-- A window manager that takes the keyboard for a moment, for a key
-  combination of its own, makes X report that the window lost the keyboard,
-  and the game then released every key. That report is now ignored; a real
-  loss of focus still releases everything. When the keyboard comes back,
-  the keys that were let go meanwhile are released, by asking X which are
-  down.
-- A repeat arrives as a release followed at once by a press, which the game
-  drops as a pair. Where the release has arrived and the press has not, the
-  game now asks X whether the key is down before believing the release.
+- **Every doubtful release is checked.** A repeat arrives as a release
+  followed at once by a press, which the game drops as a pair. Any other
+  release is believed only if X says the key is up, or if a later press of
+  the same key is already waiting (the key was let go and pressed again).
+  Before, a release was checked only when nothing at all followed it; one
+  followed by a mouse movement or by a report about the keyboard was
+  believed. A window manager with a key combination on a modifier and a
+  held key (Alt is `+strafe`, and the up arrow `+forward`) takes the press
+  of the held key's repeat, and the game was left with the release.
+- **The keyboard is the game's while it is played**, as the pointer is, so
+  the desktop's key combinations cannot take key presses from it. Both are
+  given back in the menu, the console, a pause and when the window loses
+  the focus. Combinations such as Alt+Tab therefore do nothing while the
+  game is played; press Escape first. `+xgl_keygrab 0` leaves the keyboard
+  to the desktop as before. If the game ever hangs while it is played, the
+  keyboard stays with it until it is stopped from another terminal or
+  machine.
+- **Held keys are pressed again when the keyboard comes back** from
+  whatever had it. X is asked which keys are down: those let go meanwhile
+  are released, and those still held that the game has up are pressed
+  again if they are bound to an action that lasts while the key is held
+  (`+forward`, `+attack` and the like). This is done only while the game
+  is played, not in the menu, the console or a demo.
+- A window manager that takes the keyboard for a moment makes X report
+  that the window lost the keyboard. That report, and the ones X makes
+  when the game itself takes the keyboard or gives it back, are not
+  treated as a loss of focus; a real loss still releases every key.
 
-Which of the two was seen on the Sun is not known, and the change has not
-been run there yet. If a held key still stops, note whether the pointer had
-left the window and which other keys were down.
+None of this has been run on a Sun yet, and which window manager
+combination, if any, caused the fault there is not known. If a held key
+still stops, run with the key log on and send the output:
+
+```sh
+./xglquake -winsize 640 480 +xgl_keylog 1 +map e1m1 > keys.log 2>&1
+```
+
+`xgl_keylog 1` prints a line, with the game's time in seconds, for each
+release that was checked (believed or not, and what followed it), each
+report of the keyboard going or coming, each key let go or pressed again
+when it came back, and each taking and giving back of the keyboard. It
+can also be typed at the console during a game. Say roughly how long
+into the run each stop happened, so that the lines can be matched to it.

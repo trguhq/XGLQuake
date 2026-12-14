@@ -2,10 +2,15 @@
  * this does not connect to a display or validate the native Xlib ABI. */
 #include <assert.h>
 #include <math.h>
+#include <stdarg.h>
 #include "../xgl_vid.c"
 
 client_state_t cl;
+client_static_t cls;
 keydest_t key_dest;
+qboolean con_forcedup;
+char *keybindings[256];
+double realtime;
 qboolean keydown[256], noclip_anglehack;
 kbutton_t in_mlook, in_strafe;
 cvar_t sensitivity, lookstrafe, m_pitch, m_yaw, m_forward, m_side;
@@ -17,6 +22,31 @@ static KeySym symbols[256];
 static struct { int key, down; } keys[256];
 static int key_count_test, held_forward, held_attack, held_shift;
 static int grabs, ungrabs, warps, flushes, grab_result, key_clears;
+static int key_grabs, key_ungrabs, key_grab_result, event_scans;
+/* What xgl_keylog printed. */
+static char log_text[4096];
+static int log_lines;
+void Sys_Printf(char *format, ...)
+{
+    va_list arguments;
+    size_t used;
+    used=strlen(log_text);
+    assert(used+256<sizeof(log_text));
+    va_start(arguments,format);
+    vsprintf(log_text+used,format,arguments);
+    va_end(arguments);
+    assert(strlen(log_text)<sizeof(log_text));
+    ++log_lines;
+}
+char *Key_KeynumToString(int key)
+{
+    static char name[2];
+    assert(key>0 && key<256);
+    if(key==K_SHIFT) return "SHIFT";
+    if(key==K_UPARROW) return "UPARROW";
+    name[0]=(char)key;
+    return name;
+}
 static int pitch_stops, resize_calls, requested_width, requested_height;
 static int backend_resizes, status_redraws, console_resizes;
 /* The buffer switch thread as the window code sees it. No Xlib call may be
@@ -81,6 +111,33 @@ int XPeekEvent(Display *display, XEvent *event)
 { assert(!switch_busy_test);
     assert(display==xgl_display && queue_read<queue_count);
     *event=queue[queue_read];
+    return 0;
+}
+/* Shown every event waiting and allowed to take none. */
+Bool XCheckIfEvent(Display *display, XEvent *event,
+                   Bool (*wanted)(Display *, XEvent *, XPointer), XPointer argument)
+{ assert(!switch_busy_test);
+    int i;
+    assert(display==xgl_display && event);
+    for(i=queue_read;i<queue_count;++i)
+        assert(!wanted(display,&queue[i],argument));
+    ++event_scans;
+    return False;
+}
+int XGrabKeyboard(Display *display, Window window, Bool owner,
+                  int pointer_mode, int keyboard_mode, Time time)
+{ assert(!switch_busy_test);
+    assert(display==xgl_display && window==xgl_window && owner==True);
+    assert(pointer_mode==GrabModeAsync && keyboard_mode==GrabModeAsync);
+    (void)time;
+    ++key_grabs;
+    return key_grab_result;
+}
+int XUngrabKeyboard(Display *display, Time time)
+{ assert(!switch_busy_test);
+    assert(display==xgl_display);
+    (void)time;
+    ++key_ungrabs;
     return 0;
 }
 int XGrabPointer(Display *display, Window window, Bool owner,
@@ -210,8 +267,18 @@ static void reset_test(void)
     xgl_width=320; xgl_height=240;
     vid.width=vid.conwidth=320;
     vid.height=vid.conheight=240;
-    xgl_mouse=xgl_focused=1;
-    xgl_grabbed=0;
+    xgl_mouse=xgl_focused=xgl_input=1;
+    xgl_grabbed=xgl_keys_grabbed=0;
+    xgl_keys_retry=realtime=0;
+    xgl_keygrab.value=1; xgl_keylog.value=0;
+    memset(&cls,0,sizeof(cls));
+    con_forcedup=false;
+    memset(keybindings,0,sizeof(keybindings));
+    keybindings['w']="+forward"; keybindings[K_SHIFT]="+speed";
+    keybindings['1']="impulse 1"; keybindings['[']="+left";
+    key_grabs=key_ungrabs=event_scans=log_lines=0;
+    key_grab_result=GrabSuccess;
+    log_text[0]=0;
     xgl_last_x=160; xgl_last_y=120;
     xgl_read_x=160; xgl_read_y=120;
     xgl_event_head=xgl_event_count=0;
@@ -259,6 +326,10 @@ static void test_focus_and_grabs(void)
     reset_test();
     IN_Commands();
     assert(grabs==1 && xgl_grabbed && warps==1);
+    /* The keyboard is taken with the pointer, and once. */
+    assert(key_grabs==1 && xgl_keys_grabbed);
+    IN_Commands();
+    assert(grabs==1 && key_grabs==1);
     key_event(KeyPress,21,0);
     key_event(KeyPress,10,0);
     button_event(ButtonPress,1);
@@ -269,8 +340,9 @@ static void test_focus_and_grabs(void)
     assert(!held_forward && !held_attack && !held_shift);
     assert(releases('w')==1 && releases(K_MOUSE1)==1 && releases(K_SHIFT)==1);
     assert(key_clears==1 && !xgl_grabbed && ungrabs==1);
+    assert(!xgl_keys_grabbed && key_ungrabs==1);
     IN_Commands();
-    assert(grabs==1);
+    assert(grabs==1 && key_grabs==1);
     reset_test();
     IN_Commands();
     button_event(ButtonPress,1);
@@ -278,19 +350,110 @@ static void test_focus_and_grabs(void)
     key_dest=key_menu;
     IN_Commands();
     assert(!held_attack && releases(K_MOUSE1)==1 && !xgl_grabbed && ungrabs==1);
+    assert(!xgl_keys_grabbed && key_ungrabs==1);
     IN_Commands();
-    assert(grabs==1);
+    assert(grabs==1 && key_grabs==1 && key_ungrabs==1);
+    key_dest=key_console;
+    IN_Commands();
+    assert(key_grabs==1);
     key_dest=key_game;
     cl.paused=true;
     IN_Commands();
-    assert(!xgl_grabbed && grabs==1);
+    assert(!xgl_grabbed && grabs==1 && !xgl_keys_grabbed && key_grabs==1);
     cl.paused=false;
     grab_result=1;
     IN_Commands();
     assert(!xgl_grabbed && grabs==2 && warps==1);
+    /* The keyboard is given although the pointer is not. */
+    assert(xgl_keys_grabbed && key_grabs==2);
     grab_result=GrabSuccess;
     IN_Commands();
-    assert(xgl_grabbed && grabs==3 && warps==2);
+    assert(xgl_grabbed && grabs==3 && warps==2 && key_grabs==2);
+}
+
+/* The keyboard is the game's while it is played, whatever the pointer. */
+static void test_keyboard_taken(void)
+{
+    /* Without the mouse the keyboard is taken all the same. */
+    reset_test();
+    xgl_mouse=0;
+    IN_Commands();
+    assert(!grabs && !xgl_grabbed && key_grabs==1 && xgl_keys_grabbed);
+    assert(switch_finishes==1);
+    /* Giving it back is an Xlib call: the switch is waited for. */
+    switch_busy_test=1;
+    key_dest=key_menu;
+    IN_Commands();
+    assert(switch_finishes==2 && !switch_busy_test && key_ungrabs==1 && !xgl_keys_grabbed);
+    /* xgl_keygrab 0 leaves the keyboard alone, and gives it back at once. */
+    reset_test();
+    xgl_keygrab.value=0;
+    IN_Commands();
+    assert(grabs==1 && xgl_grabbed && !key_grabs && !xgl_keys_grabbed);
+    xgl_keygrab.value=1;
+    IN_Commands();
+    assert(key_grabs==1 && xgl_keys_grabbed && grabs==1);
+    xgl_keygrab.value=0;
+    IN_Commands();
+    assert(key_ungrabs==1 && !xgl_keys_grabbed && xgl_grabbed && !ungrabs);
+    /* Not given: asked again after a quarter second, not every frame, and
+     * the switch thread is left alone meanwhile. */
+    reset_test();
+    key_grab_result=1;
+    realtime=10;
+    IN_Commands();
+    assert(key_grabs==1 && !xgl_keys_grabbed && xgl_grabbed && switch_finishes==1);
+    realtime=10.2;
+    IN_Commands();
+    assert(key_grabs==1 && switch_finishes==1);
+    realtime=10.25;
+    IN_Commands();
+    assert(key_grabs==2 && !xgl_keys_grabbed && switch_finishes==2);
+    key_grab_result=GrabSuccess;
+    realtime=10.4;
+    IN_Commands();
+    assert(key_grabs==2);
+    realtime=10.5;
+    IN_Commands();
+    assert(key_grabs==3 && xgl_keys_grabbed);
+    /* No focus, no keyboard. */
+    reset_test();
+    xgl_focused=0;
+    IN_Commands();
+    assert(!key_grabs && !grabs);
+    /* Shutting input down gives both back and takes neither again. */
+    reset_test();
+    IN_Commands();
+    assert(xgl_keys_grabbed && xgl_grabbed);
+    IN_Shutdown();
+    assert(!xgl_keys_grabbed && !xgl_grabbed && key_ungrabs==1 && ungrabs==1);
+    IN_Commands();
+    assert(key_grabs==1 && grabs==1);
+
+    /* X reports the game's own taking and giving back of the keyboard as
+     * focus events where the window manager keeps the focus on a window
+     * around this one. None of them is a loss of the focus. */
+    reset_test();
+    IN_Commands();
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    hold_code(21,1);
+    key_count_test=0;
+    event_slot(FocusOut)->xfocus.mode=NotifyGrab;
+    event_slot(FocusIn)->xfocus.mode=NotifyGrab;
+    Sys_SendKeyEvents();
+    assert(xgl_focused && held_forward && !key_count_test && !key_clears);
+    assert(xgl_keys_grabbed && xgl_grabbed && !ungrabs && !key_ungrabs);
+    key_dest=key_menu;
+    IN_Commands();
+    assert(key_ungrabs==1);
+    event_slot(FocusOut)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(xgl_focused && held_forward && !key_count_test && !key_clears);
+    /* So the keyboard and the pointer are taken again after the menu. */
+    key_dest=key_game;
+    IN_Commands();
+    assert(key_grabs==2 && grabs==2 && xgl_keys_grabbed && xgl_grabbed);
 }
 
 /* A held key stays held: X repeats only the key pressed last, so nothing
@@ -323,10 +486,13 @@ static void test_held_keys_stay_held(void)
     event_slot(FocusOut)->xfocus.mode=NotifyNormal;
     Sys_SendKeyEvents();
     assert(!held_forward && !held_attack && key_clears==1 && !xgl_focused);
+    /* The focus comes back with forward still held: X will not repeat it
+     * unless it was the key pressed last, so it is pressed again here. */
     key_count_test=0;
     (void)event_slot(FocusIn);
     Sys_SendKeyEvents();
-    assert(xgl_focused && !key_count_test && keymap_queries==1);
+    assert(xgl_focused && keymap_queries==2);
+    assert(key_count_test==1 && keys[0].key=='w' && keys[0].down && held_forward);
     /* A FocusOut of the third kind, while another has the keyboard, is a
      * loss too. */
     key_event(KeyPress,21,0);
@@ -354,9 +520,9 @@ static void test_held_keys_stay_held(void)
     key_event(KeyRelease,21,0);
     Sys_SendKeyEvents();
     assert(!held_forward && key_count_test==1 && keymap_queries==2);
-    /* A release with something after it is no half pair: the press of a
-     * pair would be the very next event. X is not asked, whatever it would
-     * say, so two quick presses within a frame are still two. */
+    /* Let go and pressed again within a frame, with the mouse moving
+     * between: X has the key down, but its new press is waiting, at a later
+     * time than the release. Two quick presses are still two. */
     key_event(KeyPress,21,0);
     Sys_SendKeyEvents();
     hold_code(21,1);
@@ -365,20 +531,253 @@ static void test_held_keys_stay_held(void)
     key_event(KeyPress,21,0);
     Sys_SendKeyEvents();
     assert(key_count_test==2 && !keys[0].down && keys[1].down && held_forward);
-    assert(keymap_queries==2);
+    assert(keymap_queries==3 && event_scans==2);
     key_count_test=0;
     key_event(KeyRelease,21,0);
     motion_event(160,120);
-    Sys_SendKeyEvents();
-    assert(key_count_test==1 && !held_forward && keymap_queries==2);
-    /* The whole pair is dropped as before, unasked. */
+    key_event(KeyPress,22,0);
     key_event(KeyPress,21,0);
     Sys_SendKeyEvents();
+    assert(key_count_test==3 && keys[0].key=='w' && !keys[0].down);
+    assert(keys[1].key=='[' && keys[2].key=='w' && keys[2].down && held_forward);
+    assert(keymap_queries==4 && event_scans==3);
+    /* The whole pair is dropped as before, unasked. */
     key_count_test=0;
     key_event(KeyRelease,21,0); key_event(KeyPress,21,0);
     queue[queue_count-1].xkey.time=queue[queue_count-2].xkey.time;
     Sys_SendKeyEvents();
-    assert(held_forward && key_count_test==1 && keys[0].down && keymap_queries==2);
+    assert(held_forward && key_count_test==1 && keys[0].down && keymap_queries==4);
+    assert(event_scans==3);
+}
+
+/* A release is not believed because something follows it. This is what
+ * stopped a held key: the press of its repeat went to a window manager,
+ * whose key combination it completed, and the release came alone. */
+static void test_release_is_checked(void)
+{
+    /* The mouse moves after the release; X has the key down. */
+    reset_test();
+    IN_Commands();
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    hold_code(21,1);
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    motion_event(170,120);
+    Sys_SendKeyEvents();
+    assert(held_forward && !key_count_test && keymap_queries==1 && event_scans==1);
+    /* The press of another key follows it. */
+    hold_code(22,1);
+    key_event(KeyRelease,21,0);
+    key_event(KeyPress,22,0);
+    Sys_SendKeyEvents();
+    assert(held_forward && key_count_test==1 && keys[0].key=='[' && keys[0].down);
+    assert(keymap_queries==2);
+    /* A press of the key itself at the release's own time, with something
+     * between them, is no new press either. */
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    motion_event(160,120);
+    key_event(KeyPress,21,0);
+    queue[queue_count-1].xkey.time=queue[queue_count-3].xkey.time;
+    Sys_SendKeyEvents();
+    assert(held_forward && key_count_test==1 && keys[0].down && keymap_queries==3);
+    /* Only a press shows that the key was pressed again: a second release
+     * of it at a later time does not. */
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    motion_event(160,120);
+    key_event(KeyRelease,21,0);
+    Sys_SendKeyEvents();
+    assert(held_forward && !key_count_test && keymap_queries==5);
+    keymap_queries=3;
+    /* The window manager takes the keyboard: the release, then the report
+     * that the keyboard is taken, then the report that it is back. Forward
+     * is never let go, and the focus is kept. */
+    key_count_test=0;
+    key_event(KeyRelease,21,0);
+    event_slot(FocusOut)->xfocus.mode=NotifyGrab;
+    Sys_SendKeyEvents();
+    assert(held_forward && !key_count_test && xgl_focused && keymap_queries==4);
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(held_forward && !key_count_test && xgl_focused && keymap_queries==5);
+    /* With X saying the key is up, a release that something follows is
+     * believed, and nothing is looked for. */
+    hold_code(21,0);
+    event_scans=0;
+    key_event(KeyRelease,21,0);
+    motion_event(170,120);
+    Sys_SendKeyEvents();
+    assert(!held_forward && key_count_test==1 && !keys[0].down);
+    assert(keymap_queries==6 && !event_scans);
+    /* The press of another key at the release's own time makes no pair. */
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    key_count_test=0;
+    key_event(KeyRelease,21,0); key_event(KeyPress,22,0);
+    queue[queue_count-1].xkey.time=queue[queue_count-2].xkey.time;
+    Sys_SendKeyEvents();
+    assert(!held_forward && key_count_test==2 && keys[0].key=='w' && !keys[0].down);
+    assert(keys[1].key=='[' && keys[1].down && keymap_queries==7);
+}
+
+/* When the keyboard comes back, the keys still held that are bound to an
+ * action lasting as long as they are held are pressed again, and only
+ * where a press reaches that binding. */
+static void test_keys_pressed_again(void)
+{
+    /* A release was believed that should not have been, by whatever means:
+     * the game has forward up and X has it down. Shift is held too and the
+     * game never saw it pressed; '1' is held and is no such key. */
+    reset_test();
+    IN_Commands();
+    hold_code(21,1); hold_code(10,1); hold_code(20,1);
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(key_count_test==2 && held_forward && held_shift && !keydown['1']);
+    assert(keys[0].down && keys[1].down && keymap_queries==1);
+    /* Once is enough: nothing more at the next report. */
+    key_count_test=0;
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(!key_count_test && keymap_queries==2);
+    /* A key with no binding at all. */
+    reset_test();
+    keybindings['w']=NULL;
+    hold_code(21,1);
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test && xgl_focused);
+    /* In the console or the menu a press would type or choose. */
+    reset_test();
+    key_dest=key_console;
+    hold_code(21,1);
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test);
+    key_dest=key_menu;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test);
+    key_dest=key_message;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test);
+    /* With the console forced down over everything, the same. */
+    key_dest=key_game;
+    con_forcedup=true;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test);
+    /* A press during a demo would bring up the menu. */
+    con_forcedup=false;
+    cls.demoplayback=true;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(!key_count_test);
+    cls.demoplayback=false;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(key_count_test==1 && held_forward);
+    /* The mouse buttons are not the keyboard's: one down in the game is
+     * left down, in the menu as well, and a key let go is let go there. */
+    reset_test();
+    key_dest=key_menu;
+    Key_Event(K_MOUSE1,true); Key_Event(K_MWHEELDOWN,true); Key_Event('w',true);
+    key_count_test=0;
+    (void)event_slot(FocusIn);
+    Sys_SendKeyEvents();
+    assert(key_count_test==1 && keys[0].key=='w' && !keys[0].down);
+    assert(keydown[K_MOUSE1] && keydown[K_MWHEELDOWN]);
+}
+
+/* xgl_keylog 1 says what was done with each doubtful release and each
+ * report of the keyboard going and coming; off, it says nothing. */
+static void test_key_log(void)
+{
+    reset_test();
+    IN_Commands();
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    hold_code(21,1);
+    key_event(KeyRelease,21,0);
+    event_slot(FocusOut)->xfocus.mode=NotifyGrab;
+    hold_code(10,1);
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(held_shift);
+    hold_code(10,0);
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    Sys_SendKeyEvents();
+    assert(!held_shift);
+    key_dest=key_menu;
+    IN_Commands();
+    assert(!log_lines && !log_text[0]);
+
+    reset_test();
+    xgl_keylog.value=1;
+    realtime=12.5;
+    IN_Commands();
+    assert(log_lines==1 && strstr(log_text,"XGL keys 12.500: keyboard taken for the game\n"));
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    assert(log_lines==1);
+    /* Not believed, and what followed it. */
+    hold_code(21,1);
+    key_event(KeyRelease,21,0);
+    event_slot(FocusOut)->xfocus.mode=NotifyGrab;
+    Sys_SendKeyEvents();
+    assert(log_lines==3);
+    assert(strstr(log_text,"release of w (code 21) not believed, X has the key down; focus out followed\n"));
+    assert(strstr(log_text,"focus out, grab, detail 0\n"));
+    /* Shift held and unseen is pressed again; an autorepeat pair is not
+     * doubtful and is not reported. */
+    hold_code(10,1);
+    event_slot(FocusIn)->xfocus.mode=NotifyUngrab;
+    queue[queue_count-1].xfocus.detail=5;
+    key_event(KeyRelease,21,0); key_event(KeyPress,21,0);
+    queue[queue_count-1].xkey.time=queue[queue_count-2].xkey.time;
+    Sys_SendKeyEvents();
+    assert(log_lines==5);
+    assert(strstr(log_text,"focus in, ungrab, detail 5\n"));
+    assert(strstr(log_text,"SHIFT is still held, pressed again\n"));
+    /* Believed for each of the two reasons. */
+    key_event(KeyRelease,21,0);
+    motion_event(160,120);
+    key_event(KeyPress,21,0);
+    Sys_SendKeyEvents();
+    assert(log_lines==6);
+    assert(strstr(log_text,"release of w (code 21) believed, the key was pressed again after it; mouse motion followed\n"));
+    hold_code(21,0);
+    key_event(KeyRelease,21,0);
+    Sys_SendKeyEvents();
+    assert(log_lines==7);
+    assert(strstr(log_text,"release of w (code 21) believed, X has the key up; nothing followed\n"));
+    /* A key let go while the keyboard was away, and the other modes. */
+    hold_code(10,0);
+    event_slot(FocusIn)->xfocus.mode=NotifyWhileGrabbed;
+    Sys_SendKeyEvents();
+    assert(log_lines==9);
+    assert(strstr(log_text,"focus in, while grabbed, detail 0\n"));
+    assert(strstr(log_text,"SHIFT was let go meanwhile\n"));
+    event_slot(FocusOut)->xfocus.mode=NotifyNormal;
+    Sys_SendKeyEvents();
+    assert(log_lines==11);
+    assert(strstr(log_text,"focus out, normal, detail 0\n"));
+    assert(strstr(log_text,"keyboard given back\n"));
+    /* Not given. */
+    log_text[0]=0;
+    (void)event_slot(FocusIn);
+    key_grab_result=1;
+    Sys_SendKeyEvents();
+    assert(strstr(log_text,"focus in, normal, detail 0\n"));
+    assert(strstr(log_text,"keyboard not given, asked again shortly\n"));
+    /* A release of a key the game has no number for. */
+    log_text[0]=0;
+    key_event(KeyRelease,44,0);
+    Sys_SendKeyEvents();
+    assert(strstr(log_text,"release of no game key (code 44) believed, X has the key up; nothing followed\n"));
 }
 
 static void test_buttons_and_motion(void)
@@ -559,7 +958,11 @@ int main(void)
 {
     test_shift_identity();
     test_focus_and_grabs();
+    test_keyboard_taken();
     test_held_keys_stay_held();
+    test_release_is_checked();
+    test_keys_pressed_again();
+    test_key_log();
     test_buttons_and_motion();
     test_resize_limits();
     test_menu_resize_raises();
